@@ -41,6 +41,8 @@ test('fetch a Tencent Sports article through ctx.web', async (t) => {
   turndown.remove(['script', 'style'])
   const markdown = turndown.turndown(result.body)
   assert.ok(markdown.length > 1_000, `unexpectedly short markdown: ${markdown.length} chars`)
+  const headline = markdown.split('\n').find((line) => line.startsWith('# '))
+  assert.ok(headline, 'expected a markdown headline')
 
   const outputDir = fileURLToPath(new URL('../output/', import.meta.url))
   await mkdir(outputDir, { recursive: true })
@@ -53,4 +55,5 @@ test('fetch a Tencent Sports article through ctx.web', async (t) => {
 
   console.log(`HTML: ${htmlPath} (${Buffer.byteLength(result.body, 'utf8')} bytes)`)
   console.log(`Markdown: ${markdownPath} (${Buffer.byteLength(markdown, 'utf8')} bytes)`)
+  console.log(`Headline: ${headline}`)
 })
