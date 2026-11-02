@@ -18,6 +18,9 @@ importers:
       '@types/turndown':
         specifier: ^5.0.6
         version: 5.0.6
+      cordis:
+        specifier: 4.0.0-rc.12
+        version: 4.0.0-rc.12
       tsx:
         specifier: ^4.19.0
         version: 4.23.15

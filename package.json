@@ -16,6 +16,7 @@
   "devDependencies": {
     "@types/node": "^22.10.0",
     "@types/turndown": "^5.0.6",
+    "cordis": "4.0.0-rc.12",
     "tsx": "^4.19.0",
     "typescript": "^7.0.2"
   },

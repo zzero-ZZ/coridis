@@ -7,8 +7,7 @@
 
 import type { Context } from 'cordis'
 import z from 'schemastery'
-import type { WebFetchProvider, WebFetchRequest, WebFetchResult } from '@coridis/web'
-import { notImplemented } from '@coridis/util'
+import { WebError, type WebFetchProvider, type WebFetchRequest, type WebFetchResult } from '@coridis/web'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'web-fetch-http'
@@ -46,8 +45,59 @@ export class HttpFetchProvider implements WebFetchProvider {
   }
 
   async fetch(request: WebFetchRequest, signal?: AbortSignal): Promise<WebFetchResult> {
-    notImplemented(`HttpFetchProvider.fetch(${request.url})`)
+    const url = this.parseUrl(request.url)
+    const timeout = AbortSignal.timeout(this.config.timeoutMs)
+    const response = await fetch(url, {
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      headers: { 'user-agent': this.config.userAgent },
+    })
+
+    const maxBytes = request.maxBytes ?? this.config.maxBytes
+    const { body, truncated } = await readBody(response, maxBytes)
+    return {
+      url: response.url || url.href,
+      status: response.status,
+      contentType: response.headers.get('content-type') ?? '',
+      body,
+      ...(truncated ? { truncated: true } : {}),
+    }
   }
+
+  private parseUrl(raw: string): URL {
+    let url: URL
+    try {
+      url = new URL(raw)
+    } catch (cause) {
+      throw new WebError(`invalid URL: ${raw}`, 'WEB_FETCH_INVALID_URL', { cause })
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      throw new WebError(`unsupported URL protocol: ${url.protocol}`, 'WEB_FETCH_INVALID_URL')
+    }
+    return url
+  }
+}
+
+/** Read at most `maxBytes` from the response body. */
+async function readBody(response: Response, maxBytes: number): Promise<{ body: string; truncated: boolean }> {
+  if (!response.body) return { body: '', truncated: false }
+
+  const reader = response.body.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  let truncated = false
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    const take = Math.min(value.byteLength, maxBytes - size)
+    chunks.push(value.subarray(0, take))
+    size += take
+    if (take < value.byteLength) {
+      truncated = true
+      await reader.cancel()
+      break
+    }
+  }
+  return { body: new TextDecoder().decode(Buffer.concat(chunks)), truncated }
 }
 
 /**
