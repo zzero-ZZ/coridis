@@ -23,5 +23,6 @@
       "@coridis/cli": ["./apps/cli/src/index.ts"]
     }
   },
-  "include": ["packages/**/src/**/*.ts", "apps/**/src/**/*.ts"]
+  "include": ["packages/**/src/**/*.ts", "apps/**/src/**/*.ts"],
+  "exclude": ["src/core/**"]
 }
