@@ -112,7 +112,12 @@ export class WebRuntime extends Service {
 
   /** Register a fetch provider. @returns its disposer. */
   registerFetchProvider(provider: WebFetchProvider): () => void {
-    notImplemented(`WebRuntime.registerFetchProvider(${provider.id})`)
+    this.fetchProviders.set(provider.id, provider)
+    return () => {
+      if (this.fetchProviders.get(provider.id) === provider) {
+        this.fetchProviders.delete(provider.id)
+      }
+    }
   }
 
   /**
@@ -130,7 +135,7 @@ export class WebRuntime extends Service {
    * @param signal - optional cancellation.
    */
   async fetch(request: WebFetchRequest, signal?: AbortSignal): Promise<WebFetchResult> {
-    notImplemented('WebRuntime.fetch()')
+    return this.selectFetchProvider().fetch(request, signal)
   }
 
   /** Whether the selected search provider can authenticate for this chat route. */
@@ -140,7 +145,49 @@ export class WebRuntime extends Service {
 
   /** Whether the selected fetch provider can authenticate for this chat route. */
   async fetchReady(llmProvider?: string): Promise<boolean> {
-    notImplemented('WebRuntime.fetchReady()')
+    const provider = this.resolveFetchProvider()
+    if (!provider) return false
+    return provider.ready ? provider.ready(llmProvider) : true
+  }
+
+  /**
+   * The provider a fetch call would use. Returns undefined when the choice is
+   * empty or ambiguous, which is what readiness reporting wants.
+   */
+  private resolveFetchProvider(): WebFetchProvider | undefined {
+    if (this.config.fetchProvider) {
+      const preferred = this.fetchProviders.get(this.config.fetchProvider)
+      if (preferred?.available()) return preferred
+    }
+    const usable = this.usableFetchProviders()
+    return usable.length === 1 ? usable[0] : undefined
+  }
+
+  /**
+   * Like `resolveFetchProvider`, but explains why no single provider can serve
+   * a call. Selection is resolved per call, never by registration order.
+   */
+  private selectFetchProvider(): WebFetchProvider {
+    const provider = this.resolveFetchProvider()
+    if (provider) return provider
+
+    const usable = this.usableFetchProviders()
+    if (usable.length === 0) {
+      throw new WebError(
+        this.config.fetchProvider
+          ? `fetch provider "${this.config.fetchProvider}" is not available`
+          : 'no web fetch provider is available',
+        'WEB_PROVIDER_UNAVAILABLE',
+      )
+    }
+    throw new WebError(
+      `multiple web fetch providers are available: ${usable.map((provider) => provider.id).join(', ')}`,
+      'WEB_PROVIDER_AMBIGUOUS',
+    )
+  }
+
+  private usableFetchProviders(): WebFetchProvider[] {
+    return [...this.fetchProviders.values()].filter((provider) => provider.available())
   }
 }
 
