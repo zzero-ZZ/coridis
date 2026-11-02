@@ -10,6 +10,15 @@
 下面两个示例都遵循项目的插件约定：`name` / `inject` / `Config` + `ConfigSchema` /
 `apply`，注册副作用放进 `ctx.effect()`。
 
+四个核心概念在示例中的落点：
+
+| 概念 | 作用 | 示例位置 |
+| --- | --- | --- |
+| Plugin | 可加载的模块，声明名称、依赖和配置 | `CrawlService`、`CrawlLoop` |
+| Context | 插件共享的运行时上下文，承载服务和事件 | `ctx.web`、`ctx.crawler`、`this.ctx` |
+| Service | 注册到 Context 上的可复用能力 | `super(ctx, 'crawler')` |
+| 依赖注入 | 通过 `inject` 声明依赖，由 Cordis 控制启动顺序 | `inject: ['web']`、`inject: ['crawler']` |
+
 ## 示例一：用 Service 封装并发抓取
 
 ### 代码
