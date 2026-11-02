@@ -31,6 +31,7 @@ coridis 是参考 deepseek-harness 架构风格、基于 Cordis 插件体系的�
 - 使用 pnpm 管理依赖，Node 与 pnpm 工具链安装在仓库根目录的 `.local/` 下。
 - 优先使用本地工具：`./.local/bin/pnpm`、`./.local/node/bin/node`。
 - 不混用 npm/yarn，不生成 `package-lock.json`。
+- Python 环境使用 `uv sync`。
 
 ## 测试
 
