@@ -15,7 +15,11 @@
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
+    "@types/turndown": "^5.0.6",
     "tsx": "^4.19.0",
     "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "turndown": "^7.2.4"
   }
 }
