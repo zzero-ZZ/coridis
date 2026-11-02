@@ -1,0 +1,103 @@
+# The coridis-base bundle patch: the shared core of every base-backed profile,
+# applied as ONE insert over the empty profile root. Later bundle patches and
+# the user's own cordis.patch.yml address these rows by id, with the last write
+# winning per row.
+#
+# A patch replaces the targeted row's whole `config` rather than merging into
+# it. Row order carries no load semantics: activation is service-availability
+# driven, so the grouping below is for readers only.
+
+- insert:
+    # ── seams ────────────────────────────────────────────────────────────────
+    # Service definitions. Each owns a ctx.<key> and never imports a provider.
+    - id: llm
+      name: '@coridis/llm'
+      config:
+        provider: openai-compatible
+        model: gpt-4o-mini
+
+    - id: session
+      name: '@coridis/session'
+      config:
+        root: !!js coridisHomePath('sessions')
+
+    - id: tools
+      name: '@coridis/tools'
+      config:
+        maxConcurrency: 4
+
+    - id: system-prompt
+      name: '@coridis/system-prompt'
+      config:
+        personaPrefix: >-
+          You are a helpful agent. Use the available tools when they can
+          answer a question more reliably than your own memory.
+
+    - id: agent
+      name: '@coridis/agent'
+
+    - id: fs
+      name: '@coridis/fs'
+
+    - id: web
+      name: '@coridis/web'
+      config:
+        searchProvider: tavily
+        fetchProvider: http
+
+    # ── providers ────────────────────────────────────────────────────────────
+    # Service providers. Swapping one of these swaps the whole capability.
+    - id: llm-openai
+      name: '@coridis/llm-openai'
+      config:
+        provider: openai-compatible
+        baseURL: https://api.openai.com/v1
+        apiKeyEnv: OPENAI_API_KEY
+
+    - id: fs-local
+      name: '@coridis/fs-local'
+      config:
+        root: !!js process.cwd()
+        allowAbsolute: false
+
+    - id: web-fetch-http
+      name: '@coridis/web-fetch-http'
+      config:
+        timeoutMs: 30000
+        maxBytes: 1000000
+
+    - id: web-search-tavily
+      name: '@coridis/web-search-tavily'
+      config:
+        apiKeyEnv: TAVILY_API_KEY
+        timeoutMs: 30000
+
+    # ── consumers ────────────────────────────────────────────────────────────
+    # Model-facing tools. They depend only on seam interfaces.
+    - id: tool-fs
+      name: '@coridis/tool-fs'
+      config:
+        read: true
+        readLimit: 2000
+
+    - id: tool-web
+      name: '@coridis/tool-web'
+      config:
+        search: true
+        fetch: true
+        searchMaxResults: 8
+        fetchMaxBytes: 200000
+
+    # ── execution ────────────────────────────────────────────────────────────
+    - id: tool-executor-native
+      name: '@coridis/tool-executor-native'
+      config:
+        maxConcurrency: 4
+
+    # The loop is a plugin like everything else; replacing this row replaces
+    # the agent driver without touching any seam or tool.
+    - id: agent-loop
+      name: '@coridis/agent-loop'
+      config:
+        agents: []
+        maxSteps: 50

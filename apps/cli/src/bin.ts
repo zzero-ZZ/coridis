@@ -1,0 +1,13 @@
+#!/usr/bin/env node
+/**
+ * Executable shim. All behavior lives in `./index.ts` so that tests can call
+ * `main()` without spawning a process.
+ * @module @coridis/cli/bin
+ */
+
+import { main } from './index.js'
+
+main(process.argv.slice(2)).catch((error: unknown) => {
+  console.error(error)
+  process.exitCode = 1
+})

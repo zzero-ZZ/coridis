@@ -1,0 +1,5 @@
+# pnpm 工作区声明。仓库当前用 npm workspaces 也能安装（见根 package.json），
+# 但长期以 pnpm 为准，与 deepseek-harness 保持一致。
+packages:
+  - packages/*/*
+  - apps/*

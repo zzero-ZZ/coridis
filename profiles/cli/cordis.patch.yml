@@ -1,0 +1,34 @@
+# Profile-level patch: compose variations for the `cli` profile on top of the
+# bundles listed in apps/cli/package.json (`coridis.profile.bundles`).
+#
+# Rows are addressed by `id` and a replacement swaps the whole `config` — there
+# is no deep merge. Copy any block below, adjust it, and restart.
+#
+# Precedence (later wins): bundles → this file → ~/.coridis/cordis.patch.yml →
+# --patch <file>.
+
+# Example: point the model at a different endpoint and model id.
+# - id: llm-openai
+#   config:
+#     provider: openai-compatible
+#     baseURL: https://api.deepseek.com/v1
+#     apiKeyEnv: DEEPSEEK_API_KEY
+#     models:
+#       - deepseek-chat
+#
+# Example: turn off web search while keeping web_fetch.
+# - id: tool-web
+#   config:
+#     search: false
+#     fetch: true
+#
+# Example: keep a row declared for later but do not load it.
+# - id: tool-fs
+#   disabled: true
+#
+# Example: add a plugin written outside this repo.
+# - insert:
+#     - id: my-tool
+#       name: my-coridis-tool
+#       config:
+#         greeting: hello

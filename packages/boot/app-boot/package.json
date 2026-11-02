@@ -1,0 +1,24 @@
+{
+  "name": "@coridis/app-boot",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Profile composer and launcher: resolves bundles, applies patch layers, boots the Cordis root",
+  "main": "lib/index.js",
+  "types": "lib/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/types/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./src/*": "./src/*",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@coridis/util": "*",
+    "yaml": "^2.6.0"
+  },
+  "peerDependencies": {
+    "cordis": "^4.0.0-rc.12"
+  }
+}
