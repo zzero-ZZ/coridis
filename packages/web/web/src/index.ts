@@ -107,7 +107,12 @@ export class WebRuntime extends Service {
 
   /** Register a search provider. @returns its disposer. */
   registerSearchProvider(provider: WebSearchProvider): () => void {
-    notImplemented(`WebRuntime.registerSearchProvider(${provider.id})`)
+    this.searchProviders.set(provider.id, provider)
+    return () => {
+      if (this.searchProviders.get(provider.id) === provider) {
+        this.searchProviders.delete(provider.id)
+      }
+    }
   }
 
   /** Register a fetch provider. @returns its disposer. */
@@ -126,7 +131,10 @@ export class WebRuntime extends Service {
    * @param signal - optional cancellation.
    */
   async search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult> {
-    notImplemented('WebRuntime.search()')
+    const result = await this.selectSearchProvider().search(request, signal)
+    const maxResults = request.maxResults
+    if (maxResults === undefined || result.sources.length <= maxResults) return result
+    return { sources: result.sources.slice(0, maxResults), truncated: true }
   }
 
   /**
@@ -148,6 +156,46 @@ export class WebRuntime extends Service {
     const provider = this.resolveFetchProvider()
     if (!provider) return false
     return provider.ready ? provider.ready(llmProvider) : true
+  }
+
+  /**
+   * The provider a search call would use. Returns undefined when the choice is
+   * empty or ambiguous, which is what readiness reporting wants.
+   */
+  private resolveSearchProvider(): WebSearchProvider | undefined {
+    if (this.config.searchProvider) {
+      const preferred = this.searchProviders.get(this.config.searchProvider)
+      if (preferred?.available()) return preferred
+    }
+    const usable = this.usableSearchProviders()
+    return usable.length === 1 ? usable[0] : undefined
+  }
+
+  /**
+   * Like `resolveSearchProvider`, but explains why no single provider can serve
+   * a call. Selection is resolved per call, never by registration order.
+   */
+  private selectSearchProvider(): WebSearchProvider {
+    const provider = this.resolveSearchProvider()
+    if (provider) return provider
+
+    const usable = this.usableSearchProviders()
+    if (usable.length === 0) {
+      throw new WebError(
+        this.config.searchProvider
+          ? `search provider "${this.config.searchProvider}" is not available`
+          : 'no web search provider is available',
+        'WEB_PROVIDER_UNAVAILABLE',
+      )
+    }
+    throw new WebError(
+      `multiple web search providers are available: ${usable.map((provider) => provider.id).join(', ')}`,
+      'WEB_PROVIDER_AMBIGUOUS',
+    )
+  }
+
+  private usableSearchProviders(): WebSearchProvider[] {
+    return [...this.searchProviders.values()].filter((provider) => provider.available())
   }
 
   /**
