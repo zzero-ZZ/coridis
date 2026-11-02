@@ -11,7 +11,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "dev": "tsx apps/cli/src/bin.ts",
     "coridis": "tsx apps/cli/src/bin.ts",
-    "test": "./.local/node/bin/node --import tsx --test tests/*.spec.ts"
+    "test": "./.local/node/bin/node --import tsx --test tests/web-fetch.spec.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

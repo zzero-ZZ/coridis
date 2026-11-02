@@ -34,12 +34,12 @@
 ## 快速开始
 
 ```bash
-npm install
-npm run typecheck      # 骨架必须能通过编译
-npm run dev -- --dump-config
+./.local/bin/pnpm install
+./.local/bin/pnpm run typecheck      # 骨架必须能通过编译
+./.local/bin/pnpm run dev -- --dump-config
 ```
 
-`npm run dev` 目前会抛出 `not implemented: cli.parseArgv(...)`，这是预期行为。
+`pnpm run dev` 目前会抛出 `not implemented: cli.parseArgv(...)`，这是预期行为。
 
 ## 目录结构
 

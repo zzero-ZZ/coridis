@@ -1,4 +1,6 @@
 node_modules/
+.local/
+output/
 lib/
 *.tsbuildinfo
 .turbo/

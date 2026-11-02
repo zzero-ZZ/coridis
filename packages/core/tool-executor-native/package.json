@@ -18,7 +18,8 @@
     "@coridis/llm": "*",
     "@coridis/session": "*",
     "@coridis/tools": "*",
-    "@coridis/util": "*"
+    "@coridis/util": "*",
+    "schemastery": "^3.18.0"
   },
   "peerDependencies": {
     "cordis": "^4.0.0-rc.12"
