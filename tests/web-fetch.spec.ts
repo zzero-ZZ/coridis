@@ -17,7 +17,7 @@ function safeFileName(target: string): string {
   const { hostname, pathname } = new URL(target)
   return `${hostname}${pathname}`
     .replace(/[^a-zA-Z0-9.-]+/g, '-')
-    .replace(/^-+|-+$/g, '') || 'page'
+    .replace(/^-+|-+$/g, '')
 }
 
 test(`fetch ${url} through ctx.web`, async () => {

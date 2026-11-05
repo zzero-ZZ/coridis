@@ -5,7 +5,7 @@
 ## 项目
 
 coridis 是参考 deepseek-harness 架构风格、基于 Cordis 插件体系的最小 agent harness。
-当前处于骨架阶段：函数体统一用 `notImplemented()` 显式抛错；没有明确要求时不写具体实现。
+当前以骨架为主：未实现的函数统一用 `notImplemented()` 显式抛错；没有明确要求时不写具体实现。
 
 ## 沟通
 

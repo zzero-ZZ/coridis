@@ -3,12 +3,13 @@
 一个参考 [deepseek-harness](https://github.com/deepseek-ai/deepseek-harness) 架构风格、基于
 [Cordis](https://github.com/shigma/cordis) 插件体系构建的最小 agent harness。
 
-## 当前状态：只有骨架
+## 当前状态：骨架 + Web 抓取链路
 
-这一版**刻意不包含任何具体实现**。所有运行时函数体都以
-`notImplemented(...)`（见 `@coridis/util`）显式抛错，因此任何一条链路一旦被真正走到都会
-立刻失败，而不会静默地给出错误结果。类型、接口、事件、配置 schema、包边界与组装方式已经
-定型，后续按包逐个填充实现即可。
+整体仍是骨架：`util`、`llm`、`session`、`tools`、`fs`、`agent`、`agent-loop` 等包的运行时
+函数体继续以 `notImplemented(...)`（见 `@coridis/util`）显式抛错。唯一的实现例外是
+**Web 抓取**：`ctx.web.fetch` 的提供者注册、选路与 HTTP 抓取已经可用，并有离线测试和真实
+站点测试覆盖。类型、接口、事件、配置 schema、包边界与组装方式已经定型，后续按包逐个填充
+实现即可。
 
 | 能力 | 包 | 状态 |
 | --- | --- | --- |
@@ -23,8 +24,8 @@
 | 文件读接缝 | `@coridis/fs` | 接口 ✅，实现 ⛔ |
 | 本地文件提供者 | `@coridis/fs-local` | 注册逻辑 ✅，读取实现 ⛔ |
 | `read` 工具 | `@coridis/tool-fs` | 工具声明 ✅，执行实现 ⛔ |
-| Web 接缝 | `@coridis/web` | 接口 ✅，实现 ⛔ |
-| HTTP 抓取提供者 | `@coridis/web-fetch-http` | 注册逻辑 ✅，抓取实现 ⛔ |
+| Web 接缝 | `@coridis/web` | 搜索接口 / fetch 选路 ✅，`searchReady` ⛔ |
+| HTTP 抓取提供者 | `@coridis/web-fetch-http` | 抓取实现 ✅ |
 | Tavily 搜索提供者 | `@coridis/web-search-tavily` | 注册逻辑 ✅，搜索实现 ⛔ |
 | `web_search` / `web_fetch` 工具 | `@coridis/tool-web` | 工具声明 ✅，执行实现 ⛔ |
 | 组合 bundle | `@coridis/base` | patch 清单 ✅ |

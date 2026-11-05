@@ -1,7 +1,7 @@
 /**
- * Plain HTTP(S) fetch provider for `ctx.web`. Public destinations only; the
- * skeleton will grow destination validation and connection pinning before it
- * is safe to enable for untrusted model output.
+ * Plain HTTP(S) fetch provider for `ctx.web`. URL syntax and scheme are
+ * validated, but SSRF/destination checks and connection pinning are not yet
+ * implemented, so this provider is not safe for untrusted model output.
  * @module @coridis/web-fetch-http
  */
 
@@ -55,7 +55,7 @@ export class HttpFetchProvider implements WebFetchProvider {
     const maxBytes = request.maxBytes ?? this.config.maxBytes
     const { body, truncated } = await readBody(response, maxBytes)
     return {
-      url: response.url || url.href,
+      url: response.url,
       status: response.status,
       contentType: response.headers.get('content-type') ?? '',
       body,

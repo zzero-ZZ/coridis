@@ -53,19 +53,20 @@ export interface WebFetchResult {
   readonly truncated?: boolean
 }
 
-/** Search provider contract. */
-export interface WebSearchProvider {
+/** Provider lifecycle shared by search and fetch. */
+export interface WebProvider {
   readonly id: string
   available(): boolean
   ready?(llmProvider: string | undefined): Promise<boolean>
+}
+
+/** Search provider contract. */
+export interface WebSearchProvider extends WebProvider {
   search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult>
 }
 
 /** Fetch provider contract. */
-export interface WebFetchProvider {
-  readonly id: string
-  available(): boolean
-  ready?(llmProvider: string | undefined): Promise<boolean>
+export interface WebFetchProvider extends WebProvider {
   fetch(request: WebFetchRequest, signal?: AbortSignal): Promise<WebFetchResult>
 }
 
@@ -107,22 +108,12 @@ export class WebRuntime extends Service {
 
   /** Register a search provider. @returns its disposer. */
   registerSearchProvider(provider: WebSearchProvider): () => void {
-    this.searchProviders.set(provider.id, provider)
-    return () => {
-      if (this.searchProviders.get(provider.id) === provider) {
-        this.searchProviders.delete(provider.id)
-      }
-    }
+    return this.registerProvider(this.searchProviders, provider)
   }
 
   /** Register a fetch provider. @returns its disposer. */
   registerFetchProvider(provider: WebFetchProvider): () => void {
-    this.fetchProviders.set(provider.id, provider)
-    return () => {
-      if (this.fetchProviders.get(provider.id) === provider) {
-        this.fetchProviders.delete(provider.id)
-      }
-    }
+    return this.registerProvider(this.fetchProviders, provider)
   }
 
   /**
@@ -131,7 +122,8 @@ export class WebRuntime extends Service {
    * @param signal - optional cancellation.
    */
   async search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult> {
-    const result = await this.selectSearchProvider().search(request, signal)
+    const provider = this.selectProvider(this.searchProviders, this.config.searchProvider, 'search')
+    const result = await provider.search(request, signal)
     const maxResults = request.maxResults
     if (maxResults === undefined || result.sources.length <= maxResults) return result
     return { sources: result.sources.slice(0, maxResults), truncated: true }
@@ -143,7 +135,8 @@ export class WebRuntime extends Service {
    * @param signal - optional cancellation.
    */
   async fetch(request: WebFetchRequest, signal?: AbortSignal): Promise<WebFetchResult> {
-    return this.selectFetchProvider().fetch(request, signal)
+    return this.selectProvider(this.fetchProviders, this.config.fetchProvider, 'fetch')
+      .fetch(request, signal)
   }
 
   /** Whether the selected search provider can authenticate for this chat route. */
@@ -153,89 +146,67 @@ export class WebRuntime extends Service {
 
   /** Whether the selected fetch provider can authenticate for this chat route. */
   async fetchReady(llmProvider?: string): Promise<boolean> {
-    const provider = this.resolveFetchProvider()
+    const provider = this.resolveProvider(this.fetchProviders, this.config.fetchProvider)
     if (!provider) return false
     return provider.ready ? provider.ready(llmProvider) : true
   }
 
+  private registerProvider<T extends WebProvider>(
+    providers: Map<string, T>,
+    provider: T,
+  ): () => void {
+    providers.set(provider.id, provider)
+    return () => {
+      // A later provider may reuse the id; only remove the entry we added.
+      if (providers.get(provider.id) === provider) providers.delete(provider.id)
+    }
+  }
+
   /**
-   * The provider a search call would use. Returns undefined when the choice is
-   * empty or ambiguous, which is what readiness reporting wants.
+   * The provider a call would use. Returns undefined when the choice is empty or
+   * ambiguous, which is what readiness reporting wants.
    */
-  private resolveSearchProvider(): WebSearchProvider | undefined {
-    if (this.config.searchProvider) {
-      const preferred = this.searchProviders.get(this.config.searchProvider)
+  private resolveProvider<T extends WebProvider>(
+    providers: ReadonlyMap<string, T>,
+    preferredId: string | undefined,
+  ): T | undefined {
+    if (preferredId) {
+      const preferred = providers.get(preferredId)
       if (preferred?.available()) return preferred
     }
-    const usable = this.usableSearchProviders()
+    const usable = this.usableProviders(providers)
     return usable.length === 1 ? usable[0] : undefined
   }
 
   /**
-   * Like `resolveSearchProvider`, but explains why no single provider can serve
-   * a call. Selection is resolved per call, never by registration order.
+   * Like `resolveProvider`, but explains why no single provider can serve a
+   * call. Selection is resolved per call, never by registration order.
    */
-  private selectSearchProvider(): WebSearchProvider {
-    const provider = this.resolveSearchProvider()
+  private selectProvider<T extends WebProvider>(
+    providers: ReadonlyMap<string, T>,
+    preferredId: string | undefined,
+    kind: 'search' | 'fetch',
+  ): T {
+    const provider = this.resolveProvider(providers, preferredId)
     if (provider) return provider
 
-    const usable = this.usableSearchProviders()
+    const usable = this.usableProviders(providers)
     if (usable.length === 0) {
       throw new WebError(
-        this.config.searchProvider
-          ? `search provider "${this.config.searchProvider}" is not available`
-          : 'no web search provider is available',
+        preferredId
+          ? `${kind} provider "${preferredId}" is not available`
+          : `no web ${kind} provider is available`,
         'WEB_PROVIDER_UNAVAILABLE',
       )
     }
     throw new WebError(
-      `multiple web search providers are available: ${usable.map((provider) => provider.id).join(', ')}`,
+      `multiple web ${kind} providers are available: ${usable.map((item) => item.id).join(', ')}`,
       'WEB_PROVIDER_AMBIGUOUS',
     )
   }
 
-  private usableSearchProviders(): WebSearchProvider[] {
-    return [...this.searchProviders.values()].filter((provider) => provider.available())
-  }
-
-  /**
-   * The provider a fetch call would use. Returns undefined when the choice is
-   * empty or ambiguous, which is what readiness reporting wants.
-   */
-  private resolveFetchProvider(): WebFetchProvider | undefined {
-    if (this.config.fetchProvider) {
-      const preferred = this.fetchProviders.get(this.config.fetchProvider)
-      if (preferred?.available()) return preferred
-    }
-    const usable = this.usableFetchProviders()
-    return usable.length === 1 ? usable[0] : undefined
-  }
-
-  /**
-   * Like `resolveFetchProvider`, but explains why no single provider can serve
-   * a call. Selection is resolved per call, never by registration order.
-   */
-  private selectFetchProvider(): WebFetchProvider {
-    const provider = this.resolveFetchProvider()
-    if (provider) return provider
-
-    const usable = this.usableFetchProviders()
-    if (usable.length === 0) {
-      throw new WebError(
-        this.config.fetchProvider
-          ? `fetch provider "${this.config.fetchProvider}" is not available`
-          : 'no web fetch provider is available',
-        'WEB_PROVIDER_UNAVAILABLE',
-      )
-    }
-    throw new WebError(
-      `multiple web fetch providers are available: ${usable.map((provider) => provider.id).join(', ')}`,
-      'WEB_PROVIDER_AMBIGUOUS',
-    )
-  }
-
-  private usableFetchProviders(): WebFetchProvider[] {
-    return [...this.fetchProviders.values()].filter((provider) => provider.available())
+  private usableProviders<T extends WebProvider>(providers: ReadonlyMap<string, T>): T[] {
+    return [...providers.values()].filter((provider) => provider.available())
   }
 }
 
