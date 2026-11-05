@@ -71,6 +71,97 @@ profiles/cli/                cli profile 的用户层 patch 模板
 docs/architecture.md         架构说明
 ```
 
+## 内部依赖图
+
+下图按包的实际 `import` 关系绘制。箭头 `A → B` 表示 A 依赖 B；**实线**是运行时导入，
+**虚线**是仅类型导入。每个包目前只有一个 `src/index.ts`，所以这张包图同时就是文件依赖图。
+`cordis`、`schemastery`、Node 内置模块等外部依赖没有画入。
+
+```mermaid
+flowchart LR
+  subgraph foundation["基础"]
+    util["@coridis/util"]
+  end
+
+  subgraph seams["接缝 / 服务定义"]
+    llm["@coridis/llm"]
+    session["@coridis/session"]
+    tools["@coridis/tools"]
+    systemPrompt["@coridis/system-prompt"]
+    agent["@coridis/agent"]
+    fs["@coridis/fs"]
+    web["@coridis/web"]
+  end
+
+  subgraph providers["提供者"]
+    llmOpenai["@coridis/llm-openai"]
+    fsLocal["@coridis/fs-local"]
+    fetchHttp["@coridis/web-fetch-http"]
+    searchTavily["@coridis/web-search-tavily"]
+  end
+
+  subgraph consumers["消费者 / 执行"]
+    toolFs["@coridis/tool-fs"]
+    toolWeb["@coridis/tool-web"]
+    executor["@coridis/tool-executor-native"]
+    agentLoop["@coridis/agent-loop"]
+  end
+
+  subgraph boot["启动"]
+    appBoot["@coridis/app-boot"]
+    cli["@coridis/cli"]
+  end
+
+  %% 运行时导入
+  llm ==> util
+  session ==> util
+  tools ==> util
+  systemPrompt ==> util
+  agent ==> util
+  fs ==> util
+  web ==> util
+  agentLoop ==> util
+  executor ==> util
+  llmOpenai ==> util
+  fsLocal ==> util
+  toolFs ==> util
+  toolWeb ==> util
+  fetchHttp ==> util
+  fetchHttp ==> web
+  searchTavily ==> util
+  appBoot ==> util
+  cli ==> util
+  cli ==> appBoot
+
+  %% 仅类型导入
+  session -.-> llm
+  agent -.-> llm
+  tools -.-> agent
+  tools -.-> llm
+  systemPrompt -.-> agent
+  systemPrompt -.-> llm
+  agentLoop -.-> agent
+  agentLoop -.-> llm
+  executor -.-> agent
+  executor -.-> tools
+  llmOpenai -.-> llm
+  fsLocal -.-> fs
+  toolFs -.-> tools
+  toolFs -.-> systemPrompt
+  toolWeb -.-> tools
+  toolWeb -.-> web
+  toolWeb -.-> systemPrompt
+  searchTavily -.-> web
+```
+
+`@coridis/base` 没有运行时代码依赖，只有 `cordis.patch.yml` 装配清单，因此不在这张 import
+图里。启动链路是 `@coridis/cli` → `@coridis/app-boot` → 读取 `@coridis/base` 的补丁行 →
+Cordis 加载各插件，详见 [docs/architecture.md](docs/architecture.md)。
+
+另外，Cordis 的 `inject` 依赖不是 `import`：`tool-fs` 注入 `tools` / `fs` /
+`systemPrompt`，`tool-web` 注入 `tools` / `web` / `systemPrompt`，各提供者注入自己的接缝。
+启动顺序由这些声明决定，而不是由 import 图决定。
+
 ## 架构要点
 
 - **一切都是插件**：模型适配器、工具注册表、会话日志、文件与 Web 能力、乃至主循环本身都是
