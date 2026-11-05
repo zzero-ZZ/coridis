@@ -70,6 +70,7 @@ packages/
 apps/cli/                    coridis 可执行程序
 profiles/cli/                cli profile 的用户层 patch 模板
 docs/architecture.md         架构说明
+docs/llm/                    各核心模块的最小使用示例
 ```
 
 ## 内部依赖图
@@ -81,36 +82,36 @@ docs/architecture.md         架构说明
 ```mermaid
 flowchart LR
   subgraph foundation["基础"]
-    util["@coridis/util"]
+    util["基础工具<br/>@coridis/util"]
   end
 
   subgraph seams["接缝 / 服务定义"]
-    llm["@coridis/llm"]
-    session["@coridis/session"]
-    tools["@coridis/tools"]
-    systemPrompt["@coridis/system-prompt"]
-    agent["@coridis/agent"]
-    fs["@coridis/fs"]
-    web["@coridis/web"]
+    llm["模型接缝<br/>@coridis/llm"]
+    session["会话日志<br/>@coridis/session"]
+    tools["工具注册表<br/>@coridis/tools"]
+    systemPrompt["系统提示词<br/>@coridis/system-prompt"]
+    agent["Agent 注册表<br/>@coridis/agent"]
+    fs["文件系统接缝<br/>@coridis/fs"]
+    web["Web 接缝<br/>@coridis/web"]
   end
 
   subgraph providers["提供者"]
-    llmOpenai["@coridis/llm-openai"]
-    fsLocal["@coridis/fs-local"]
-    fetchHttp["@coridis/web-fetch-http"]
-    searchTavily["@coridis/web-search-tavily"]
+    llmOpenai["OpenAI 兼容适配器<br/>@coridis/llm-openai"]
+    fsLocal["本地文件提供者<br/>@coridis/fs-local"]
+    fetchHttp["HTTP 抓取提供者<br/>@coridis/web-fetch-http"]
+    searchTavily["Tavily 搜索提供者<br/>@coridis/web-search-tavily"]
   end
 
   subgraph consumers["消费者 / 执行"]
-    toolFs["@coridis/tool-fs"]
-    toolWeb["@coridis/tool-web"]
-    executor["@coridis/tool-executor-native"]
-    agentLoop["@coridis/agent-loop"]
+    toolFs["read 工具<br/>@coridis/tool-fs"]
+    toolWeb["web 工具<br/>@coridis/tool-web"]
+    executor["原生工具执行器<br/>@coridis/tool-executor-native"]
+    agentLoop["主循环<br/>@coridis/agent-loop"]
   end
 
   subgraph boot["启动"]
-    appBoot["@coridis/app-boot"]
-    cli["@coridis/cli"]
+    appBoot["启动组装<br/>@coridis/app-boot"]
+    cli["命令行入口<br/>@coridis/cli"]
   end
 
   %% 运行时导入

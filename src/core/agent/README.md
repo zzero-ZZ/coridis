@@ -8,35 +8,35 @@
 
 ```mermaid
 flowchart LR
-  indexFile["index.ts"]
-  archiveAdmission["archive-admission.ts"]
-  projection["projection.ts"]
-  modelSelection["model-selection.ts"]
-  dispatch["dispatch.ts"]
-  runtimeTypes["runtime-types.ts"]
-  typesFile["types.ts"]
-  consumedWork["consumed-work.ts"]
+  indexFile["index.ts<br/>模块统一出口"]
+  archiveAdmission["archive-admission.ts<br/>归档准入"]
+  projection["projection.ts<br/>回合边界投影"]
+  modelSelection["model-selection.ts<br/>模型选择"]
+  dispatch["dispatch.ts<br/>事件分发"]
+  runtimeTypes["runtime-types.ts<br/>运行时类型"]
+  typesFile["types.ts<br/>公共类型"]
+  consumedWork["consumed-work.ts<br/>已消费工作"]
 
-  indexFile ==>|"import"| archiveAdmission
-  indexFile ==>|"import"| projection
-  indexFile ==>|"export *"| runtimeTypes
-  indexFile ==>|"export *"| typesFile
-  indexFile ==>|"export"| modelSelection
-  indexFile ==>|"export *"| consumedWork
-  indexFile ==>|"export"| dispatch
+  indexFile ==>|"运行时导入"| archiveAdmission
+  indexFile ==>|"运行时导入"| projection
+  indexFile ==>|"运行时再导出"| runtimeTypes
+  indexFile ==>|"运行时再导出"| typesFile
+  indexFile ==>|"运行时导出"| modelSelection
+  indexFile ==>|"运行时再导出"| consumedWork
+  indexFile ==>|"运行时导出"| dispatch
 
-  archiveAdmission -.->|"type"| typesFile
-  dispatch -.->|"type"| typesFile
-  modelSelection -.->|"type"| runtimeTypes
-  modelSelection -.->|"type"| typesFile
-  projection -.->|"type"| typesFile
-  runtimeTypes -.->|"type"| typesFile
+  archiveAdmission -.->|"仅类型"| typesFile
+  dispatch -.->|"仅类型"| typesFile
+  modelSelection -.->|"仅类型"| runtimeTypes
+  modelSelection -.->|"仅类型"| typesFile
+  projection -.->|"仅类型"| typesFile
+  runtimeTypes -.->|"仅类型"| typesFile
 
-  indexFile -.->|"type"| typesFile
-  indexFile -.->|"type"| runtimeTypes
-  indexFile -.->|"type"| modelSelection
-  indexFile -.->|"type"| projection
-  indexFile -.->|"type"| dispatch
+  indexFile -.->|"仅类型"| typesFile
+  indexFile -.->|"仅类型"| runtimeTypes
+  indexFile -.->|"仅类型"| modelSelection
+  indexFile -.->|"仅类型"| projection
+  indexFile -.->|"仅类型"| dispatch
 ```
 
 ## 内部依赖明细
