@@ -1,0 +1,31 @@
+# `agent-loop`：默认回合驱动器
+
+`ctx.agentLoop` 是 `AgentLoop` 服务的默认实现。它把其他接缝串成一条回合：
+从 session 推导历史、用 system-prompt 组装请求、调用 `ctx.llm.stream`，
+再把工具调用交给 `ctx.tools.execute`。替换这个包就等于替换整个主循环。
+
+最小使用场景：在启动时挂载驱动器，并创建一条预置提示词的 Agent。
+
+```ts
+import { Context } from 'cordis'
+import AgentRegistry from '@coridis/agent'
+import AgentLoop from '@coridis/agent-loop'
+
+const ctx = new Context()
+await ctx.plugin(AgentRegistry)
+await ctx.plugin(AgentLoop, {
+  agents: [{ prompt: '总结今天的体育头条。' }],
+  maxSteps: 20,
+})
+
+await ctx.agentLoop.start()
+await ctx.fiber.dispose()
+```
+
+要点：
+
+- `agents` 是启动时创建的 Agent 列表；交互式部署通常留空，由调用方创建。
+- `maxSteps` 限制单个回合内的模型请求次数，防止工具调用无限循环。
+- `runTurn()` 与 `runStep()` 是驱动器的内部契约，由 Agent 实现调用，消费者不直接使用。
+- 当前 `start()`、`runTurn()`、`runStep()`、`status()` 仍是骨架实现；真实运行还需要
+  session、tools、system-prompt、`llm` 及其提供者。
