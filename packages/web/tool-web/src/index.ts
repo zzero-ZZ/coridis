@@ -7,8 +7,8 @@
 
 import type { Context } from 'cordis'
 import z from 'schemastery'
-import type {} from '@coridis/system-prompt'
-import type { ToolDefinition } from '@coridis/tools'
+import type {} from '@deepseek-ai/dsh-system-prompt'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type {} from '@coridis/web'
 import { notImplemented } from '@coridis/util'
 
@@ -59,6 +59,39 @@ export const webSearchTool: ToolDefinition = {
     required: ['queries'],
     additionalProperties: false,
   },
+  output: {
+    schema: {
+      type: 'object',
+      properties: {
+        results: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              title: { type: 'string' },
+              url: { type: 'string' },
+              excerpt: { type: 'string' },
+            },
+            required: ['title', 'url'],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ['results'],
+      additionalProperties: false,
+    },
+    render: (_args, value) => {
+      const { results } = value as {
+        results: Array<{ title: string; url: string; excerpt?: string }>
+      }
+      return [{
+        type: 'text',
+        text: results
+          .map(result => `- [${result.title}](${result.url})${result.excerpt ? `\n  ${result.excerpt}` : ''}`)
+          .join('\n'),
+      }]
+    },
+  },
   async execute(args, exec) {
     notImplemented('tool-web web_search.execute()')
   },
@@ -78,6 +111,18 @@ export const webFetchTool: ToolDefinition = {
     },
     required: ['url'],
     additionalProperties: false,
+  },
+  output: {
+    schema: {
+      type: 'object',
+      properties: { content: { type: 'string' } },
+      required: ['content'],
+      additionalProperties: false,
+    },
+    render: (_args, value) => [{
+      type: 'text',
+      text: (value as { content: string }).content,
+    }],
   },
   async execute(args, exec) {
     notImplemented('tool-web web_fetch.execute()')
@@ -105,9 +150,9 @@ export function apply(ctx: Context, config: Config): void {
   }
   if (resolved.search || resolved.fetch) {
     ctx.effect(() => ctx.systemPrompt.section({
-      id: 'tool-web',
+      name: 'tool-web',
       order: 110,
-      render: () => WEB_GUIDANCE,
+      text: WEB_GUIDANCE,
     }), 'tool-web.section()')
   }
 }
