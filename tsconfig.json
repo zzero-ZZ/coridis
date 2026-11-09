@@ -46,9 +46,7 @@
       "@deepseek-ai/dsh-user-approval": ["./src/core/user-approval/index.ts"],
       "@deepseek-ai/dsh-user-approval/*": ["./src/core/user-approval/*.ts"],
       "@deepseek-ai/dsh-util-values": ["./src/core/util-values/index.ts"],
-      "@deepseek-ai/dsh-util-values/*": ["./src/core/util-values/*.ts"],
-      "@deepseek-ai/dsh-workspace": ["./src/core/workspace/index.ts"],
-      "@deepseek-ai/dsh-workspace/*": ["./src/core/workspace/*.ts"]
+      "@deepseek-ai/dsh-util-values/*": ["./src/core/util-values/*.ts"]
     }
   },
   "include": ["packages/**/src/**/*.ts", "apps/**/src/**/*.ts", "src/core/**/*.ts"],
