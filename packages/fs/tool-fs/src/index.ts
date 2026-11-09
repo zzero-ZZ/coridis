@@ -7,8 +7,8 @@
 
 import type { Context } from 'cordis'
 import z from 'schemastery'
-import type {} from '@coridis/system-prompt'
-import type { ToolDefinition } from '@coridis/tools'
+import type {} from '@deepseek-ai/dsh-system-prompt'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { notImplemented } from '@coridis/util'
 
 /** Cordis plugin name used by loader diagnostics. */
@@ -46,6 +46,18 @@ export const readTool: ToolDefinition = {
     required: ['path'],
     additionalProperties: false,
   },
+  output: {
+    schema: {
+      type: 'object',
+      properties: { content: { type: 'string' } },
+      required: ['content'],
+      additionalProperties: false,
+    },
+    render: (_args, value) => [{
+      type: 'text',
+      text: (value as { content: string }).content,
+    }],
+  },
   async execute(args, exec) {
     notImplemented('tool-fs read.execute()')
   },
@@ -67,9 +79,9 @@ export function apply(ctx: Context, config: Config): void {
   if (!resolved.read) return
   ctx.effect(() => ctx.tools.register(readTool), 'tool-fs.register(read)')
   ctx.effect(() => ctx.systemPrompt.section({
-    id: 'tool-fs',
+    name: 'tool-fs',
     order: 100,
-    render: () => READ_GUIDANCE,
+    text: READ_GUIDANCE,
   }), 'tool-fs.section()')
 }
 
