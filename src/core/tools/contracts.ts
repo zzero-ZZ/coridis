@@ -348,8 +348,8 @@ export type ToolExecutionResult = ToolExecutionSuccess | ToolExecutionFailure
  * Pre-dispatch decision. `allow` runs the call; `deny` materializes its
  * model-facing reason and optional structured error identity; `cancel` selects
  * the canonical cancellation result without presenting a policy denial; `ask`
- * runs only after an approval service returns `allowed-once` and otherwise
- * denies; its `reason` is the audited approval reason and its optional
+ * fails closed in this build — no approval service is composed, so the call is
+ * denied; its `reason` is the requested approval reason and its optional
  * `displayReason` is the localized prompt text. Input rewriting is excluded because arguments are already logged and
  * presented.
  */

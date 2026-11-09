@@ -5,7 +5,6 @@ import { scopeTarget } from '@deepseek-ai/dsh-scope'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import type { UserMessage } from '@deepseek-ai/dsh-session'
-import type {} from '@deepseek-ai/dsh-user-approval'
 import { assertNever, deepFreeze, snapshotJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
 import { TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH, ToolNotFoundError, ToolOutputError } from './contracts.ts'
 import { validateJsonSchemaValue } from './json-schema.ts'
@@ -35,12 +34,6 @@ export type ScheduledToolDispatch =
 
 /** Registry-owned live execution object; public pipeline views stay readonly. */
 type MutableToolRunContext = Omit<ToolRunContext, 'signal'> & { signal: AbortSignal }
-
-/** Approval decision plus whether the approval channel reported cancellation. */
-interface ToolAskResolution {
-  readonly decision: Extract<PreToolDecision, { kind: 'allow' | 'deny' }>
-  readonly approvalCancelled: boolean
-}
 
 /** Caller cancellation and dispatch state kept outside the around-wrapper view. */
 interface ToolCancellationState {
@@ -200,13 +193,11 @@ export class ToolExecutionPipeline {
         carrier, 'tools/pre-execute', exec,
         () => Promise.resolve<PreToolDecision>({ kind: 'allow' }),
       )
-      const askResolution = gate.kind === 'ask'
-        ? await this.serviceAsk(exec, gate)
-        : { decision: gate, approvalCancelled: false }
-      const { decision } = askResolution
-      if (this.callerCancelled(exec) && askResolution.approvalCancelled) {
-        return { kind: 'post-result', exec, result: toolAbortedBeforeDispatchResult() }
-      }
+      // This minimal agent composes no approval service, so every `ask`
+      // decision fails closed with a model-facing denial.
+      const decision: PreToolDecision = gate.kind === 'ask'
+        ? { kind: 'deny', reason: gate.reason ?? `审批未启用，工具 "${exec.name}" 已默认拒绝` }
+        : gate
       if (decision.kind === 'cancel') {
         return { kind: 'post-result', exec, result: toolAbortedBeforeDispatchResult() }
       }
@@ -415,60 +406,6 @@ export class ToolExecutionPipeline {
       } catch (error: unknown) {
         reportFailure(error)
       }
-    }
-  }
-
-  /**
-   * Resolve an `ask` decision to allow/deny through the approval seam. The
-   * seam is consumed opportunistically with `ctx.get('approval')` — a
-   * deployment that composes no ApprovalService keeps the historical degrade
-   * to deny, and an unmount mid-session degrades the same way on the next ask.
-   * An agent-less execution also degrades: without an agent there is no
-   * session to audit to and no UI to route to. Otherwise the outcome maps
-   * one-to-one — `allowed-once` proceeds; the three non-grants deny with
-   * distinct reasons so the model can tell a human "no" from an absent
-   * approval channel.
-   */
-  private async serviceAsk(
-    exec: ToolExecution,
-    ask: Extract<PreToolDecision, { kind: 'ask' }>,
-  ): Promise<ToolAskResolution> {
-    const approval = this.ctx.get('approval')
-    if (approval === undefined) {
-      return {
-        decision: { kind: 'deny', reason: ask.reason ?? `tool "${exec.name}" requires approval (not yet supported)` },
-        approvalCancelled: false,
-      }
-    }
-    if (exec.agent === undefined) {
-      return {
-        decision: { kind: 'deny', reason: `tool "${exec.name}" requires approval, but the call has no agent to route it through` },
-        approvalCancelled: false,
-      }
-    }
-    const outcome = await approval.request({
-      agent: exec.agent,
-      toolName: exec.name,
-      callId: exec.callId,
-      ...ask.reason !== undefined ? { reason: ask.reason } : {},
-      ...ask.displayReason !== undefined ? { displayReason: ask.displayReason } : {},
-      signal: exec.signal,
-    })
-    switch (outcome) {
-      case 'allowed-once': return { decision: { kind: 'allow' }, approvalCancelled: false }
-      case 'rejected': return {
-        decision: { kind: 'deny', reason: `the user rejected tool "${exec.name}"` },
-        approvalCancelled: false,
-      }
-      case 'cancelled': return {
-        decision: { kind: 'deny', reason: `approval for tool "${exec.name}" was cancelled` },
-        approvalCancelled: true,
-      }
-      case 'unavailable': return {
-        decision: { kind: 'deny', reason: `tool "${exec.name}" requires approval, but no approval channel is available` },
-        approvalCancelled: false,
-      }
-      default: return assertNever(outcome, 'ApprovalOutcome')
     }
   }
 

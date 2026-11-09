@@ -386,7 +386,7 @@ export class ToolsService extends Service {
   }
 
   /**
-   * Check global and inherited guards after pre-execute policy and approval resolve.
+   * Check global and inherited guards after pre-execute policy resolves.
    * @param exec - invocation whose guards are checked before dispatch.
    * @returns the first denial reason, or undefined when no guard denies.
    */
