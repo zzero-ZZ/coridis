@@ -6,9 +6,11 @@
 
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { FileAttachmentRef, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
-import type { LocalizedText } from '@deepseek-ai/dsh-package-manifest'
 import type { MessageId, ToolCallId, ProviderRequestId, ReasoningEffortId } from './brand.ts'
 import type { Message, UserMessage } from './message.ts'
+
+/** Literal text or translations indexed by lowercase language id, with a required English fallback. */
+type LocalizedText = string | { readonly en: string; readonly [locale: string]: string }
 
 declare module '@deepseek-ai/cordis' {
   interface Events {

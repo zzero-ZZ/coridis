@@ -25,8 +25,6 @@
       "@deepseek-ai/dsh-brand/*": ["./src/core/brand/*.ts"],
       "@deepseek-ai/dsh-llm": ["./src/core/llm/index.ts"],
       "@deepseek-ai/dsh-llm/*": ["./src/core/llm/*.ts"],
-      "@deepseek-ai/dsh-package-manifest": ["./src/core/package-manifest/index.ts"],
-      "@deepseek-ai/dsh-package-manifest/*": ["./src/core/package-manifest/*.ts"],
       "@deepseek-ai/dsh-scope": ["./src/core/scope/index.ts"],
       "@deepseek-ai/dsh-scope/*": ["./src/core/scope/*.ts"],
       "@deepseek-ai/dsh-session": ["./src/core/session/index.ts"],
