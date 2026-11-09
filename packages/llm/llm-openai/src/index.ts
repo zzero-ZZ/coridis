@@ -7,7 +7,8 @@
 
 import type { Context } from 'cordis'
 import z from 'schemastery'
-import type { AssistantStream, LlmAdapter, LlmRequest } from '@coridis/llm'
+import { LlmAdapter } from '@deepseek-ai/dsh-llm'
+import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { notImplemented } from '@coridis/util'
 
 /** Cordis plugin name used by loader diagnostics. */
@@ -36,11 +37,13 @@ export const ConfigSchema = z.object({
 })
 
 /** The adapter implementation registered on `ctx.llm`. */
-export class OpenAiCompatibleAdapter implements LlmAdapter {
+export class OpenAiCompatibleAdapter extends LlmAdapter {
   /**
    * @param config - resolved endpoint, credential source, and model list.
    */
-  constructor(private readonly config: Required<Config>) {}
+  constructor(private readonly config: Required<Config>) {
+    super()
+  }
 
   get id(): string {
     return this.config.provider
@@ -50,8 +53,8 @@ export class OpenAiCompatibleAdapter implements LlmAdapter {
     return process.env[this.config.apiKeyEnv] !== undefined
   }
 
-  stream(request: LlmRequest, signal: AbortSignal): AssistantStream {
-    notImplemented(`OpenAiCompatibleAdapter.stream(${request.model})`)
+  stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+    notImplemented(`OpenAiCompatibleAdapter.stream(${options.model})`)
   }
 }
 
@@ -63,7 +66,10 @@ export class OpenAiCompatibleAdapter implements LlmAdapter {
 export function apply(ctx: Context, config: Config): void {
   const resolved = config as Required<Config>
   const adapter = new OpenAiCompatibleAdapter(resolved)
-  ctx.effect(() => ctx.llm.registerAdapter(adapter), 'llm-openai.registerAdapter()')
+  ctx.effect(
+    () => ctx.llm.registerAdapter([resolved.provider], adapter),
+    'llm-openai.registerAdapter()',
+  )
 }
 
 export default apply
