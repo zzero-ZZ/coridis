@@ -33,8 +33,6 @@
       "@deepseek-ai/dsh-session-persistence/*": ["./src/core/session-persistence/*.ts"],
       "@deepseek-ai/dsh-session-projection": ["./src/core/session-projection/index.ts"],
       "@deepseek-ai/dsh-session-projection/*": ["./src/core/session-projection/*.ts"],
-      "@deepseek-ai/dsh-storage": ["./src/core/storage/index.ts"],
-      "@deepseek-ai/dsh-storage/*": ["./src/core/storage/*.ts"],
       "@deepseek-ai/dsh-system-prompt": ["./src/core/system-prompt/index.ts"],
       "@deepseek-ai/dsh-system-prompt/*": ["./src/core/system-prompt/*.ts"],
       "@deepseek-ai/dsh-tools": ["./src/core/tools/index.ts"],
