@@ -31,6 +31,8 @@ export interface Config {
   userAgent?: string
   /** Accept-Language header; Bing uses it to pick the result locale. */
   language?: string
+  /** Extra request headers; defaults mimic a real Chrome navigation. */
+  headers?: Record<string, string>
 }
 
 export const ConfigSchema = z.object({
@@ -38,6 +40,18 @@ export const ConfigSchema = z.object({
   timeoutMs: z.number().default(8_000),
   userAgent: z.string().default('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'),
   language: z.string().default('zh-CN,zh;q=0.9'),
+  // Kept in config so a change of client hints does not require a code edit.
+  headers: z.dict(z.string()).default({
+    'sec-ch-ua': '"Chromium";v="124", "Google Chrome";v="124", "Not-A.Brand";v="99"',
+    'sec-ch-ua-mobile': '?0',
+    'sec-ch-ua-platform': '"Windows"',
+    'Sec-Fetch-Dest': 'document',
+    'Sec-Fetch-Mode': 'navigate',
+    'Sec-Fetch-Site': 'none',
+    'Sec-Fetch-User': '?1',
+    'Upgrade-Insecure-Requests': '1',
+    'Cache-Control': 'max-age=0',
+  }),
 })
 
 /** Bing search provider. */
@@ -57,12 +71,13 @@ export class BingSearchProvider implements WebSearchProvider {
   async search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult> {
     if (request.queries.length === 0) return { sources: [] }
 
-    const batches = await Promise.all(
-      request.queries.map((query) => this.searchOne(query, signal)),
-    )
     const seen = new Set<string>()
     const sources: WebSearchSource[] = []
-    for (const batch of batches) {
+    // Serial with jitter: parallel requests look like a scraper and earn a
+    // soft block (HTTP 200 with an empty result list).
+    for (const [index, query] of request.queries.entries()) {
+      if (index > 0) await delay(400 + Math.floor(Math.random() * 300))
+      const batch = await this.searchOne(query, signal)
       for (const source of batch) {
         if (seen.has(source.url)) continue
         seen.add(source.url)
@@ -80,7 +95,24 @@ export class BingSearchProvider implements WebSearchProvider {
   }
 
   private async searchOne(query: string, outerSignal?: AbortSignal): Promise<WebSearchSource[]> {
-    const url = `${this.config.baseURL}/search?q=${encodeURIComponent(query)}&count=10&setlang=zh-CN`
+    const first = await this.fetchResults(query, outerSignal, false)
+    if (first.sources.length > 0) return first.sources
+
+    // Bing soft-blocks with HTTP 200 plus an empty list. One retry with a
+    // browser-like `FORM` param usually returns the real page. Transport errors
+    // are not retried: they are environmental, not a markup problem.
+    console.debug(`[web-search-bing] empty result (${describeEmpty(first.html)}), retrying once`)
+    await delay(500)
+    const retry = await this.fetchResults(query, outerSignal, true)
+    return retry.sources
+  }
+
+  private async fetchResults(
+    query: string,
+    outerSignal: AbortSignal | undefined,
+    retry: boolean,
+  ): Promise<{ html: string; sources: WebSearchSource[] }> {
+    const url = `${this.config.baseURL}/search?q=${encodeURIComponent(query)}&count=10&setlang=zh-CN${retry ? '&FORM=QBLH' : ''}`
     const timeout = AbortSignal.timeout(this.config.timeoutMs)
     const signal = outerSignal ? AbortSignal.any([timeout, outerSignal]) : timeout
 
@@ -93,6 +125,7 @@ export class BingSearchProvider implements WebSearchProvider {
           'User-Agent': this.config.userAgent,
           'Accept-Language': this.config.language,
           'Accept': 'text/html,application/xhtml+xml',
+          ...this.config.headers,
         },
       })
     } catch (cause) {
@@ -100,7 +133,8 @@ export class BingSearchProvider implements WebSearchProvider {
     }
     if (!response.ok) throw new WebError(`bing http ${response.status}`, 'WEB_SEARCH_HTTP')
 
-    return parseResults(await response.text())
+    const html = await response.text()
+    return { html, sources: parseResults(html) }
   }
 }
 
@@ -118,6 +152,18 @@ function resolveHref(href: string): string {
   if (!encoded?.startsWith('a1')) return href
   const decoded = Buffer.from(encoded.slice(2), 'base64url').toString('utf8')
   return decoded.startsWith('http') ? decoded : href
+}
+
+/** Explain an empty parse so a retry's log line is actionable. */
+function describeEmpty(html: string): string {
+  if (/captcha|g-recaptcha|\/challenge\//i.test(html)) return 'captcha / challenge page'
+  if (html.includes('b_no') || html.includes('没有与此相关的结果')) return 'no results for query'
+  if (html.includes('id="b_results"')) return 'b_results present but no b_algo (markup changed?)'
+  return 'no b_results region (soft block?)'
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
 /** Parse the organic results out of one SERP document. */
