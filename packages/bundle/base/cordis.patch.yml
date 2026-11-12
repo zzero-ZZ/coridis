@@ -42,7 +42,7 @@
     - id: web
       name: '@coridis/web'
       config:
-        searchProvider: tavily
+        searchProvider: bing
         fetchProvider: http
 
     # ── providers ────────────────────────────────────────────────────────────
@@ -71,6 +71,11 @@
       config:
         apiKeyEnv: TAVILY_API_KEY
         timeoutMs: 30000
+
+    - id: web-search-bing
+      name: '@coridis/web-search-bing'
+      config:
+        timeoutMs: 8000
 
     # ── consumers ────────────────────────────────────────────────────────────
     # Model-facing tools. They depend only on seam interfaces.

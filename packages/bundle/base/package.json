@@ -35,6 +35,7 @@
     "@coridis/tools": "*",
     "@coridis/web": "*",
     "@coridis/web-fetch-http": "*",
+    "@coridis/web-search-bing": "*",
     "@coridis/web-search-tavily": "*"
   },
   "peerDependencies": {

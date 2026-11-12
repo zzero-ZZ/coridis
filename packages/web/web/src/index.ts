@@ -7,7 +7,7 @@
 
 import { Service, type Context } from 'cordis'
 import z from 'schemastery'
-import { HarnessError, notImplemented } from '@coridis/util'
+import { HarnessError } from '@coridis/util'
 
 declare module 'cordis' {
   interface Context {
@@ -141,7 +141,9 @@ export class WebRuntime extends Service {
 
   /** Whether the selected search provider can authenticate for this chat route. */
   async searchReady(llmProvider?: string): Promise<boolean> {
-    notImplemented('WebRuntime.searchReady()')
+    const provider = this.resolveProvider(this.searchProviders, this.config.searchProvider)
+    if (!provider) return false
+    return provider.ready ? provider.ready(llmProvider) : true
   }
 
   /** Whether the selected fetch provider can authenticate for this chat route. */
