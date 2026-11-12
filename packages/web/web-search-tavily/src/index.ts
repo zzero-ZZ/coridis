@@ -55,7 +55,10 @@ export class TavilySearchProvider implements WebSearchProvider {
  * @param config - credential source and endpoint.
  */
 export function apply(ctx: Context, config: Config): void {
-  const provider = new TavilySearchProvider(config as Required<Config>)
+  // Object plugins export `ConfigSchema`, which cordis does not read (it only
+  // validates `plugin.Config`), so defaults must be applied here.
+  const resolved = ConfigSchema(config ?? {}) as Required<Config>
+  const provider = new TavilySearchProvider(resolved)
   ctx.effect(() => ctx.web.registerSearchProvider(provider), 'web-search-tavily.registerSearchProvider()')
 }
 

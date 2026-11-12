@@ -141,7 +141,9 @@ export const WEB_GUIDANCE = [
  * @param config - which tools to register and their bounds.
  */
 export function apply(ctx: Context, config: Config): void {
-  const resolved = config as Required<Config>
+  // Object plugins export `ConfigSchema`, which cordis does not read (it only
+  // validates `plugin.Config`), so defaults must be applied here.
+  const resolved = ConfigSchema(config ?? {}) as Required<Config>
   if (resolved.search) {
     ctx.effect(() => ctx.tools.register(webSearchTool), 'tool-web.register(web_search)')
   }

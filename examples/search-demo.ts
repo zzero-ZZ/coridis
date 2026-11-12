@@ -9,7 +9,7 @@ import * as BingPlugin from '@coridis/web-search-bing'
 
 const ctx = new Context()
 await ctx.plugin(WebRuntime, { searchProvider: 'bing' })
-await ctx.plugin(BingPlugin, BingPlugin.ConfigSchema({}) as Required<BingPlugin.Config>)
+await ctx.plugin(BingPlugin, {})
 
 const started = performance.now()
 const result = await ctx.web.search({ queries: ['Cordis 插件框架'], maxResults: 5 })

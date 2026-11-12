@@ -106,7 +106,10 @@ async function readBody(response: Response, maxBytes: number): Promise<{ body: s
  * @param config - transport limits.
  */
 export function apply(ctx: Context, config: Config): void {
-  const provider = new HttpFetchProvider(config as Required<Config>)
+  // Object plugins export `ConfigSchema`, which cordis does not read (it only
+  // validates `plugin.Config`), so defaults must be applied here.
+  const resolved = ConfigSchema(config ?? {}) as Required<Config>
+  const provider = new HttpFetchProvider(resolved)
   ctx.effect(() => ctx.web.registerFetchProvider(provider), 'web-fetch-http.registerFetchProvider()')
 }
 

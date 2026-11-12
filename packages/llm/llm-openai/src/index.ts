@@ -26,7 +26,7 @@ export interface Config {
   /** Environment variable holding the API key. */
   apiKeyEnv?: string
   /** Models this route advertises. */
-  models?: readonly string[]
+  models?: string[]
 }
 
 export const ConfigSchema = z.object({
@@ -64,7 +64,9 @@ export class OpenAiCompatibleAdapter extends LlmAdapter {
  * @param config - endpoint and credential configuration.
  */
 export function apply(ctx: Context, config: Config): void {
-  const resolved = config as Required<Config>
+  // Object plugins export `ConfigSchema`, which cordis does not read (it only
+  // validates `plugin.Config`), so defaults must be applied here.
+  const resolved = ConfigSchema(config ?? {}) as Required<Config>
   const adapter = new OpenAiCompatibleAdapter(resolved)
   ctx.effect(
     () => ctx.llm.registerAdapter([resolved.provider], adapter),

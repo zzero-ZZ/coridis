@@ -75,7 +75,9 @@ export const READ_GUIDANCE = [
  * @param config - which tools to register and their default limits.
  */
 export function apply(ctx: Context, config: Config): void {
-  const resolved = config as Required<Config>
+  // Object plugins export `ConfigSchema`, which cordis does not read (it only
+  // validates `plugin.Config`), so defaults must be applied here.
+  const resolved = ConfigSchema(config ?? {}) as Required<Config>
   if (!resolved.read) return
   ctx.effect(() => ctx.tools.register(readTool), 'tool-fs.register(read)')
   ctx.effect(() => ctx.systemPrompt.section({
