@@ -77,6 +77,11 @@
       config:
         timeoutMs: 8000
 
+    - id: web-search-google
+      name: '@coridis/web-search-google'
+      config:
+        timeoutMs: 5000
+
     # ── consumers ────────────────────────────────────────────────────────────
     # Model-facing tools. They depend only on seam interfaces.
     - id: tool-fs

@@ -9,6 +9,8 @@ import { Service, type Context } from 'cordis'
 import z from 'schemastery'
 import { HarnessError } from '@coridis/util'
 
+export * from './text.ts'
+
 declare module 'cordis' {
   interface Context {
     web: WebRuntime

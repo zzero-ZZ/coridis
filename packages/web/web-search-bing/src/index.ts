@@ -7,7 +7,7 @@
 
 import type { Context } from 'cordis'
 import z from 'schemastery'
-import { WebError } from '@coridis/web'
+import { WebError, cleanText, decodeEntities, truncate } from '@coridis/web'
 import type {
   WebSearchProvider,
   WebSearchRequest,
@@ -150,43 +150,6 @@ function parseResults(html: string): WebSearchSource[] {
   }
   return sources
 }
-
-const NAMED_ENTITIES: Record<string, string> = {
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
-  nbsp: ' ',
-  ensp: ' ',
-  emsp: ' ',
-}
-
-/** Strip tags, decode entities, and collapse whitespace into one line. */
-function cleanText(raw: string): string {
-  return decodeEntities(raw.replace(/<[^>]+>/g, ''))
-    .replace(/[   ]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
-function decodeEntities(text: string): string {
-  return text.replace(/&(#x?[0-9a-fA-F]+|[a-zA-Z]+);/g, (entity, body: string) => {
-    if (body[0] === '#') {
-      const hex = body[1] === 'x' || body[1] === 'X'
-      const code = Number.parseInt(hex ? body.slice(2) : body.slice(1), hex ? 16 : 10)
-      return Number.isFinite(code) ? String.fromCodePoint(code) : entity
-    }
-    return NAMED_ENTITIES[body] ?? entity
-  })
-}
-
-/** Bound by code points so CJK characters are never split. */
-function truncate(text: string, max: number): string {
-  const points = Array.from(text)
-  return points.length <= max ? text : points.slice(0, max).join('')
-}
-
 /**
  * Mount the Bing provider on `ctx.web`.
  * @param ctx - plugin context with `ctx.web` available.
