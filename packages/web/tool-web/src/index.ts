@@ -8,9 +8,8 @@
 import type { Context } from 'cordis'
 import z from 'schemastery'
 import type {} from '@deepseek-ai/dsh-system-prompt'
-import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
-import type {} from '@coridis/web'
-import { notImplemented } from '@coridis/util'
+import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
+import { htmlToText, truncate } from '@coridis/web'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'tool-web'
@@ -37,8 +36,11 @@ export const ConfigSchema = z.object({
   fetchMaxBytes: z.number().default(200_000),
 })
 
-/** The `web_search` tool declaration. */
-export const webSearchTool: ToolDefinition = {
+/** A tool declaration minus `execute`, which needs plugin-local state. */
+type ToolSpec = Omit<ToolDefinition, 'execute'>
+
+/** The `web_search` declaration. Register it via `createWebSearchTool`. */
+export const webSearchToolSpec: ToolSpec = {
   name: 'web_search',
   description:
     'Search the public web. Returns titled sources with URLs and short excerpts. '
@@ -92,13 +94,10 @@ export const webSearchTool: ToolDefinition = {
       }]
     },
   },
-  async execute(args, exec) {
-    notImplemented('tool-web web_search.execute()')
-  },
 }
 
-/** The `web_fetch` tool declaration. */
-export const webFetchTool: ToolDefinition = {
+/** The `web_fetch` declaration. Register it via `createWebFetchTool`. */
+export const webFetchToolSpec: ToolSpec = {
   name: 'web_fetch',
   description:
     'Fetch one public URL and return its text content. '
@@ -124,9 +123,116 @@ export const webFetchTool: ToolDefinition = {
       text: (value as { content: string }).content,
     }],
   },
-  async execute(args, exec) {
-    notImplemented('tool-web web_fetch.execute()')
-  },
+}
+
+/**
+ * Build `web_search` with access to the web runtime and plugin bounds.
+ * @param ctx - plugin context with `ctx.web`.
+ * @param config - resolved plugin config.
+ */
+export function createWebSearchTool(ctx: Context, config: Required<Config>): ToolDefinition {
+  return {
+    ...webSearchToolSpec,
+    async execute(args: unknown, exec: ToolRunContext) {
+      const { queries, maxResults } = parseSearchArgs(args, config)
+      // Provider errors (WebError included) are left for the executor to
+      // report; wrapping them here would hide the provider's code.
+      const result = await ctx.web.search({ queries, maxResults }, exec.signal)
+      return {
+        results: result.sources.slice(0, maxResults).map(source => ({
+          title: source.title,
+          url: source.url,
+          ...(source.summary ? { excerpt: source.summary } : {}),
+        })),
+      }
+    },
+  }
+}
+
+/**
+ * Build `web_fetch` with access to the web runtime and plugin bounds.
+ * @param ctx - plugin context with `ctx.web`.
+ * @param config - resolved plugin config.
+ */
+export function createWebFetchTool(ctx: Context, config: Required<Config>): ToolDefinition {
+  return {
+    ...webFetchToolSpec,
+    async execute(args: unknown, exec: ToolRunContext) {
+      const { url, maxBytes } = parseFetchArgs(args, config)
+      const result = await ctx.web.fetch({ url, maxBytes }, exec.signal)
+      return { content: renderBody(result.contentType, result.body, maxBytes) }
+    },
+  }
+}
+
+interface SearchArgs {
+  queries: string[]
+  maxResults: number
+}
+
+/** Validate model-supplied search arguments; failures are plain `Error`s. */
+function parseSearchArgs(args: unknown, config: Required<Config>): SearchArgs {
+  const value = (args ?? {}) as { queries?: unknown; maxResults?: unknown }
+  if (!Array.isArray(value.queries) || value.queries.length < 1 || value.queries.length > 4) {
+    throw new Error('queries must contain 1 to 4 items')
+  }
+  for (const query of value.queries) {
+    if (typeof query !== 'string' || query.trim() === '') {
+      throw new Error('queries must be non-empty strings')
+    }
+  }
+
+  let maxResults = config.searchMaxResults
+  if (value.maxResults !== undefined) {
+    if (typeof value.maxResults !== 'number' || !Number.isInteger(value.maxResults) || value.maxResults < 1) {
+      throw new Error('maxResults must be a positive integer')
+    }
+    // The config bound wins; asking for more is clamped rather than rejected.
+    maxResults = Math.min(value.maxResults, config.searchMaxResults)
+  }
+  return { queries: value.queries as string[], maxResults }
+}
+
+interface FetchArgs {
+  url: string
+  maxBytes: number
+}
+
+/** Validate model-supplied fetch arguments; failures are plain `Error`s. */
+function parseFetchArgs(args: unknown, config: Required<Config>): FetchArgs {
+  const value = (args ?? {}) as { url?: unknown; maxBytes?: unknown }
+  if (typeof value.url !== 'string' || value.url === '') {
+    throw new Error(`unsupported url: ${String(value.url)}`)
+  }
+
+  let parsed: URL
+  try {
+    parsed = new URL(value.url)
+  } catch {
+    throw new Error(`unsupported url: ${value.url}`)
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(`unsupported url: ${value.url}`)
+  }
+
+  let maxBytes = config.fetchMaxBytes
+  if (value.maxBytes !== undefined) {
+    if (typeof value.maxBytes !== 'number' || !Number.isInteger(value.maxBytes) || value.maxBytes < 1) {
+      throw new Error('maxBytes must be a positive integer')
+    }
+    maxBytes = Math.min(value.maxBytes, config.fetchMaxBytes)
+  }
+  return { url: parsed.toString(), maxBytes }
+}
+
+/** Turn a fetched body into model-readable text. */
+function renderBody(contentType: string, body: string, maxBytes: number): string {
+  const type = contentType.toLowerCase()
+  if (type.includes('text/html')) return htmlToText(body, maxBytes)
+  if (type.startsWith('text/') || type.includes('application/json') || type.includes('application/xml')) {
+    return truncate(body, maxBytes)
+  }
+  return `[unsupported content type: ${contentType}]`
 }
 
 /** Prompt guidance contributed while either tool is registered. */
@@ -145,10 +251,16 @@ export function apply(ctx: Context, config: Config): void {
   // validates `plugin.Config`), so defaults must be applied here.
   const resolved = ConfigSchema(config ?? {}) as Required<Config>
   if (resolved.search) {
-    ctx.effect(() => ctx.tools.register(webSearchTool), 'tool-web.register(web_search)')
+    ctx.effect(
+      () => ctx.tools.register(createWebSearchTool(ctx, resolved)),
+      'tool-web.register(web_search)',
+    )
   }
   if (resolved.fetch) {
-    ctx.effect(() => ctx.tools.register(webFetchTool), 'tool-web.register(web_fetch)')
+    ctx.effect(
+      () => ctx.tools.register(createWebFetchTool(ctx, resolved)),
+      'tool-web.register(web_fetch)',
+    )
   }
   if (resolved.search || resolved.fetch) {
     ctx.effect(() => ctx.systemPrompt.section({

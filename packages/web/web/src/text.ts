@@ -40,3 +40,38 @@ export function truncate(text: string, max: number): string {
   const points = Array.from(text)
   return points.length <= max ? text : points.slice(0, max).join('')
 }
+
+/**
+ * Convert an HTML document to plain text suitable for a model.
+ *
+ * Script/style/comment bodies are dropped before the generic tag strip so
+ * their contents never leak into the output. Block-level closes become line
+ * breaks to preserve paragraph structure; everything else is joined per line.
+ *
+ * @param html - raw response body.
+ * @param maxChars - optional bound applied by code points after cleanup.
+ */
+export function htmlToText(html: string, maxChars?: number): string {
+  const text = html
+    // Metadata never belongs in the body text; dropping all of <head> also
+    // removes the title, meta, and link tags in one pass.
+    .replace(/<head[\s\S]*?<\/head>/gi, '')
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<style[\s\S]*?<\/style>/gi, '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, '')
+    .replace(/<\/(p|div|li|h[1-6]|tr|section|article|blockquote)>/gi, '\n')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+
+  const cleaned = decodeEntities(text)
+    .replace(/[   ]/g, ' ')
+    .split('\n')
+    .map(line => line.replace(/\s+/g, ' ').trim())
+    .join('\n')
+    // Collapse runs of blank lines but keep one separator between blocks.
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+
+  return maxChars === undefined ? cleaned : truncate(cleaned, maxChars)
+}
