@@ -5,7 +5,7 @@
  * @module @coridis/cli/bin
  */
 
-import { main } from './index.js'
+import { main } from './index.ts'
 
 main(process.argv.slice(2)).catch((error: unknown) => {
   console.error(error)

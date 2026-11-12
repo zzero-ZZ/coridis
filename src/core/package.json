@@ -1,0 +1,7 @@
+{
+  "name": "@deepseek-ai/dsh",
+  "version": "0.0.0-upstream",
+  "private": true,
+  "type": "module",
+  "description": "Upstream deepseek-harness core, vendored under src/core."
+}
