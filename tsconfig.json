@@ -12,6 +12,7 @@
       "@coridis/web-search-tavily": ["./packages/web/web-search-tavily/src/index.ts"],
       "@coridis/web-search-bing": ["./packages/web/web-search-bing/src/index.ts"],
       "@coridis/web-search-google": ["./packages/web/web-search-google/src/index.ts"],
+      "@coridis/web-search-chain": ["./packages/web/web-search-chain/src/index.ts"],
       "@coridis/tool-web": ["./packages/web/tool-web/src/index.ts"],
       "@coridis/base": ["./packages/bundle/base/src/index.ts"],
       "@coridis/app-boot": ["./packages/boot/app-boot/src/index.ts"],

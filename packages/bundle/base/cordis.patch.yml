@@ -42,7 +42,7 @@
     - id: web
       name: '@coridis/web'
       config:
-        searchProvider: bing
+        searchProvider: chain
         fetchProvider: http
 
     # ── providers ────────────────────────────────────────────────────────────
@@ -81,6 +81,16 @@
       name: '@coridis/web-search-google'
       config:
         timeoutMs: 5000
+
+    - id: web-search-chain
+      name: '@coridis/web-search-chain'
+      config:
+        order: [google, bing]
+        providers:
+          google:
+            timeoutMs: 5000
+          bing:
+            timeoutMs: 8000
 
     # ── consumers ────────────────────────────────────────────────────────────
     # Model-facing tools. They depend only on seam interfaces.

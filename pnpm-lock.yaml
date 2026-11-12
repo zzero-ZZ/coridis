@@ -128,6 +128,9 @@ importers:
       '@coridis/web-search-bing':
         specifier: '*'
         version: link:../../web/web-search-bing
+      '@coridis/web-search-chain':
+        specifier: '*'
+        version: link:../../web/web-search-chain
       '@coridis/web-search-google':
         specifier: '*'
         version: link:../../web/web-search-google
@@ -397,6 +400,27 @@ importers:
       '@coridis/web':
         specifier: '*'
         version: link:../web
+      cordis:
+        specifier: npm:@deepseek-ai/cordis@4.0.6-alpha.1
+        version: '@deepseek-ai/cordis@4.0.6-alpha.1'
+      schemastery:
+        specifier: npm:@deepseek-ai/schemastery@3.18.6-alpha.1
+        version: '@deepseek-ai/schemastery@3.18.6-alpha.1'
+
+  packages/web/web-search-chain:
+    dependencies:
+      '@coridis/util':
+        specifier: '*'
+        version: link:../../util/util
+      '@coridis/web':
+        specifier: '*'
+        version: link:../web
+      '@coridis/web-search-bing':
+        specifier: '*'
+        version: link:../web-search-bing
+      '@coridis/web-search-google':
+        specifier: '*'
+        version: link:../web-search-google
       cordis:
         specifier: npm:@deepseek-ai/cordis@4.0.6-alpha.1
         version: '@deepseek-ai/cordis@4.0.6-alpha.1'
