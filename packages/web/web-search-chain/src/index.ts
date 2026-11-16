@@ -15,6 +15,11 @@ import {
 } from '@coridis/web-search-bing'
 import type { Config as BingConfig } from '@coridis/web-search-bing'
 import {
+  ConfigSchema as DeepSeekConfigSchema,
+  DeepSeekSearchProvider,
+} from '@coridis/web-search-deepseek'
+import type { Config as DeepSeekConfig } from '@coridis/web-search-deepseek'
+import {
   ConfigSchema as GoogleConfigSchema,
   GoogleSearchProvider,
 } from '@coridis/web-search-google'
@@ -33,16 +38,17 @@ export const inject = ['web']
 
 /** Provider config. */
 export interface Config {
-  /** Try order, first entry wins first. Defaults to tavily, google, bing. */
+  /** Try order, first entry wins first. Defaults to deepseek, tavily, google, bing. */
   order?: string[]
   /** Per-provider config overrides, keyed by provider id. */
   providers?: Record<string, { timeoutMs?: number; baseURL?: string }>
 }
 
 export const ConfigSchema = z.object({
-  // Tavily first: it is the only child with an official API and returns
-  // summaries; the HTML scrapers remain as keyless fallbacks.
-  order: z.array(z.string()).default(['tavily', 'google', 'bing']),
+  // DeepSeek first: it shares the chat credential and its paid results are
+  // more reliable than scraped HTML. Tavily is the second API backend; google
+  // and bing stay as keyless fallbacks.
+  order: z.array(z.string()).default(['deepseek', 'tavily', 'google', 'bing']),
   providers: z.dict(z.object({
     timeoutMs: z.number(),
     baseURL: z.string(),
@@ -102,6 +108,9 @@ type ProviderFactory = (overrides: Overrides) => WebSearchProvider
  * and so `order` entries can never silently fall through a missing branch.
  */
 const FACTORIES: Readonly<Record<string, ProviderFactory>> = {
+  deepseek: overrides => new DeepSeekSearchProvider(
+    DeepSeekConfigSchema({ ...overrides }) as Required<DeepSeekConfig>,
+  ),
   tavily: overrides => new TavilySearchProvider(
     TavilyConfigSchema({ ...overrides }) as Required<TavilyConfig>,
   ),
@@ -128,7 +137,9 @@ export function apply(ctx: Context, config: Config): void {
   for (const id of resolved.order) {
     const factory = FACTORIES[id]
     if (factory === undefined) {
-      logger(`[web-search-chain] unknown provider id "${id}", skipped`)
+      // A typo in `order` used to look like "the new backend was wired but
+      // silently skipped"; make it loud instead of a debug line.
+      console.warn(`[web-search-chain] unknown provider id "${id}", skipped`)
       continue
     }
     children.push(factory(resolved.providers[id] ?? {}))

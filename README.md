@@ -7,7 +7,7 @@
 
 整体仍是骨架：`util`、`llm`、`session`、`tools`、`fs`、`agent`、`agent-loop` 等包的运行时
 函数体继续以 `notImplemented(...)`（见 `@coridis/util`）显式抛错。已可用的实现集中在
-**Web 能力与对话链路**：`ctx.web.fetch` 的 HTTP 抓取、`ctx.web.search` 的 Tavily 搜索、
+**Web 能力与对话链路**：`ctx.web.fetch` 的 HTTP 抓取、`ctx.web.search` 的 Tavily / DeepSeek 搜索、
 `llm-openai` 的流式请求（含工具声明与 `tool_calls` 解析），以及 CLI 里的最小工具循环——
 模型请求 `web_search` 时执行搜索、把结果回传、继续生成带链接的回答。类型、接口、事件、
 配置 schema、包边界与组装方式已经定型，后续按包逐个填充实现即可。
@@ -28,6 +28,7 @@
 | Web 接缝 | `@coridis/web` | 搜索接口 / fetch 选路 ✅，`searchReady` ⛔ |
 | HTTP 抓取提供者 | `@coridis/web-fetch-http` | 抓取实现 ✅ |
 | Tavily 搜索提供者 | `@coridis/web-search-tavily` | 搜索实现 ✅ |
+| DeepSeek 搜索提供者 | `@coridis/web-search-deepseek` | 搜索实现 ✅（chain 首选） |
 | `web_search` / `web_fetch` 工具 | `@coridis/tool-web` | 工具声明 ✅，执行实现 ✅ |
 | 组合 bundle | `@coridis/base` | patch 清单 ✅ |
 | Profile 组装与启动 | `@coridis/app-boot` | 类型 / 层次模型 ✅，实现 ⛔ |
@@ -77,6 +78,7 @@ packages/
     web/                     Web 接缝：搜索 / 抓取提供者与 WebRuntime
     web-fetch-http/          HTTP 抓取提供者
     web-search-tavily/       Tavily 搜索提供者
+    web-search-deepseek/     DeepSeek 搜索提供者（复用 DEEPSEEK_API_KEY）
     tool-web/                模型可见的 web_search / web_fetch 工具
   bundle/base/               共享核心的 bundle patch（cordis.patch.yml）
   boot/app-boot/             profile 组合、补丁分层、启动 Cordis root
@@ -114,6 +116,7 @@ flowchart LR
     fsLocal["本地文件提供者<br/>@coridis/fs-local"]
     fetchHttp["HTTP 抓取提供者<br/>@coridis/web-fetch-http"]
     searchTavily["Tavily 搜索提供者<br/>@coridis/web-search-tavily"]
+    searchDeepseek["DeepSeek 搜索提供者<br/>@coridis/web-search-deepseek"]
   end
 
   subgraph consumers["消费者 / 执行"]
@@ -146,6 +149,7 @@ flowchart LR
   fetchHttp ==> util
   fetchHttp ==> web
   searchTavily ==> util
+  searchDeepseek ==> web
   appBoot ==> util
   cli ==> util
   cli ==> appBoot

@@ -6,6 +6,9 @@
 > 结论先说：**这家后端不应该写成"一个搜索工具"，而应该是"接缝 + 每后端一个 provider 包 + 一个组合包"**。
 > 我们仓库里这套骨架已经在了（`ctx.web` / `web-search-*` / `tool-web`），本轮要加的是第 4 个 provider
 > 和一处必须改的硬编码。
+>
+> **P0 状态（2026-11-16）**：接缝可选字段、`@coridis/web-search-deepseek`、chain 工厂表、
+> bundle 装配与离线测试均已落地；`web-fetch-deepseek` 与 `intent` 透传仍属 P1。
 
 ---
 
@@ -27,10 +30,10 @@
 packages/web/
 ├── web/                    ← 接缝：ctx.web，只定义契约和选择规则
 │   └── src/index.ts           WebSearchProvider / WebFetchProvider / WebError
-├── web-search-deepseek/    ← 本轮新增：第一家"付费 API 型"后端（老师要的）
+├── web-search-deepseek/    ← P0 已新增：DeepSeek 官方搜索（复用聊天 key）
 ├── web-search-bing/        ← 已有：抓 HTML，会被软拦截
 ├── web-search-google/      ← 已有：抓 HTML，ECS 上超时
-├── web-search-tavily/      ← 已有骨架，search() 还是 notImplemented
+├── web-search-tavily/      ← 已有：第二家付费 API 后端
 ├── web-search-chain/       ← 已有：按 order 降级（**要改**）
 ├── web-fetch-deepseek/     ← 本轮新增：官方 Markdown 抽取
 ├── web-fetch-http/         ← 已有：本地 turndown 抽取

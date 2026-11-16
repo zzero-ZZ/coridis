@@ -40,7 +40,7 @@ export default apply
 | 层 | 例子 | 职责 |
 | --- | --- | --- |
 | 服务定义 | `@coridis/web` → `WebRuntime extends Service` | 持有 `ctx.web`，维护提供者表，按规则选路 |
-| 服务提供者 | `@coridis/web-fetch-http`、`@coridis/web-search-tavily` | 实现某个 `WebFetchProvider` / `WebSearchProvider` |
+| 服务提供者 | `@coridis/web-fetch-http`、`@coridis/web-search-tavily`、`@coridis/web-search-deepseek` | 实现某个 `WebFetchProvider` / `WebSearchProvider` |
 | 消费者 | `@coridis/tool-web` | 只调用 `ctx.web.fetch()` / `ctx.web.search()` |
 
 现有接缝：
@@ -192,7 +192,7 @@ bundle 顺序（apps/cli/package.json 的 coridis.profile.bundles）
 | `packages/core/agent-loop` | `packages/core/agent-loop` |
 | `packages/llm/llm-openai` | `packages/llm/llm-openai` |
 | `packages/fs/{fs,fs-local,tool-fs}` | `packages/fs/{fs,fs-local,tool-fs}` |
-| `packages/web/{web,web-fetch-http,web-search-tavily,tool-web}` | `packages/web/...` |
+| `packages/web/{web,web-fetch-http,web-search-tavily,web-search-deepseek,tool-web}` | `packages/web/...` |
 | `packages/bundle/base` | `packages/bundle/base` |
 | `packages/boot/app-boot` | `packages/boot/app-boot` |
 | `apps/cli` | `apps/cli` |

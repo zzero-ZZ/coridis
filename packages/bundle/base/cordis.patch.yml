@@ -80,6 +80,12 @@
         timeoutMs: 30000
         maxBytes: 1000000
 
+    - id: web-search-deepseek
+      name: '@coridis/web-search-deepseek'
+      config:
+        apiKeyEnv: DEEPSEEK_API_KEY
+        timeoutMs: 15000
+
     - id: web-search-tavily
       name: '@coridis/web-search-tavily'
       config:
@@ -99,8 +105,10 @@
     - id: web-search-chain
       name: '@coridis/web-search-chain'
       config:
-        order: [tavily, google, bing]
+        order: [deepseek, tavily, google, bing]
         providers:
+          deepseek:
+            timeoutMs: 15000
           tavily:
             timeoutMs: 30000
           google:

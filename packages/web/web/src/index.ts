@@ -23,6 +23,14 @@ export interface WebSearchSource {
   readonly url: string
   /** Short excerpt; providers must bound its length. */
   readonly summary?: string
+  /** Shorter display excerpt, when the backend distinguishes it from `summary`. */
+  readonly excerpt?: string
+  /** Backend relevance score; the scale is provider-specific. */
+  readonly score?: number
+  /** Publication time as RFC 3339, when the backend reports one. */
+  readonly publishedAt?: string
+  /** Human-readable site name, when the backend reports one. */
+  readonly siteName?: string
 }
 
 /** A batched search request. */

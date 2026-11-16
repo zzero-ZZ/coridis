@@ -38,6 +38,7 @@
     "@coridis/web-fetch-http": "*",
     "@coridis/web-search-bing": "*",
     "@coridis/web-search-chain": "*",
+    "@coridis/web-search-deepseek": "*",
     "@coridis/web-search-google": "*",
     "@coridis/web-search-tavily": "*"
   },
