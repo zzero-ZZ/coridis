@@ -18,6 +18,7 @@
     "@coridis/web": "*",
     "@coridis/web-search-bing": "*",
     "@coridis/web-search-google": "*",
+    "@coridis/web-search-tavily": "*",
     "schemastery": "^3.18.0"
   },
   "peerDependencies": {

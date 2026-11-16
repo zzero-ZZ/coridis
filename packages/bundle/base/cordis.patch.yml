@@ -99,8 +99,10 @@
     - id: web-search-chain
       name: '@coridis/web-search-chain'
       config:
-        order: [google, bing]
+        order: [tavily, google, bing]
         providers:
+          tavily:
+            timeoutMs: 30000
           google:
             timeoutMs: 5000
           bing:

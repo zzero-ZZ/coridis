@@ -19,6 +19,11 @@ import {
   GoogleSearchProvider,
 } from '@coridis/web-search-google'
 import type { Config as GoogleConfig } from '@coridis/web-search-google'
+import {
+  ConfigSchema as TavilyConfigSchema,
+  TavilySearchProvider,
+} from '@coridis/web-search-tavily'
+import type { Config as TavilyConfig } from '@coridis/web-search-tavily'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'web-search-chain'
@@ -28,14 +33,16 @@ export const inject = ['web']
 
 /** Provider config. */
 export interface Config {
-  /** Try order, first entry wins first. Defaults to google then bing. */
+  /** Try order, first entry wins first. Defaults to tavily, google, bing. */
   order?: string[]
   /** Per-provider config overrides, keyed by provider id. */
   providers?: Record<string, { timeoutMs?: number; baseURL?: string }>
 }
 
 export const ConfigSchema = z.object({
-  order: z.array(z.string()).default(['google', 'bing']),
+  // Tavily first: it is the only child with an official API and returns
+  // summaries; the HTML scrapers remain as keyless fallbacks.
+  order: z.array(z.string()).default(['tavily', 'google', 'bing']),
   providers: z.dict(z.object({
     timeoutMs: z.number(),
     baseURL: z.string(),
@@ -86,6 +93,26 @@ export class ChainSearchProvider implements WebSearchProvider {
   }
 }
 
+/** Shape shared by every child provider's config. */
+type Overrides = { timeoutMs?: number; baseURL?: string }
+type ProviderFactory = (overrides: Overrides) => WebSearchProvider
+
+/**
+ * Id-to-constructor table. Kept declarative so adding a provider is one entry,
+ * and so `order` entries can never silently fall through a missing branch.
+ */
+const FACTORIES: Readonly<Record<string, ProviderFactory>> = {
+  tavily: overrides => new TavilySearchProvider(
+    TavilyConfigSchema({ ...overrides }) as Required<TavilyConfig>,
+  ),
+  google: overrides => new GoogleSearchProvider(
+    GoogleConfigSchema({ ...overrides }) as Required<GoogleConfig>,
+  ),
+  bing: overrides => new BingSearchProvider(
+    BingConfigSchema({ ...overrides }) as Required<BingConfig>,
+  ),
+}
+
 /**
  * Mount the chain on `ctx.web`. Children are built here, so this plugin owns
  * their configuration and they need not be mounted separately.
@@ -99,18 +126,12 @@ export function apply(ctx: Context, config: Config): void {
   const logger = console.debug
   const children: WebSearchProvider[] = []
   for (const id of resolved.order) {
-    const overrides = resolved.providers[id] ?? {}
-    if (id === 'google') {
-      children.push(new GoogleSearchProvider(
-        GoogleConfigSchema({ ...overrides }) as Required<GoogleConfig>,
-      ))
-    } else if (id === 'bing') {
-      children.push(new BingSearchProvider(
-        BingConfigSchema({ ...overrides }) as Required<BingConfig>,
-      ))
-    } else {
+    const factory = FACTORIES[id]
+    if (factory === undefined) {
       logger(`[web-search-chain] unknown provider id "${id}", skipped`)
+      continue
     }
+    children.push(factory(resolved.providers[id] ?? {}))
   }
 
   const provider = new ChainSearchProvider(children, logger)

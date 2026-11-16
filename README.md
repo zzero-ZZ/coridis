@@ -6,10 +6,10 @@
 ## 当前状态：骨架 + Web 抓取链路
 
 整体仍是骨架：`util`、`llm`、`session`、`tools`、`fs`、`agent`、`agent-loop` 等包的运行时
-函数体继续以 `notImplemented(...)`（见 `@coridis/util`）显式抛错。唯一的实现例外是
-**Web 抓取**：`ctx.web.fetch` 的提供者注册、选路与 HTTP 抓取已经可用，并有离线测试和真实
-站点测试覆盖。类型、接口、事件、配置 schema、包边界与组装方式已经定型，后续按包逐个填充
-实现即可。
+函数体继续以 `notImplemented(...)`（见 `@coridis/util`）显式抛错。实现例外集中在 **Web
+能力**：`ctx.web.fetch` 的 HTTP 抓取，以及 `ctx.web.search` 的 Tavily 搜索提供者已经可用，
+并有离线测试覆盖。类型、接口、事件、配置 schema、包边界与组装方式已经定型，后续按包逐个
+填充实现即可。
 
 | 能力 | 包 | 状态 |
 | --- | --- | --- |
@@ -26,7 +26,7 @@
 | `read` 工具 | `@coridis/tool-fs` | 工具声明 ✅，执行实现 ⛔ |
 | Web 接缝 | `@coridis/web` | 搜索接口 / fetch 选路 ✅，`searchReady` ⛔ |
 | HTTP 抓取提供者 | `@coridis/web-fetch-http` | 抓取实现 ✅ |
-| Tavily 搜索提供者 | `@coridis/web-search-tavily` | 注册逻辑 ✅，搜索实现 ⛔ |
+| Tavily 搜索提供者 | `@coridis/web-search-tavily` | 搜索实现 ✅ |
 | `web_search` / `web_fetch` 工具 | `@coridis/tool-web` | 工具声明 ✅，执行实现 ⛔ |
 | 组合 bundle | `@coridis/base` | patch 清单 ✅ |
 | Profile 组装与启动 | `@coridis/app-boot` | 类型 / 层次模型 ✅，实现 ⛔ |

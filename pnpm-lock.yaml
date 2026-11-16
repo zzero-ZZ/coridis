@@ -442,6 +442,9 @@ importers:
       '@coridis/web-search-google':
         specifier: '*'
         version: link:../web-search-google
+      '@coridis/web-search-tavily':
+        specifier: '*'
+        version: link:../web-search-tavily
       cordis:
         specifier: npm:@deepseek-ai/cordis@4.0.6-alpha.1
         version: '@deepseek-ai/cordis@4.0.6-alpha.1'
