@@ -1,0 +1,142 @@
+/**
+ * The conversation seam. The terminal view knows only this interface: send a
+ * transcript, iterate events. A real provider bridge replaces
+ * `createMockChatSource` and nothing in the view changes.
+ * @module @coridis/cli/tui/chat
+ */
+
+import { clipText } from './text.ts'
+
+export interface ChatMessage {
+  role: 'user' | 'assistant'
+  content: string
+}
+
+export type ChatEvent =
+  | { type: 'text'; delta: string }
+  | { type: 'tool'; phase: 'start' | 'end'; name: string; detail: string }
+  | { type: 'error'; message: string }
+  | { type: 'done' }
+
+export interface ChatSource {
+  /** Shown in the frame header. */
+  readonly label: string
+  /**
+   * Produce one reply as a stream of events. Implementations should stop
+   * yielding once `signal` aborts; the view also checks the signal.
+   */
+  stream(messages: readonly ChatMessage[], signal: AbortSignal): AsyncIterable<ChatEvent>
+}
+
+/* ------------------------------------------------------------------------- *
+ * Swap point.
+ *
+ * For a real model, implement `ChatSource` by iterating the agent's stream
+ * (ctx.llm / agent loop) and mapping its chunks to these events, then return
+ * that source from `runTui`. Everything below is local mock content.
+ * ------------------------------------------------------------------------- */
+
+/** Build the mock source used until packages/core is wired to a real model. */
+export function createMockChatSource(): ChatSource {
+  return {
+    label: 'mock · seed',
+    async *stream(messages, signal) {
+      const last = messages[messages.length - 1]
+      const prompt = last?.role === 'user' ? last.content : ''
+
+      if (prompt.includes('报错') || prompt.includes('模拟错误')) {
+        await wait(420, signal)
+        if (signal.aborted) return
+        yield { type: 'error', message: '模拟错误 · 无法连接模型端点（ERR_MOCK_ENDPOINT）' }
+        yield { type: 'done' }
+        return
+      }
+
+      if (wantsTool(prompt)) {
+        yield { type: 'tool', phase: 'start', name: 'web_search', detail: '检索「Cordis 插件框架」' }
+        await wait(850, signal)
+        if (signal.aborted) return
+        yield { type: 'tool', phase: 'end', name: 'web_search', detail: '3 条来源 · 模拟' }
+        await wait(240, signal)
+        if (signal.aborted) return
+        yield* streamText(
+          '（模拟工具）检索到 3 条来源，摘要已交给模型。真实接入后，这一步由 agent loop 驱动，界面只负责显示。',
+          signal,
+        )
+        yield { type: 'done' }
+        return
+      }
+
+      yield* streamText(replyFor(prompt, messages), signal)
+      yield { type: 'done' }
+    },
+  }
+}
+
+const CHUNK_DELAY = 22
+
+async function* streamText(text: string, signal: AbortSignal): AsyncGenerator<ChatEvent> {
+  const chars = Array.from(text)
+  let index = 0
+  while (index < chars.length) {
+    if (signal.aborted) return
+    // Varying chunk sizes keep the cadence from feeling mechanical.
+    const size = 1 + Math.floor(Math.random() * 3)
+    yield { type: 'text', delta: chars.slice(index, index + size).join('') }
+    index += size
+    await wait(CHUNK_DELAY, signal)
+  }
+}
+
+function replyFor(prompt: string, messages: readonly ChatMessage[]): string {
+  if (startsGreeting(prompt)) {
+    return [
+      '你好。我在本地模拟模式下运行，但这条链路是真的：输入、提交、流式回显、状态切换。',
+      '真实模型接上以后，这里换成模型的逐字输出，界面这一侧不用改。',
+    ].join('\n\n')
+  }
+  if (prompt.toLowerCase().includes('cordis') || prompt.includes('插件')) {
+    return [
+      'Cordis 的基本单位是插件：inject 声明依赖，apply 里注册能力，ctx.effect 负责可逆释放。',
+      'coridis 把接缝和提供者分开。换模型、换搜索源，都只是换一行装配，不动上层。',
+    ].join('\n\n')
+  }
+
+  const turned = messages.filter(message => message.role === 'user').length
+  if (turned % 2 === 0) {
+    return [
+      `我收到了：「${clipText(prompt, 28)}」。`,
+      '模拟回复不会替你完成任务，但会把交互走通：提交、生成、结束。真实 provider 接上后，只需要替换 ChatSource 的实现。',
+    ].join('\n\n')
+  }
+  return [
+    `我收到了：「${clipText(prompt, 28)}」。`,
+    '这是模拟回复，用来验证界面的节奏——文字一点点出现，状态随之变化。接入真模型时，入口只有一个：把 mock source 换成模型 adapter。',
+  ].join('\n\n')
+}
+
+function startsGreeting(prompt: string): boolean {
+  const text = prompt.trim().toLowerCase()
+  return text.startsWith('你好') || text.startsWith('hi') || text.startsWith('hello') || text.startsWith('嗨')
+}
+
+function wantsTool(prompt: string): boolean {
+  const text = prompt.toLowerCase()
+  return text.includes('搜索') || text.includes('检索') || text.includes('search') || text.includes('工具')
+}
+
+function wait(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise(resolve => {
+    if (signal.aborted) {
+      resolve()
+      return
+    }
+    const done = (): void => {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', done)
+      resolve()
+    }
+    const timer = setTimeout(done, ms)
+    signal.addEventListener('abort', done, { once: true })
+  })
+}

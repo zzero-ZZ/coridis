@@ -1,0 +1,545 @@
+/**
+ * The interactive terminal application: raw-mode key handling, the streaming
+ * loop, and full-frame repaints. All model access goes through `ChatSource`;
+ * the view never imports a provider.
+ * @module @coridis/cli/tui/app
+ */
+
+import { emitKeypressEvents } from 'node:readline'
+import type { Key } from 'node:readline'
+import { createMockChatSource } from './chat.ts'
+import type { ChatEvent, ChatMessage, ChatSource } from './chat.ts'
+import { renderFrame } from './render.ts'
+import type { Block, Screen, Status, ViewState } from './render.ts'
+import { RESET, t } from './theme.ts'
+
+export interface TuiOptions {
+  /** Send this prompt as soon as the frame is up. Skips the launch card. */
+  prompt?: string
+  /** Active profile, shown in the frame meta. */
+  profile?: string
+  /** Override the conversation source; defaults to the local mock. */
+  source?: ChatSource
+}
+
+const HELP = [
+  '/help   显示这份说明',
+  '/clear  清空对话',
+  '/exit   退出，Ctrl+C 亦可',
+  '',
+  '↑ ↓ 翻阅输入历史',
+  'PgUp PgDn 翻阅对话',
+  'Esc 中止正在生成的回复',
+].join('\n')
+
+/**
+ * Enter the interactive view. Resolves when the user quits.
+ * @param options - startup prompt, profile, and conversation source.
+ */
+export function runTui(options: TuiOptions = {}): Promise<void> {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+    return Promise.reject(new Error('交互界面需要 TTY（stdin/stdout 不是终端）'))
+  }
+  return new Promise<void>((resolve, reject) => {
+    const app = new Tui(options, resolve)
+    try {
+      app.start()
+    } catch (error) {
+      app.dispose()
+      reject(error)
+    }
+  })
+}
+
+class Tui {
+  private readonly source: ChatSource
+  private readonly options: TuiOptions
+  private readonly finish: () => void
+  private readonly profile: string
+  private readonly date: string
+
+  private screen: Screen
+  private readonly blocks: Block[]
+  private chars: string[] = []
+  private cursor = 0
+  private readonly inputHistory: string[] = []
+  private historyIndex: number | null = null
+  private draft: string[] = []
+  private status: Status = { kind: 'idle' }
+  private spinner = 0
+  private scroll = 0
+  private turns = 0
+  private cursorOn = true
+  private busy = false
+  private abortController: AbortController | null = null
+
+  /** Rows of the previous frame, used to skip unchanged lines. */
+  private lastFrame: string[] | null = null
+
+  private blinkTimer: ReturnType<typeof setInterval> | null = null
+  private spinTimer: ReturnType<typeof setInterval> | null = null
+  private promptTimer: ReturnType<typeof setTimeout> | null = null
+  private disposed = false
+  private finished = false
+
+  constructor(options: TuiOptions, finish: () => void) {
+    this.options = options
+    this.finish = finish
+    this.source = options.source ?? createMockChatSource()
+    this.profile = options.profile ?? 'cli'
+    this.date = today()
+    this.screen = options.prompt === undefined ? 'splash' : 'chat'
+    this.blocks = [
+      {
+        kind: 'assistant',
+        text: [
+          '界面已经就绪，模型侧仍是模拟回复。',
+          '输入 /help 查看命令。试试「搜索 Cordis 插件框架」，看一次工具调用的样子。',
+        ].join('\n\n'),
+        streaming: false,
+      },
+      { kind: 'notice', text: `${this.source.label} · 本地流式回复` },
+    ]
+  }
+
+  start(): void {
+    this.write('\x1b[?1049h\x1b[?25l\x1b[2J\x1b[H')
+    process.stdin.setEncoding('utf8')
+    emitKeypressEvents(process.stdin)
+    process.stdin.setRawMode(true)
+    process.stdin.resume()
+    process.stdin.on('keypress', this.onKey)
+    process.stdout.on('resize', this.onResize)
+
+    this.blinkTimer = setInterval(() => {
+      this.cursorOn = !this.cursorOn
+      // The launch card has no caret, so redrawing it would only cost bytes.
+      if (this.screen === 'chat') this.render()
+    }, 560)
+
+    this.render()
+
+    const prompt = this.options.prompt
+    if (prompt !== undefined) {
+      this.promptTimer = setTimeout(() => {
+        void this.submit(prompt)
+      }, 120)
+    }
+  }
+
+  dispose(): void {
+    this.cleanup()
+  }
+
+  private readonly onResize = (): void => {
+    // The new geometry may leave stale rows behind; force a full repaint.
+    this.lastFrame = null
+    this.render()
+  }
+
+  private readonly onKey = (str: string | undefined, key: Key): void => {
+    if (key.ctrl && key.name === 'c') {
+      this.quit()
+      return
+    }
+
+    if (this.screen === 'splash') {
+      if (key.ctrl && key.name === 'd') {
+        this.quit()
+        return
+      }
+      if (key.name === 'return' || key.name === 'enter') {
+        this.enterChat()
+        return
+      }
+      const printable = this.printable(str, key)
+      if (printable !== '') {
+        this.enterChat()
+        this.insert(printable)
+      }
+      return
+    }
+
+    if (key.ctrl && key.name === 'd') {
+      if (this.chars.length === 0) this.quit()
+      else this.deleteForward()
+      return
+    }
+    if (key.ctrl && key.name === 'a') {
+      this.cursor = 0
+      this.render()
+      return
+    }
+    if (key.ctrl && key.name === 'e') {
+      this.cursor = this.chars.length
+      this.render()
+      return
+    }
+    if (key.ctrl && key.name === 'u') {
+      this.chars.splice(0, this.cursor)
+      this.cursor = 0
+      this.render()
+      return
+    }
+
+    switch (key.name) {
+      case 'escape':
+        this.abortController?.abort()
+        return
+      case 'return':
+      case 'enter':
+        void this.submit()
+        return
+      case 'backspace':
+        this.deleteBack()
+        return
+      case 'delete':
+        this.deleteForward()
+        return
+      case 'left':
+        this.cursor = Math.max(0, this.cursor - 1)
+        this.render()
+        return
+      case 'right':
+        this.cursor = Math.min(this.chars.length, this.cursor + 1)
+        this.render()
+        return
+      case 'home':
+        this.cursor = 0
+        this.render()
+        return
+      case 'end':
+        this.cursor = this.chars.length
+        this.render()
+        return
+      case 'up':
+        this.historyPrev()
+        return
+      case 'down':
+        this.historyNext()
+        return
+      case 'pageup':
+        this.scroll += 5
+        this.render()
+        return
+      case 'pagedown':
+        this.scroll = Math.max(0, this.scroll - 5)
+        this.render()
+        return
+    }
+
+    this.insert(this.printable(str, key))
+  }
+
+  /** Filter an input chunk down to text that belongs in the composer. */
+  private printable(str: string | undefined, key: Key): string {
+    if (str === undefined || key.ctrl || key.meta) return ''
+    let out = ''
+    for (const ch of str) {
+      const code = ch.codePointAt(0) ?? 0
+      if (code >= 0x20 && code !== 0x7f) out += ch
+    }
+    return out
+  }
+
+  private insert(text: string): void {
+    if (text === '') return
+    const chars = Array.from(text)
+    this.chars.splice(this.cursor, 0, ...chars)
+    this.cursor += chars.length
+    this.scroll = 0
+    this.render()
+  }
+
+  private enterChat(): void {
+    if (this.screen === 'chat') return
+    this.screen = 'chat'
+    this.status = { kind: 'idle' }
+    this.cursorOn = true
+    this.render()
+  }
+
+  private deleteBack(): void {
+    if (this.cursor === 0) return
+    this.chars.splice(this.cursor - 1, 1)
+    this.cursor--
+    this.render()
+  }
+
+  private deleteForward(): void {
+    if (this.cursor >= this.chars.length) return
+    this.chars.splice(this.cursor, 1)
+    this.render()
+  }
+
+  private historyPrev(): void {
+    if (this.inputHistory.length === 0) return
+    if (this.historyIndex === null) {
+      this.draft = [...this.chars]
+      this.historyIndex = this.inputHistory.length - 1
+    } else if (this.historyIndex > 0) {
+      this.historyIndex--
+    } else {
+      return
+    }
+    this.setInput(this.inputHistory[this.historyIndex] ?? '')
+  }
+
+  private historyNext(): void {
+    if (this.historyIndex === null) return
+    if (this.historyIndex < this.inputHistory.length - 1) {
+      this.historyIndex++
+      this.setInput(this.inputHistory[this.historyIndex] ?? '')
+      return
+    }
+    this.historyIndex = null
+    this.setInput(this.draft.join(''))
+  }
+
+  private setInput(text: string): void {
+    this.chars = Array.from(text)
+    this.cursor = this.chars.length
+    this.render()
+  }
+
+  private async submit(prefill?: string): Promise<void> {
+    if (this.busy) return
+    const text = (prefill ?? this.chars.join('')).trim()
+    if (text === '') return
+
+    if (prefill === undefined) {
+      this.pushHistory(text)
+      this.chars = []
+      this.cursor = 0
+      this.historyIndex = null
+      this.draft = []
+    }
+    this.scroll = 0
+
+    if (text.startsWith('/')) {
+      this.runCommand(text)
+      this.render()
+      return
+    }
+
+    this.blocks.push({ kind: 'user', text })
+    this.turns++
+    this.status = { kind: 'streaming' }
+    this.busy = true
+    const controller = new AbortController()
+    this.abortController = controller
+    this.startSpinner()
+    this.render()
+
+    let failed = false
+    try {
+      for await (const event of this.source.stream(this.transcript(), controller.signal)) {
+        if (controller.signal.aborted) break
+        if (event.type === 'done') break
+        this.apply(event)
+        this.render()
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        const message = error instanceof Error ? error.message : String(error)
+        this.blocks.push({ kind: 'error', message })
+        this.status = { kind: 'error' }
+        failed = true
+      }
+    } finally {
+      const last = this.blocks[this.blocks.length - 1]
+      if (last?.kind === 'assistant') last.streaming = false
+      if (controller.signal.aborted) {
+        this.blocks.push({ kind: 'notice', text: '已中止本次回复。' })
+        this.status = { kind: 'idle' }
+      } else if (!failed) {
+        this.status = { kind: 'idle' }
+      }
+      this.abortController = null
+      this.busy = false
+      this.stopSpinner()
+      this.render()
+    }
+  }
+
+  private apply(event: ChatEvent): void {
+    switch (event.type) {
+      case 'text': {
+        if (event.delta === '') return
+        const last = this.blocks[this.blocks.length - 1]
+        if (last?.kind === 'assistant') {
+          last.text += event.delta
+        } else {
+          this.blocks.push({ kind: 'assistant', text: event.delta, streaming: true })
+        }
+        this.status = { kind: 'streaming' }
+        return
+      }
+      case 'tool': {
+        if (event.phase === 'start') {
+          this.blocks.push({ kind: 'tool', name: event.name, detail: event.detail, phase: 'running' })
+          this.status = { kind: 'tool', name: event.name }
+          return
+        }
+        const running = [...this.blocks]
+          .reverse()
+          .find(block => block.kind === 'tool' && block.name === event.name && block.phase === 'running')
+        if (running?.kind === 'tool') {
+          running.phase = 'done'
+          running.result = event.detail
+        } else {
+          this.blocks.push({
+            kind: 'tool',
+            name: event.name,
+            detail: '',
+            result: event.detail,
+            phase: 'done',
+          })
+        }
+        this.status = { kind: 'streaming' }
+        return
+      }
+      case 'error': {
+        this.blocks.push({ kind: 'error', message: event.message })
+        this.status = { kind: 'error' }
+        return
+      }
+      case 'done':
+        return
+    }
+  }
+
+  private transcript(): ChatMessage[] {
+    const messages: ChatMessage[] = []
+    for (const block of this.blocks) {
+      if (block.kind === 'user') {
+        messages.push({ role: 'user', content: block.text })
+      } else if (block.kind === 'assistant' && block.text !== '') {
+        messages.push({ role: 'assistant', content: block.text })
+      }
+    }
+    return messages
+  }
+
+  private runCommand(text: string): void {
+    const name = text.split(/\s+/, 1)[0] ?? text
+    switch (name.toLowerCase()) {
+      case '/help':
+        this.blocks.push({ kind: 'notice', text: HELP })
+        return
+      case '/clear':
+        this.blocks.length = 0
+        this.blocks.push({ kind: 'notice', text: '对话已清空。' })
+        this.scroll = 0
+        this.turns = 0
+        return
+      case '/exit':
+      case '/quit':
+        this.quit()
+        return
+      default:
+        this.blocks.push({ kind: 'notice', text: `未知命令：${name} · 输入 /help 查看命令` })
+    }
+  }
+
+  private pushHistory(text: string): void {
+    if (this.inputHistory[this.inputHistory.length - 1] !== text) this.inputHistory.push(text)
+  }
+
+  private startSpinner(): void {
+    if (this.spinTimer !== null) return
+    this.spinTimer = setInterval(() => {
+      this.spinner++
+      this.render()
+    }, 120)
+  }
+
+  private stopSpinner(): void {
+    if (this.spinTimer === null) return
+    clearInterval(this.spinTimer)
+    this.spinTimer = null
+  }
+
+  private render(): void {
+    if (this.disposed) return
+    const state: ViewState = {
+      screen: this.screen,
+      blocks: this.blocks,
+      input: this.chars.join(''),
+      cursor: this.cursor,
+      status: this.status,
+      spinner: this.spinner,
+      scroll: this.scroll,
+      cursorOn: this.cursorOn,
+      sourceLabel: this.source.label,
+      profile: this.profile,
+      date: this.date,
+      turns: this.turns,
+    }
+    const frame = renderFrame(state, {
+      cols: process.stdout.columns ?? 80,
+      rows: process.stdout.rows ?? 24,
+    })
+    this.paint(frame)
+  }
+
+  /**
+   * Draw a frame, writing only the rows that differ from the last one. A full
+   * repaint costs several kilobytes; over SSH that is what made typing lag.
+   */
+  private paint(frame: string[]): void {
+    const previous = this.lastFrame
+    this.lastFrame = frame
+    if (previous === null || previous.length !== frame.length) {
+      this.write('\x1b[H' + frame.map(line => line + '\x1b[K').join('\r\n') + '\x1b[J')
+      return
+    }
+    let out = ''
+    for (let index = 0; index < frame.length; index++) {
+      const line = frame[index]!
+      if (line === previous[index]) continue
+      out += `\x1b[${index + 1};1H${line}\x1b[K`
+    }
+    if (out !== '') this.write(out)
+  }
+
+  private quit(): void {
+    if (this.finished) return
+    this.finished = true
+    this.cleanup()
+    this.finish()
+  }
+
+  private cleanup(): void {
+    if (this.disposed) return
+    this.disposed = true
+    this.abortController?.abort()
+    if (this.blinkTimer !== null) clearInterval(this.blinkTimer)
+    if (this.spinTimer !== null) clearInterval(this.spinTimer)
+    if (this.promptTimer !== null) clearTimeout(this.promptTimer)
+    this.blinkTimer = null
+    this.spinTimer = null
+    this.promptTimer = null
+    process.stdin.off('keypress', this.onKey)
+    process.stdout.off('resize', this.onResize)
+    try {
+      process.stdin.setRawMode(false)
+    } catch {
+      // The terminal may already be gone; restoring the screen still applies.
+    }
+    process.stdin.pause()
+    this.write('\x1b[0m\x1b[?25h\x1b[?1049l')
+    this.write(`${t.gold}◆${RESET} ${t.muted}coridis · 已退出${RESET}\n`)
+  }
+
+  private write(text: string): void {
+    process.stdout.write(text)
+  }
+}
+
+/** Local calendar date, used in the session line. */
+function today(): string {
+  const now = new Date()
+  const pad = (value: number): string => String(value).padStart(2, '0')
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+}

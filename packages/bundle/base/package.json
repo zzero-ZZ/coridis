@@ -26,6 +26,7 @@
     "@coridis/fs": "*",
     "@coridis/fs-local": "*",
     "@coridis/llm": "*",
+    "@coridis/llm-doubao": "*",
     "@coridis/llm-openai": "*",
     "@coridis/session": "*",
     "@coridis/system-prompt": "*",

@@ -6,6 +6,7 @@
 
 import { readFileSync } from 'node:fs'
 import { launch } from '@coridis/app-boot'
+import { runTui } from './tui/app.ts'
 
 /** Parsed command line. */
 export interface CliOptions {
@@ -84,16 +85,23 @@ export function parseArgv(argv: readonly string[]): CliOptions {
  */
 export async function main(argv: readonly string[]): Promise<void> {
   const options = parseArgv(argv)
-  if (options.prompt !== undefined) {
-    // `launch` has no prompt field yet; the agent loop owns that hand-off.
-    console.warn('note: --prompt is not wired yet')
+
+  if (options.dumpConfig) {
+    await launch({
+      profile: options.profile,
+      dumpConfig: true,
+      ...(options.home === undefined ? {} : { home: options.home }),
+      // The CLI flag is `--patch`; app-boot names the same layer `overlay`.
+      ...(options.patch === undefined ? {} : { overlay: options.patch }),
+    })
+    return
   }
-  await launch({
+
+  // The terminal view still speaks to a local mock. `--home` and `--patch`
+  // only affect `--dump-config` until the agent loop is wired in.
+  await runTui({
     profile: options.profile,
-    dumpConfig: options.dumpConfig,
-    ...(options.home === undefined ? {} : { home: options.home }),
-    // The CLI flag is `--patch`; app-boot names the same layer `overlay`.
-    ...(options.patch === undefined ? {} : { overlay: options.patch }),
+    ...(options.prompt === undefined ? {} : { prompt: options.prompt }),
   })
 }
 

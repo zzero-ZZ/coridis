@@ -98,6 +98,9 @@ importers:
       '@coridis/llm':
         specifier: '*'
         version: link:../../core/llm
+      '@coridis/llm-doubao':
+        specifier: '*'
+        version: link:../../llm/llm-doubao
       '@coridis/llm-openai':
         specifier: '*'
         version: link:../../llm/llm-openai
@@ -320,6 +323,18 @@ importers:
       '@coridis/util':
         specifier: '*'
         version: link:../../util/util
+      cordis:
+        specifier: npm:@deepseek-ai/cordis@4.0.6-alpha.1
+        version: '@deepseek-ai/cordis@4.0.6-alpha.1'
+      schemastery:
+        specifier: npm:@deepseek-ai/schemastery@3.18.6-alpha.1
+        version: '@deepseek-ai/schemastery@3.18.6-alpha.1'
+
+  packages/llm/llm-doubao:
+    dependencies:
+      '@coridis/llm-openai':
+        specifier: '*'
+        version: link:../llm-openai
       cordis:
         specifier: npm:@deepseek-ai/cordis@4.0.6-alpha.1
         version: '@deepseek-ai/cordis@4.0.6-alpha.1'

@@ -54,6 +54,17 @@
         baseURL: https://api.openai.com/v1
         apiKeyEnv: OPENAI_API_KEY
 
+    # Doubao (Volcengine Ark), same wire protocol as llm-openai. Registers the
+    # separate `doubao` route; dormant while ARK_API_KEY is unset.
+    - id: llm-doubao
+      name: '@coridis/llm-doubao'
+      config:
+        provider: doubao
+        baseURL: https://ark.cn-beijing.volces.com/api/v3
+        apiKeyEnv: ARK_API_KEY
+        models:
+          - doubao-seed-2-1-pro-260915
+
     - id: fs-local
       name: '@coridis/fs-local'
       config:
