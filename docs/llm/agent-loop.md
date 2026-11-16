@@ -29,3 +29,6 @@ await ctx.fiber.dispose()
 - `runTurn()` 与 `runStep()` 是驱动器的内部契约，由 Agent 实现调用，消费者不直接使用。
 - 当前 `start()`、`runTurn()`、`runStep()`、`status()` 仍是骨架实现；真实运行还需要
   session、tools、system-prompt、`llm` 及其提供者。
+- CLI 目前不经过这个包：`apps/cli/src/tui/chat.ts` 里有一个本地最小循环，直接调用
+  `llm-openai` 的 `stream()`，在模型请求 `web_search` 时执行 Tavily 搜索并回传结果，
+  最多 4 轮、可中止。它只用 `ChatSource` 事件驱动界面，是将来接入本包前的过渡实现。

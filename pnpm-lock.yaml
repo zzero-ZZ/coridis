@@ -65,9 +65,18 @@ importers:
       '@coridis/llm-openai':
         specifier: '*'
         version: link:../../packages/llm/llm-openai
+      '@coridis/tool-web':
+        specifier: '*'
+        version: link:../../packages/web/tool-web
       '@coridis/util':
         specifier: '*'
         version: link:../../packages/util/util
+      '@coridis/web':
+        specifier: '*'
+        version: link:../../packages/web/web
+      '@coridis/web-search-tavily':
+        specifier: '*'
+        version: link:../../packages/web/web-search-tavily
       cordis:
         specifier: npm:@deepseek-ai/cordis@4.0.6-alpha.1
         version: '@deepseek-ai/cordis@4.0.6-alpha.1'

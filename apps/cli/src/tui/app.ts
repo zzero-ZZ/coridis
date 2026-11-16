@@ -94,11 +94,13 @@ class Tui {
         kind: 'assistant',
         text: [
           this.source.label.startsWith('mock') ? '界面已经就绪，模型侧仍是模拟回复。' : '界面已经就绪，回复来自真实模型。',
-          // The real route is chat-only for now; promising a tool call would be
-          // a lie. The mock still simulates one, so the hint stays there.
+          // The hint follows the source's advertised tools: the mock simulates
+          // a search, the real route runs one only when a provider has a key.
           this.source.label.startsWith('mock')
             ? '输入 /help 查看命令。试试「搜索 Cordis 插件框架」，看一次工具调用的样子。'
-            : '输入 /help 查看命令。当前只接通了对话流，工具调用还没接线。',
+            : this.source.tools?.includes('web_search')
+              ? '输入 /help 查看命令。问一个需要联网的问题，模型会自己搜索并带链接回答。'
+              : '输入 /help 查看命令。配置 TAVILY_API_KEY 后，模型可以自己联网搜索。',
         ].join('\n\n'),
         streaming: false,
       },

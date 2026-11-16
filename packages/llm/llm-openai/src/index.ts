@@ -7,7 +7,7 @@
 
 import type { Context } from 'cordis'
 import z from 'schemastery'
-import { LlmAdapter } from '@deepseek-ai/dsh-llm'
+import { LlmAdapter, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 
 /** Cordis plugin name used by loader diagnostics. */
@@ -38,16 +38,39 @@ export const ConfigSchema = z.object({
   timeoutMs: z.number().default(60_000),
 })
 
-/** One message in the wire format shared by OpenAI and its clones. */
-interface WireMessage {
-  role: 'system' | 'user' | 'assistant'
-  content: string
+/** One tool invocation in the wire format shared by OpenAI and its clones. */
+interface WireToolCall {
+  id: string
+  type: 'function'
+  function: { name: string; arguments: string }
+}
+
+/**
+ * One message in the wire format shared by OpenAI and its clones. Assistant
+ * messages carry tool calls instead of (or next to) text; tool results are
+ * their own role, correlated by `tool_call_id`.
+ */
+type WireMessage =
+  | { role: 'system' | 'user'; content: string }
+  | { role: 'assistant'; content: string | null; tool_calls?: WireToolCall[] }
+  | { role: 'tool'; tool_call_id: string; content: string }
+
+/** One streamed tool-call fragment; `index` groups fragments of the same call. */
+interface WireToolCallDelta {
+  index?: number
+  id?: string
+  type?: string
+  function?: { name?: string; arguments?: string }
 }
 
 /** One decoded `data:` frame from the event stream. */
 interface WireChunk {
   choices?: {
-    delta?: { content?: string | null; reasoning_content?: string | null }
+    delta?: {
+      content?: string | null
+      reasoning_content?: string | null
+      tool_calls?: WireToolCallDelta[]
+    }
     finish_reason?: string | null
   }[]
   usage?: {
@@ -55,6 +78,15 @@ interface WireChunk {
     completion_tokens?: number
     total_tokens?: number
   } | null
+}
+
+/** Accumulates one streamed tool call under its provider-side `index`. */
+interface PendingToolCall {
+  /** Neutral block index, assigned in first-seen order. */
+  index: number
+  id: string
+  name: string
+  arguments: string
 }
 
 /** The adapter implementation registered on `ctx.llm`. */
@@ -86,6 +118,16 @@ export class OpenAiCompatibleAdapter extends LlmAdapter {
       messages: this.project(options),
       stream: true,
     }
+    if (options.tools !== undefined && options.tools.length > 0) {
+      body.tools = options.tools.map(tool => ({
+        type: 'function',
+        function: {
+          name: tool.name,
+          description: tool.description,
+          parameters: tool.parameters,
+        },
+      }))
+    }
     if (options.temperature !== undefined) body.temperature = options.temperature
     if (options.maxTokens !== undefined) body.max_tokens = options.maxTokens
     if (options.stop !== undefined) body.stop = options.stop
@@ -116,8 +158,12 @@ export class OpenAiCompatibleAdapter extends LlmAdapter {
     const decoder = new TextDecoder()
     const reader = response.body.getReader()
     let buffer = ''
+    let textIndex: number | undefined
     let text = ''
-    let started = false
+    // Neutral block indexes are assigned on first sight, so the assembled
+    // message keeps the stream's interleaving without trusting wire indexes.
+    let nextIndex = 0
+    const calls = new Map<number, PendingToolCall>()
     let finished = false
     let truncated = false
 
@@ -143,15 +189,42 @@ export class OpenAiCompatibleAdapter extends LlmAdapter {
 
           const decoded = JSON.parse(payload) as WireChunk
           const choice = decoded.choices?.[0]
-          const delta = choice?.delta?.content
-          if (typeof delta === 'string' && delta !== '') {
-            if (!started) {
-              started = true
-              yield { type: 'block-start', index: 0, blockType: 'text' }
+          const delta = choice?.delta
+
+          if (typeof delta?.content === 'string' && delta.content !== '') {
+            if (textIndex === undefined) {
+              textIndex = nextIndex++
+              yield { type: 'block-start', index: textIndex, blockType: 'text' }
             }
-            text += delta
-            yield { type: 'text-delta', index: 0, text: delta }
+            text += delta.content
+            yield { type: 'text-delta', index: textIndex, text: delta.content }
           }
+
+          for (const fragment of delta?.tool_calls ?? []) {
+            const wireIndex = fragment.index ?? 0
+            let call = calls.get(wireIndex)
+            if (call === undefined) {
+              call = { index: nextIndex++, id: fragment.id ?? `call-${wireIndex}`, name: '', arguments: '' }
+              calls.set(wireIndex, call)
+              yield { type: 'block-start', index: call.index, blockType: 'tool-call' }
+            }
+            if (fragment.id !== undefined && fragment.id !== '') call.id = fragment.id
+            if (fragment.function?.name !== undefined && fragment.function.name !== '') {
+              call.name = fragment.function.name
+            }
+            const argumentsDelta = fragment.function?.arguments ?? ''
+            call.arguments += argumentsDelta
+            // `id` is required on every delta, so the first id-less fragment
+            // is still attributable; an empty delta only carries name/id.
+            yield {
+              type: 'tool-call-delta',
+              index: call.index,
+              id: ToolCallId(call.id),
+              ...(call.name === '' ? {} : { name: call.name }),
+              argumentsDelta,
+            }
+          }
+
           if (choice?.finish_reason === 'length') truncated = true
           if (decoded.usage != null) yield { type: 'usage', usage: this.usage(decoded.usage) }
         }
@@ -160,10 +233,21 @@ export class OpenAiCompatibleAdapter extends LlmAdapter {
       await reader.cancel().catch(() => {})
     }
 
-    if (started) {
-      yield { type: 'block-end', index: 0, block: { type: 'text', text } }
+    const ends: { index: number; block: ContentBlock }[] = []
+    if (textIndex !== undefined) ends.push({ index: textIndex, block: { type: 'text', text } })
+    for (const call of calls.values()) {
+      ends.push({
+        index: call.index,
+        block: { type: 'tool-call', id: ToolCallId(call.id), name: call.name, arguments: call.arguments },
+      })
     }
-    yield { type: 'finish', reason: truncated ? { kind: 'max-tokens' } : { kind: 'stop' } }
+    ends.sort((left, right) => left.index - right.index)
+    for (const end of ends) yield { type: 'block-end', index: end.index, block: end.block }
+
+    const stop = truncated
+      ? { kind: 'max-tokens' as const }
+      : calls.size > 0 ? { kind: 'tool-calls' as const } : { kind: 'stop' as const }
+    yield { type: 'finish', reason: stop }
   }
 
   /** Map neutral messages onto the wire format both OpenAI and DeepSeek accept. */
@@ -173,14 +257,46 @@ export class OpenAiCompatibleAdapter extends LlmAdapter {
       wire.push({ role: 'system', content: options.system })
     }
     for (const message of options.messages) {
-      const text = textOf(message.content)
-      if (text === '') continue
-      if (message.role === 'tool') continue
-      if (message.role === 'system' || message.role === 'developer') {
-        wire.push({ role: 'system', content: text })
-        continue
+      switch (message.role) {
+        case 'system':
+        case 'developer': {
+          const text = textOf(message.content)
+          if (text !== '') wire.push({ role: 'system', content: text })
+          break
+        }
+        case 'user': {
+          const text = textOf(message.content)
+          if (text !== '') wire.push({ role: 'user', content: text })
+          break
+        }
+        case 'assistant': {
+          const text = textOf(message.content)
+          const calls = message.content
+            .filter((block): block is Extract<ContentBlock, { type: 'tool-call' }> => block.type === 'tool-call')
+            .map(block => ({
+              id: block.id,
+              type: 'function' as const,
+              function: { name: block.name, arguments: block.arguments },
+            }))
+          // A tool-only assistant turn has no text; the wire still needs the
+          // call list, so emptiness is decided by both halves.
+          if (text === '' && calls.length === 0) break
+          wire.push({
+            role: 'assistant',
+            content: text === '' ? null : text,
+            ...(calls.length === 0 ? {} : { tool_calls: calls }),
+          })
+          break
+        }
+        case 'tool': {
+          wire.push({
+            role: 'tool',
+            tool_call_id: message.toolCallId,
+            content: textOf(message.content),
+          })
+          break
+        }
       }
-      wire.push({ role: message.role, content: text })
     }
     return wire
   }

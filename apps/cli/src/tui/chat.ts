@@ -6,7 +6,19 @@
  */
 
 import { OpenAiCompatibleAdapter } from '@coridis/llm-openai'
-import type { GenerateOptions } from '@deepseek-ai/dsh-llm'
+import { webSearchToolSpec } from '@coridis/tool-web'
+import {
+  ConfigSchema as TavilyConfigSchema,
+  TavilySearchProvider,
+} from '@coridis/web-search-tavily'
+import type { Config as TavilyConfig } from '@coridis/web-search-tavily'
+import type { WebSearchProvider } from '@coridis/web'
+import { createAssistantMessage, createToolResultMessage } from '@deepseek-ai/dsh-llm'
+import type {
+  GenerateOptions,
+  ToolCallBlock,
+  ToolSchema,
+} from '@deepseek-ai/dsh-llm'
 import { clipText } from './text.ts'
 
 export interface ChatMessage {
@@ -23,6 +35,8 @@ export type ChatEvent =
 export interface ChatSource {
   /** Shown in the frame header. */
   readonly label: string
+  /** Tools the source can execute for the model; absent when it has none. */
+  readonly tools?: readonly string[]
   /**
    * Produce one reply as a stream of events. Implementations should stop
    * yielding once `signal` aborts; the view also checks the signal.
@@ -51,6 +65,8 @@ export interface LlmSourceOptions {
   timeoutMs?: number
   /** System prompt prepended to every request. */
   system?: string
+  /** Search backend for `web_search`; defaults to Tavily when its key is set. */
+  searchProvider?: WebSearchProvider
 }
 
 const DEFAULT_BASE_URL = 'https://api.deepseek.com/v1'
@@ -62,12 +78,19 @@ const DEFAULT_KEY_ENV = 'DEEPSEEK_API_KEY'
  * improvises an identity answer ("具体模型名没有在这层配置里暴露") the moment
  * the user asks what it is, which reads like a bug in the terminal.
  */
-function defaultSystem(model: string): string {
-  return [
+function defaultSystem(model: string, search: boolean): string {
+  const lines = [
     `你是 coridis 的命令行助手，运行在 ${model} 上。被问到身份或模型时直接照这句回答。`,
     '回答简短直接，先给结论；不要在开头复述用户的问题。',
     '输出纯文本，不要使用 Markdown 表格或代码块围栏。',
-  ].join('\n')
+  ]
+  if (search) {
+    lines.push(
+      '答案依赖最新或外部信息时，先调用 web_search 工具，再基于结果回答。',
+      '回答里用完整 URL 标出引用来源；只引用工具返回过的链接，不要编造。',
+    )
+  }
+  return lines.join('\n')
 }
 
 /** Whether the configured credential is present, so callers can fall back. */
@@ -76,11 +99,23 @@ export function llmCredentialsPresent(apiKeyEnv: string = DEFAULT_KEY_ENV): bool
   return value !== undefined && value !== ''
 }
 
+/** One model request per round; enough for a search, a retry, and the answer. */
+const MAX_TOOL_ROUNDS = 4
+/** Matches `tool-web`'s default source cap. */
+const DEFAULT_SEARCH_RESULTS = 8
+
 /** Build the source that streams real completions from an OpenAI-compatible route. */
 export function createLlmChatSource(options: LlmSourceOptions = {}): ChatSource {
   const model = options.model ?? DEFAULT_MODEL
   const apiKeyEnv = options.apiKeyEnv ?? DEFAULT_KEY_ENV
-  const system = options.system ?? defaultSystem(model)
+  // The CLI drives a local mini-loop instead of `ctx.web`: the seam's runtime
+  // and tool registry are still unwired, but the provider and tool schema are
+  // ready, so this path exercises exactly what the loop will call later.
+  const search = options.searchProvider
+    ?? new TavilySearchProvider(TavilyConfigSchema({}) as Required<TavilyConfig>)
+  const searchable = search.available()
+  const system = options.system ?? defaultSystem(model, searchable)
+  const tools: ToolSchema[] = searchable ? [webSearchToolSpec] : []
   const adapter = new OpenAiCompatibleAdapter({
     provider: 'openai-compatible',
     baseURL: options.baseURL ?? DEFAULT_BASE_URL,
@@ -91,25 +126,70 @@ export function createLlmChatSource(options: LlmSourceOptions = {}): ChatSource 
 
   return {
     label: model,
+    ...(searchable ? { tools: ['web_search'] } : {}),
     async *stream(messages, signal) {
-      // The adapter's projection reads `role` and text blocks only; message
-      // identity and source tags become relevant when requests come from the
-      // session log instead of the terminal transcript.
-      const request = {
-        provider: 'openai-compatible',
-        model,
-        system,
-        signal,
-        messages: messages.map(message => ({
-          role: message.role,
-          content: [{ type: 'text' as const, text: message.content }],
-        })),
-      } as unknown as GenerateOptions
+      const history: GenerateOptions['messages'] = messages.map(message => message.role === 'user'
+        ? { role: 'user', content: [{ type: 'text', text: message.content }] }
+        : createAssistantMessage({
+          content: [{ type: 'text', text: message.content }],
+          source: { provider: 'openai-compatible', model },
+        }))
 
       try {
-        for await (const chunk of adapter.stream(request)) {
+        for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+          const request: GenerateOptions = {
+            provider: 'openai-compatible',
+            model,
+            system,
+            signal,
+            messages: history,
+            ...(tools.length === 0 ? {} : { tools }),
+          }
+
+          let text = ''
+          const calls: ToolCallBlock[] = []
+          let reason: { kind: string } | undefined
+
+          for await (const chunk of adapter.stream(request)) {
+            if (signal.aborted) return
+            if (chunk.type === 'text-delta') {
+              text += chunk.text
+              yield { type: 'text', delta: chunk.text }
+            } else if (chunk.type === 'block-end' && chunk.block.type === 'tool-call') {
+              calls.push(chunk.block)
+            } else if (chunk.type === 'finish') {
+              reason = chunk.reason
+            }
+          }
+
           if (signal.aborted) return
-          if (chunk.type === 'text-delta') yield { type: 'text', delta: chunk.text }
+          if (reason?.kind !== 'tool-calls' || calls.length === 0) break
+
+          if (round === MAX_TOOL_ROUNDS - 1) {
+            yield { type: 'text', delta: '（已达到工具调用轮数上限，先说明目前掌握的信息。）' }
+            break
+          }
+
+          history.push(createAssistantMessage({
+            content: [
+              ...(text === '' ? [] : [{ type: 'text' as const, text }]),
+              ...calls,
+            ],
+            source: { provider: 'openai-compatible', model },
+          }))
+
+          for (const call of calls) {
+            if (signal.aborted) return
+            yield { type: 'tool', phase: 'start', name: call.name, detail: toolCallDetail(call) }
+            const outcome = await executeWebSearch(search, call, signal)
+            if (signal.aborted) return
+            yield { type: 'tool', phase: 'end', name: call.name, detail: outcome.detail }
+            history.push(createToolResultMessage({
+              callId: call.id,
+              content: [{ type: 'text', text: outcome.text }],
+              isError: outcome.isError,
+            }))
+          }
         }
       } catch (error) {
         // A user interrupt is not a failure worth a red line in the view.
@@ -119,6 +199,96 @@ export function createLlmChatSource(options: LlmSourceOptions = {}): ChatSource 
       yield { type: 'done' }
     },
   }
+}
+
+/** One tool outcome, already rendered for the model and the status line. */
+export interface ToolOutcome {
+  /** Model-facing result text, including links and excerpts. */
+  text: string
+  /** Short one-line summary for the TUI. */
+  detail: string
+  isError: boolean
+}
+
+/**
+ * Execute one model-requested tool call. Malformed arguments and provider
+ * failures become an error result instead of throwing, so the model can see
+ * the mistake and the loop keeps its turn.
+ */
+export async function executeWebSearch(
+  provider: WebSearchProvider | undefined,
+  call: Pick<ToolCallBlock, 'name' | 'arguments'>,
+  signal: AbortSignal,
+): Promise<ToolOutcome> {
+  if (call.name !== 'web_search') {
+    return failure(`unknown tool: ${call.name}`)
+  }
+  if (provider === undefined) {
+    return failure('web_search is not configured: TAVILY_API_KEY is missing')
+  }
+
+  let args: unknown
+  try {
+    args = JSON.parse(call.arguments)
+  } catch {
+    return failure('arguments are not valid JSON')
+  }
+  if (args === null || typeof args !== 'object') {
+    return failure('arguments must be a JSON object')
+  }
+
+  const { queries, maxResults } = args as { queries?: unknown; maxResults?: unknown }
+  if (
+    !Array.isArray(queries)
+    || queries.length < 1
+    || queries.length > 4
+    || queries.some(query => typeof query !== 'string' || query.trim() === '')
+  ) {
+    return failure('queries must contain 1 to 4 non-empty strings')
+  }
+  let limit = DEFAULT_SEARCH_RESULTS
+  if (maxResults !== undefined) {
+    if (typeof maxResults !== 'number' || !Number.isInteger(maxResults) || maxResults < 1) {
+      return failure('maxResults must be a positive integer')
+    }
+    limit = Math.min(maxResults, DEFAULT_SEARCH_RESULTS)
+  }
+
+  try {
+    const result = await provider.search({ queries: queries as string[], maxResults: limit }, signal)
+    const sources = result.sources.slice(0, limit)
+    if (sources.length === 0) return failure('web_search returned no sources')
+    return {
+      text: sources
+        .map(source => `- [${source.title}](${source.url})${source.summary ? `\n  ${source.summary}` : ''}`)
+        .join('\n'),
+      detail: `${sources.length} 条来源`,
+      isError: false,
+    }
+  } catch (error) {
+    return failure(`web_search failed: ${describeError(error)}`)
+  }
+}
+
+function failure(message: string): ToolOutcome {
+  return { text: message, detail: message, isError: true }
+}
+
+/** Show the search terms in the tool box; fall back to the raw arguments. */
+function toolCallDetail(call: Pick<ToolCallBlock, 'arguments'>): string {
+  try {
+    const parsed = JSON.parse(call.arguments) as { queries?: unknown }
+    if (Array.isArray(parsed.queries) && parsed.queries.length > 0) {
+      return `检索 ${parsed.queries
+        .filter((query): query is string => typeof query === 'string')
+        .map(query => `「${clipText(query, 24)}」`)
+        .join(' ')}`
+    }
+  } catch {
+    // Malformed arguments are reported by the executor; the status line can
+    // still show them verbatim.
+  }
+  return clipText(call.arguments, 60) === '' ? '（无参数）' : clipText(call.arguments, 60)
 }
 
 /** Pick the real route when a credential exists, otherwise the offline mock. */

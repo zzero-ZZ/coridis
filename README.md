@@ -3,18 +3,19 @@
 一个参考 [deepseek-harness](https://github.com/deepseek-ai/deepseek-harness) 架构风格、基于
 [Cordis](https://github.com/shigma/cordis) 插件体系构建的最小 agent harness。
 
-## 当前状态：骨架 + Web 抓取链路
+## 当前状态：骨架 + 模型自主搜索
 
 整体仍是骨架：`util`、`llm`、`session`、`tools`、`fs`、`agent`、`agent-loop` 等包的运行时
-函数体继续以 `notImplemented(...)`（见 `@coridis/util`）显式抛错。实现例外集中在 **Web
-能力**：`ctx.web.fetch` 的 HTTP 抓取，以及 `ctx.web.search` 的 Tavily 搜索提供者已经可用，
-并有离线测试覆盖。类型、接口、事件、配置 schema、包边界与组装方式已经定型，后续按包逐个
-填充实现即可。
+函数体继续以 `notImplemented(...)`（见 `@coridis/util`）显式抛错。已可用的实现集中在
+**Web 能力与对话链路**：`ctx.web.fetch` 的 HTTP 抓取、`ctx.web.search` 的 Tavily 搜索、
+`llm-openai` 的流式请求（含工具声明与 `tool_calls` 解析），以及 CLI 里的最小工具循环——
+模型请求 `web_search` 时执行搜索、把结果回传、继续生成带链接的回答。类型、接口、事件、
+配置 schema、包边界与组装方式已经定型，后续按包逐个填充实现即可。
 
 | 能力 | 包 | 状态 |
 | --- | --- | --- |
 | 模型接缝 | `@coridis/llm` | 接口 / 类型 / 事件 ✅，实现 ⛔ |
-| OpenAI 兼容适配器 | `@coridis/llm-openai` | 注册逻辑 ✅，请求实现 ⛔ |
+| OpenAI 兼容适配器 | `@coridis/llm-openai` | 流式请求 + 工具调用 ✅ |
 | 会话日志 | `@coridis/session` | 事件模型 ✅，存储实现 ⛔ |
 | 工具注册表 | `@coridis/tools` | 注册 / 事件 ✅，执行实现 ⛔ |
 | 原生批执行器 | `@coridis/tool-executor-native` | 注册逻辑 ✅，执行实现 ⛔ |
@@ -27,20 +28,21 @@
 | Web 接缝 | `@coridis/web` | 搜索接口 / fetch 选路 ✅，`searchReady` ⛔ |
 | HTTP 抓取提供者 | `@coridis/web-fetch-http` | 抓取实现 ✅ |
 | Tavily 搜索提供者 | `@coridis/web-search-tavily` | 搜索实现 ✅ |
-| `web_search` / `web_fetch` 工具 | `@coridis/tool-web` | 工具声明 ✅，执行实现 ⛔ |
+| `web_search` / `web_fetch` 工具 | `@coridis/tool-web` | 工具声明 ✅，执行实现 ✅ |
 | 组合 bundle | `@coridis/base` | patch 清单 ✅ |
 | Profile 组装与启动 | `@coridis/app-boot` | 类型 / 层次模型 ✅，实现 ⛔ |
-| CLI | `@coridis/cli` | 入口 ✅，终端界面 ✅，DeepSeek 流式对话 ✅ |
+| CLI | `@coridis/cli` | 入口 ✅，终端界面 ✅，DeepSeek 流式对话 ✅，模型自主搜索 ✅ |
 
 ## 快速开始
 
 ```bash
 ./.local/bin/pnpm install
 ./.local/bin/pnpm run typecheck   # 骨架必须能通过编译
-cp .env.example .env              # 填入 DEEPSEEK_API_KEY
+cp .env.example .env              # 填入 DEEPSEEK_API_KEY；联网搜索再填 TAVILY_API_KEY
 
 coridis                           # 终端界面
 coridis -p '你好'                  # 一次性提问，适合管道
+coridis -p '2026 年诺贝尔文学奖得主是谁？给出官网链接'
 coridis --dump-config             # 只看组合后的插件行
 ```
 
@@ -48,7 +50,10 @@ coridis --dump-config             # 只看组合后的插件行
 在任意目录都能运行；直接执行 `./coridis` 效果相同。
 
 界面直接通过 OpenAI 兼容适配器连接 DeepSeek；没有凭据时回退到模拟源。
-插件组合仍只用于 `--dump-config`，agent loop 与工具调用尚未接线。
+配置 `TAVILY_API_KEY` 后，模型会在需要时自行调用 `web_search`，再基于返回来源
+带链接回答。这条循环目前住在 CLI 里：最多 4 轮工具调用，Esc 可随时中止，坏参数
+会作为工具错误回传给模型而不是中断对话。插件组合仍只用于 `--dump-config`，
+通用的 `@coridis/agent-loop` 尚未实现。
 
 ## 目录结构
 
@@ -134,6 +139,7 @@ flowchart LR
   agentLoop ==> util
   executor ==> util
   llmOpenai ==> util
+  llmOpenai ==> llm
   fsLocal ==> util
   toolFs ==> util
   toolWeb ==> util
@@ -143,6 +149,10 @@ flowchart LR
   appBoot ==> util
   cli ==> util
   cli ==> appBoot
+  cli ==> llm
+  cli ==> llmOpenai
+  cli ==> toolWeb
+  cli ==> searchTavily
 
   %% 仅类型导入
   session -.-> llm
@@ -155,7 +165,6 @@ flowchart LR
   agentLoop -.-> llm
   executor -.-> agent
   executor -.-> tools
-  llmOpenai -.-> llm
   fsLocal -.-> fs
   toolFs -.-> tools
   toolFs -.-> systemPrompt
@@ -163,6 +172,7 @@ flowchart LR
   toolWeb -.-> web
   toolWeb -.-> systemPrompt
   searchTavily -.-> web
+  cli -.-> web
 ```
 
 `@coridis/base` 没有运行时代码依赖，只有 `cordis.patch.yml` 装配清单，因此不在这张 import
@@ -189,4 +199,5 @@ Cordis 加载各插件，详见 [docs/architecture.md](docs/architecture.md)。
 ## 接下来
 
 按依赖顺序填充实现：`util` → `llm` / `session` / `tools` / `system-prompt` → provider →
-`agent-loop` → `app-boot` / `cli`。
+`agent-loop` → `app-boot` / `cli`。当前最直接的一步是把 CLI 里的本地工具循环换成
+`@coridis/agent-loop` 的通用回合驱动，让工具注册表、会话日志与工具执行器接上同一条链路。
