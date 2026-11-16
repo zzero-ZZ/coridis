@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs'
 import { launch } from '@coridis/app-boot'
 import { runTui } from './tui/app.ts'
+import { createMockChatSource } from './tui/chat.ts'
 
 /** Parsed command line. */
 export interface CliOptions {
@@ -97,12 +98,46 @@ export async function main(argv: readonly string[]): Promise<void> {
     return
   }
 
+  if (options.prompt !== undefined) {
+    // `-p` is a one-shot answer, not a full-screen session: it has to work in a
+    // pipe with no TTY.
+    await runOneShot(options.prompt)
+    return
+  }
+
   // The terminal view still speaks to a local mock. `--home` and `--patch`
   // only affect `--dump-config` until the agent loop is wired in.
-  await runTui({
-    profile: options.profile,
-    ...(options.prompt === undefined ? {} : { prompt: options.prompt }),
-  })
+  await runTui({ profile: options.profile })
+}
+
+/**
+ * Answer a single prompt on stdout without taking over the terminal, so `-p`
+ * works in scripts and pipes. Reply text goes to stdout; diagnostics to stderr.
+ */
+async function runOneShot(prompt: string): Promise<void> {
+  const source = createMockChatSource()
+  const controller = new AbortController()
+  const onInterrupt = (): void => controller.abort()
+  process.once('SIGINT', onInterrupt)
+  const messages = [{ role: 'user' as const, content: prompt }]
+  let wrote = false
+  try {
+    for await (const event of source.stream(messages, controller.signal)) {
+      if (event.type === 'done') break
+      if (event.type === 'text') {
+        process.stdout.write(event.delta)
+        wrote = true
+      } else if (event.type === 'tool') {
+        if (event.phase === 'start') process.stderr.write(`[${event.name}] ${event.detail}\n`)
+      } else {
+        process.stderr.write(`${event.message}\n`)
+        process.exitCode = 1
+      }
+    }
+    if (wrote) process.stdout.write('\n')
+  } finally {
+    process.off('SIGINT', onInterrupt)
+  }
 }
 
 /** Take the value following a flag, or reject the invocation. */
