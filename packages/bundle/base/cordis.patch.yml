@@ -14,7 +14,7 @@
       name: '@coridis/llm'
       config:
         provider: openai-compatible
-        model: gpt-4o-mini
+        model: deepseek-chat
 
     - id: session
       name: '@coridis/session'
@@ -51,8 +51,11 @@
       name: '@coridis/llm-openai'
       config:
         provider: openai-compatible
-        baseURL: https://api.openai.com/v1
-        apiKeyEnv: OPENAI_API_KEY
+        baseURL: https://api.deepseek.com/v1
+        apiKeyEnv: DEEPSEEK_API_KEY
+        models:
+          - deepseek-chat
+        timeoutMs: 60000
 
     # Doubao (Volcengine Ark), same wire protocol as llm-openai. Registers the
     # separate `doubao` route; dormant while ARK_API_KEY is unset.

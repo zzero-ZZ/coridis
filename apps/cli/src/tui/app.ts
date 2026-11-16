@@ -93,12 +93,15 @@ class Tui {
       {
         kind: 'assistant',
         text: [
-          '界面已经就绪，模型侧仍是模拟回复。',
+          this.source.label.startsWith('mock') ? '界面已经就绪，模型侧仍是模拟回复。' : '界面已经就绪，回复来自真实模型。',
           '输入 /help 查看命令。试试「搜索 Cordis 插件框架」，看一次工具调用的样子。',
         ].join('\n\n'),
         streaming: false,
       },
-      { kind: 'notice', text: `${this.source.label} · 本地流式回复` },
+      {
+        kind: 'notice',
+        text: `${this.source.label} · ${this.source.label.startsWith('mock') ? '本地模拟' : '实时流式'}`,
+      },
     ]
   }
 

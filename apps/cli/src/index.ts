@@ -7,7 +7,8 @@
 import { readFileSync } from 'node:fs'
 import { launch } from '@coridis/app-boot'
 import { runTui } from './tui/app.ts'
-import { createMockChatSource } from './tui/chat.ts'
+import { selectChatSource } from './tui/chat.ts'
+import type { ChatSource } from './tui/chat.ts'
 
 /** Parsed command line. */
 export interface CliOptions {
@@ -101,21 +102,20 @@ export async function main(argv: readonly string[]): Promise<void> {
   if (options.prompt !== undefined) {
     // `-p` is a one-shot answer, not a full-screen session: it has to work in a
     // pipe with no TTY.
-    await runOneShot(options.prompt)
+    await runOneShot(options.prompt, selectChatSource())
     return
   }
 
-  // The terminal view still speaks to a local mock. `--home` and `--patch`
-  // only affect `--dump-config` until the agent loop is wired in.
-  await runTui({ profile: options.profile })
+  // The view talks to a model over `ChatSource`; `--home` and `--patch` only
+  // affect `--dump-config` until the agent loop is wired in.
+  await runTui({ profile: options.profile, source: selectChatSource() })
 }
 
 /**
  * Answer a single prompt on stdout without taking over the terminal, so `-p`
  * works in scripts and pipes. Reply text goes to stdout; diagnostics to stderr.
  */
-async function runOneShot(prompt: string): Promise<void> {
-  const source = createMockChatSource()
+async function runOneShot(prompt: string, source: ChatSource): Promise<void> {
   const controller = new AbortController()
   const onInterrupt = (): void => controller.abort()
   process.once('SIGINT', onInterrupt)

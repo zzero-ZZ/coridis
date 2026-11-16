@@ -27,6 +27,7 @@
   "dependencies": {
     "@coridis/app-boot": "*",
     "@coridis/base": "*",
+    "@coridis/llm-openai": "*",
     "@coridis/util": "*",
     "schemastery": "^3.18.0"
   },

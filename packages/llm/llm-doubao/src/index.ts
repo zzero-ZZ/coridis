@@ -54,6 +54,7 @@ export function apply(ctx: Context, config: Config): void {
     baseURL: resolved.baseURL,
     apiKeyEnv: resolved.apiKeyEnv,
     models: resolved.models,
+    timeoutMs: 60_000,
   })
   ctx.effect(
     () => ctx.llm.registerAdapter([resolved.provider], adapter),

@@ -5,6 +5,8 @@
  * @module @coridis/cli/tui/chat
  */
 
+import { OpenAiCompatibleAdapter } from '@coridis/llm-openai'
+import type { GenerateOptions } from '@deepseek-ai/dsh-llm'
 import { clipText } from './text.ts'
 
 export interface ChatMessage {
@@ -29,14 +31,110 @@ export interface ChatSource {
 }
 
 /* ------------------------------------------------------------------------- *
- * Swap point.
+ * Real model source.
  *
- * For a real model, implement `ChatSource` by iterating the agent's stream
- * (ctx.llm / agent loop) and mapping its chunks to these events, then return
- * that source from `runTui`. Everything below is local mock content.
+ * The adapter class is instantiated directly instead of going through
+ * `ctx.llm`: the runtime in packages/core is still unwired, so a registered
+ * route cannot be resolved yet. The adapter itself is complete, and this keeps
+ * the swap to `ctx.llm.stream()` a one-line change once the loop lands.
  * ------------------------------------------------------------------------- */
 
-/** Build the mock source used until packages/core is wired to a real model. */
+/** Knobs for the DeepSeek route; every field has a working default. */
+export interface LlmSourceOptions {
+  /** OpenAI-compatible endpoint root. */
+  baseURL?: string
+  /** Model id sent on the wire. */
+  model?: string
+  /** Environment variable holding the credential. */
+  apiKeyEnv?: string
+  /** Per-request ceiling in milliseconds. */
+  timeoutMs?: number
+  /** System prompt prepended to every request. */
+  system?: string
+}
+
+const DEFAULT_BASE_URL = 'https://api.deepseek.com/v1'
+const DEFAULT_MODEL = 'deepseek-chat'
+const DEFAULT_KEY_ENV = 'DEEPSEEK_API_KEY'
+
+const DEFAULT_SYSTEM = [
+  '你是 coridis 的命令行助手。',
+  '回答简短直接，先给结论；不要在开头复述用户的问题。',
+  '输出纯文本，不要使用 Markdown 表格或代码块围栏。',
+].join('\n')
+
+/** Whether the configured credential is present, so callers can fall back. */
+export function llmCredentialsPresent(apiKeyEnv: string = DEFAULT_KEY_ENV): boolean {
+  const value = process.env[apiKeyEnv]
+  return value !== undefined && value !== ''
+}
+
+/** Build the source that streams real completions from an OpenAI-compatible route. */
+export function createLlmChatSource(options: LlmSourceOptions = {}): ChatSource {
+  const model = options.model ?? DEFAULT_MODEL
+  const apiKeyEnv = options.apiKeyEnv ?? DEFAULT_KEY_ENV
+  const system = options.system ?? DEFAULT_SYSTEM
+  const adapter = new OpenAiCompatibleAdapter({
+    provider: 'openai-compatible',
+    baseURL: options.baseURL ?? DEFAULT_BASE_URL,
+    apiKeyEnv,
+    models: [model],
+    timeoutMs: options.timeoutMs ?? 60_000,
+  })
+
+  return {
+    label: model,
+    async *stream(messages, signal) {
+      // The adapter's projection reads `role` and text blocks only; message
+      // identity and source tags become relevant when requests come from the
+      // session log instead of the terminal transcript.
+      const request = {
+        provider: 'openai-compatible',
+        model,
+        system,
+        signal,
+        messages: messages.map(message => ({
+          role: message.role,
+          content: [{ type: 'text' as const, text: message.content }],
+        })),
+      } as unknown as GenerateOptions
+
+      try {
+        for await (const chunk of adapter.stream(request)) {
+          if (signal.aborted) return
+          if (chunk.type === 'text-delta') yield { type: 'text', delta: chunk.text }
+        }
+      } catch (error) {
+        // A user interrupt is not a failure worth a red line in the view.
+        if (signal.aborted) return
+        yield { type: 'error', message: describeError(error) }
+      }
+      yield { type: 'done' }
+    },
+  }
+}
+
+/** Pick the real route when a credential exists, otherwise the offline mock. */
+export function selectChatSource(): ChatSource {
+  if (llmCredentialsPresent()) return createLlmChatSource()
+  process.stderr.write(
+    `${DEFAULT_KEY_ENV} 未设置，回退到模拟源（界面、搜索与命令行参数仍可演示）\n`,
+  )
+  return createMockChatSource()
+}
+
+function describeError(error: unknown): string {
+  if (!(error instanceof Error)) return String(error)
+  const cause = error.cause instanceof Error ? ` · ${error.cause.message}` : ''
+  return `${error.message}${cause}`
+}
+
+/* ------------------------------------------------------------------------- *
+ * Offline mock. Kept so the interface can be demonstrated without a key or a
+ * network, and so the view has something to render if the route fails.
+ * ------------------------------------------------------------------------- */
+
+/** Build the mock source used when no credential is configured. */
 export function createMockChatSource(): ChatSource {
   return {
     label: 'mock · seed',

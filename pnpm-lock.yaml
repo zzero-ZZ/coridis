@@ -62,6 +62,9 @@ importers:
       '@coridis/base':
         specifier: '*'
         version: link:../../packages/bundle/base
+      '@coridis/llm-openai':
+        specifier: '*'
+        version: link:../../packages/llm/llm-openai
       '@coridis/util':
         specifier: '*'
         version: link:../../packages/util/util
