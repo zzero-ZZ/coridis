@@ -94,7 +94,11 @@ class Tui {
         kind: 'assistant',
         text: [
           this.source.label.startsWith('mock') ? '界面已经就绪，模型侧仍是模拟回复。' : '界面已经就绪，回复来自真实模型。',
-          '输入 /help 查看命令。试试「搜索 Cordis 插件框架」，看一次工具调用的样子。',
+          // The real route is chat-only for now; promising a tool call would be
+          // a lie. The mock still simulates one, so the hint stays there.
+          this.source.label.startsWith('mock')
+            ? '输入 /help 查看命令。试试「搜索 Cordis 插件框架」，看一次工具调用的样子。'
+            : '输入 /help 查看命令。当前只接通了对话流，工具调用还没接线。',
         ].join('\n\n'),
         streaming: false,
       },

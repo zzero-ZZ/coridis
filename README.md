@@ -30,17 +30,25 @@
 | `web_search` / `web_fetch` 工具 | `@coridis/tool-web` | 工具声明 ✅，执行实现 ⛔ |
 | 组合 bundle | `@coridis/base` | patch 清单 ✅ |
 | Profile 组装与启动 | `@coridis/app-boot` | 类型 / 层次模型 ✅，实现 ⛔ |
-| CLI | `@coridis/cli` | 入口 ✅，参数解析 ⛔ |
+| CLI | `@coridis/cli` | 入口 ✅，终端界面 ✅，DeepSeek 流式对话 ✅ |
 
 ## 快速开始
 
 ```bash
 ./.local/bin/pnpm install
-./.local/bin/pnpm run typecheck      # 骨架必须能通过编译
-./.local/bin/pnpm run dev -- --dump-config
+./.local/bin/pnpm run typecheck   # 骨架必须能通过编译
+cp .env.example .env              # 填入 DEEPSEEK_API_KEY
+
+coridis                           # 终端界面
+coridis -p '你好'                  # 一次性提问，适合管道
+coridis --dump-config             # 只看组合后的插件行
 ```
 
-`pnpm run dev` 目前会抛出 `not implemented: cli.parseArgv(...)`，这是预期行为。
+`coridis` 来自仓库根目录的启动脚本（已软链到 `~/.local/bin/coridis`），
+在任意目录都能运行；直接执行 `./coridis` 效果相同。
+
+界面直接通过 OpenAI 兼容适配器连接 DeepSeek；没有凭据时回退到模拟源。
+插件组合仍只用于 `--dump-config`，agent loop 与工具调用尚未接线。
 
 ## 目录结构
 

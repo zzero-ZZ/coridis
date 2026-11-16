@@ -6,6 +6,7 @@
 
 import { readFileSync } from 'node:fs'
 import { launch } from '@coridis/app-boot'
+import { loadDotEnv } from './env.ts'
 import { runTui } from './tui/app.ts'
 import { selectChatSource } from './tui/chat.ts'
 import type { ChatSource } from './tui/chat.ts'
@@ -86,6 +87,8 @@ export function parseArgv(argv: readonly string[]): CliOptions {
  * @param argv - arguments after the executable name.
  */
 export async function main(argv: readonly string[]): Promise<void> {
+  // The credential usually lives in `.env`; an exported variable still wins.
+  loadDotEnv()
   const options = parseArgv(argv)
 
   if (options.dumpConfig) {

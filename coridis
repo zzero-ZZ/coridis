@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Start the coridis CLI from any working directory. Arguments pass through,
+# so `coridis -p "..."` and plain `coridis` (interactive TUI) both work.
+set -euo pipefail
+root="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+cd "$root"
+exec ./.local/node/bin/node --import tsx apps/cli/src/bin.ts "$@"

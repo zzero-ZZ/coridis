@@ -57,11 +57,18 @@ const DEFAULT_BASE_URL = 'https://api.deepseek.com/v1'
 const DEFAULT_MODEL = 'deepseek-chat'
 const DEFAULT_KEY_ENV = 'DEEPSEEK_API_KEY'
 
-const DEFAULT_SYSTEM = [
-  '你是 coridis 的命令行助手。',
-  '回答简短直接，先给结论；不要在开头复述用户的问题。',
-  '输出纯文本，不要使用 Markdown 表格或代码块围栏。',
-].join('\n')
+/**
+ * The system prompt names the model on purpose. Left unnamed, the model
+ * improvises an identity answer ("具体模型名没有在这层配置里暴露") the moment
+ * the user asks what it is, which reads like a bug in the terminal.
+ */
+function defaultSystem(model: string): string {
+  return [
+    `你是 coridis 的命令行助手，运行在 ${model} 上。被问到身份或模型时直接照这句回答。`,
+    '回答简短直接，先给结论；不要在开头复述用户的问题。',
+    '输出纯文本，不要使用 Markdown 表格或代码块围栏。',
+  ].join('\n')
+}
 
 /** Whether the configured credential is present, so callers can fall back. */
 export function llmCredentialsPresent(apiKeyEnv: string = DEFAULT_KEY_ENV): boolean {
@@ -73,7 +80,7 @@ export function llmCredentialsPresent(apiKeyEnv: string = DEFAULT_KEY_ENV): bool
 export function createLlmChatSource(options: LlmSourceOptions = {}): ChatSource {
   const model = options.model ?? DEFAULT_MODEL
   const apiKeyEnv = options.apiKeyEnv ?? DEFAULT_KEY_ENV
-  const system = options.system ?? DEFAULT_SYSTEM
+  const system = options.system ?? defaultSystem(model)
   const adapter = new OpenAiCompatibleAdapter({
     provider: 'openai-compatible',
     baseURL: options.baseURL ?? DEFAULT_BASE_URL,
@@ -116,9 +123,18 @@ export function createLlmChatSource(options: LlmSourceOptions = {}): ChatSource 
 
 /** Pick the real route when a credential exists, otherwise the offline mock. */
 export function selectChatSource(): ChatSource {
-  if (llmCredentialsPresent()) return createLlmChatSource()
+  if (llmCredentialsPresent()) {
+    // An explicit endpoint wins, so a gateway or a local stub can stand in for
+    // the hosted route without touching the defaults here.
+    const baseURL = process.env.CORIDIS_LLM_BASE_URL
+    const model = process.env.CORIDIS_LLM_MODEL
+    return createLlmChatSource({
+      ...(baseURL === undefined || baseURL === '' ? {} : { baseURL }),
+      ...(model === undefined || model === '' ? {} : { model }),
+    })
+  }
   process.stderr.write(
-    `${DEFAULT_KEY_ENV} 未设置，回退到模拟源（界面、搜索与命令行参数仍可演示）\n`,
+    `${DEFAULT_KEY_ENV} 未设置（可在仓库根目录 .env 中填写），回退到模拟源\n`,
   )
   return createMockChatSource()
 }
