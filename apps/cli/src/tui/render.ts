@@ -301,15 +301,12 @@ function monogramRows(width: number, height: number): Row[] {
     '  ◥██◤◥██◤',
     '   ◥◤  ◥◤',
     '    ·    ·',
-    '',
-    '       L V',
-    ' M A L L E T I E R',
   ]
   const rows: Row[] = []
   for (const [index, line] of art.entries()) {
     if (index >= height) break
     const left = Math.max(0, Math.floor((width - displayWidth(line)) / 2))
-    const color = index < 5 ? t.gold : index < 8 ? t.goldLight : index === 9 ? t.goldLight : t.muted
+    const color = index < 5 ? t.gold : t.goldLight
     rows.push({
       plain: ' '.repeat(left) + line,
       styled: ' '.repeat(left) + `${color}${line}${RESET}`,
