@@ -7,8 +7,8 @@
 
 import { emitKeypressEvents } from 'node:readline'
 import type { Key } from 'node:readline'
-import { createMockChatSource } from './chat.ts'
-import type { ChatEvent, ChatMessage, ChatSource } from './chat.ts'
+import { createMockChatSource, crawlPage } from './chat.ts'
+import type { ChatEvent, ChatMessage, ChatSource, ToolOutcome } from './chat.ts'
 import { renderFrame } from './render.ts'
 import type { Block, Screen, Status, ViewState } from './render.ts'
 import { RESET, t } from './theme.ts'
@@ -24,6 +24,7 @@ export interface TuiOptions {
 
 const HELP = [
   '/help   显示这份说明',
+  '/fetch <url>  直接抓取网页正文（不经过模型，落盘到 output/）',
   '/clear  清空对话',
   '/exit   退出，Ctrl+C 亦可',
   '',
@@ -423,6 +424,69 @@ class Tui {
     }
   }
 
+  /**
+   * `/fetch` runs one page read without the model, so it works even when the
+   * LLM route is unavailable and needs no search credential. The result box
+   * mirrors a model-initiated `web_fetch`, and the saved path is shown so the
+   * file can be opened from the shell afterwards.
+   */
+  private async runFetch(target: string): Promise<void> {
+    if (target === '') {
+      this.blocks.push({ kind: 'notice', text: '用法：/fetch <url>（可省略 https://）' })
+      this.render()
+      return
+    }
+    if (this.busy) {
+      this.blocks.push({ kind: 'notice', text: '当前仍在生成回复；先按 Esc 中止，再执行 /fetch。' })
+      this.render()
+      return
+    }
+
+    const url = /^https?:\/\//i.test(target) ? target : `https://${target}`
+    const block: Block = { kind: 'tool', name: 'web_fetch', detail: `读取 ${url}`, phase: 'running' }
+    this.blocks.push(block)
+    this.status = { kind: 'tool', name: 'web_fetch' }
+    this.scroll = 0
+    this.busy = true
+    const controller = new AbortController()
+    this.abortController = controller
+    this.startSpinner()
+    this.render()
+
+    try {
+      const outcome = await crawlPage(url, controller.signal)
+      if (controller.signal.aborted) {
+        block.phase = 'done'
+        block.result = '已中止'
+        this.blocks.push({ kind: 'notice', text: '已中止本次抓取。' })
+        this.status = { kind: 'idle' }
+        return
+      }
+      if (outcome.isError) {
+        // The tool box would only repeat the error text.
+        this.blocks.pop()
+        this.blocks.push({ kind: 'error', message: outcome.detail })
+        this.status = { kind: 'error' }
+        return
+      }
+      block.phase = 'done'
+      block.result = outcome.detail
+      this.blocks.push({ kind: 'notice', text: describeCrawl(url, outcome) })
+      this.status = { kind: 'idle' }
+    } catch (error) {
+      if (block.phase === 'running') block.phase = 'done'
+      block.result = '失败'
+      const message = error instanceof Error ? error.message : String(error)
+      this.blocks.push({ kind: 'error', message })
+      this.status = { kind: 'error' }
+    } finally {
+      this.abortController = null
+      this.busy = false
+      this.stopSpinner()
+      this.render()
+    }
+  }
+
   private apply(event: ChatEvent): void {
     switch (event.type) {
       case 'text': {
@@ -487,6 +551,9 @@ class Tui {
     switch (name.toLowerCase()) {
       case '/help':
         this.blocks.push({ kind: 'notice', text: HELP })
+        return
+      case '/fetch':
+        this.runFetch(text.slice(name.length).trim())
         return
       case '/clear':
         this.blocks.length = 0
@@ -599,6 +666,21 @@ class Tui {
   private write(text: string): void {
     process.stdout.write(text)
   }
+}
+
+/** Turn a `/fetch` outcome into the notice shown under the tool box. */
+function describeCrawl(url: string, outcome: ToolOutcome): string {
+  const match = /^\[HTTP (\d+)(?: · ([^\]]*))?\]/.exec(outcome.text)
+  const code = match === null ? 0 : Number(match[1])
+  const status = match === null ? 'HTTP 未知' : `HTTP ${match[1]}`
+  const hint = match?.[2]
+  if (code < 200 || code >= 300) {
+    return `抓取未成功：${url} · ${status}${hint === undefined ? '' : ` · ${hint}`}\n失败原因已记入当天 output/<日期>/index.jsonl。`
+  }
+  const lines = [`已抓取 ${url} · ${status} · ${outcome.detail}`]
+  if (hint !== undefined) lines.push(`注意：${hint}`)
+  lines.push(outcome.file === undefined ? '正文为空，未落盘。' : `落盘：${outcome.file}`)
+  return lines.join('\n')
 }
 
 /** Local calendar date, used in the session line. */

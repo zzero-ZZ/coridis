@@ -15,7 +15,7 @@ import type { Config as ToolWebConfig } from '@coridis/tool-web'
 import WebRuntime from '@coridis/web'
 import * as HttpFetchPlugin from '@coridis/web-fetch-http'
 import * as ChainPlugin from '@coridis/web-search-chain'
-import { createAssistantMessage, createToolResultMessage } from '@deepseek-ai/dsh-llm'
+import { createAssistantMessage, createToolResultMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, ToolCallBlock } from '@deepseek-ai/dsh-llm'
 import type { ToolDefinition, ToolExecutionToken, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { clipText } from './text.ts'
@@ -167,6 +167,31 @@ async function createWebContext(): Promise<Context> {
   return ctx
 }
 
+let manualFetchContext: Promise<Context> | undefined
+
+/**
+ * Fetch-only stack for `/fetch`. It skips the search chain on purpose: reading
+ * one URL the user supplied needs no search credential, and mounting providers
+ * that cannot be selected would only cost startup time.
+ */
+function fetchContext(): Promise<Context> {
+  manualFetchContext ??= (async () => {
+    const ctx = new Context()
+    await ctx.plugin(WebRuntime, { fetchProvider: 'http' })
+    await ctx.plugin(HttpFetchPlugin, {
+      timeoutMs: 30_000,
+      maxBytes: 1_000_000,
+      userAgent: BROWSER_USER_AGENT,
+    })
+    return ctx
+  })().catch((error: unknown) => {
+    // Let the next `/fetch` retry instead of caching a failed setup forever.
+    manualFetchContext = undefined
+    throw error
+  })
+  return manualFetchContext
+}
+
 /**
  * Whether to advertise the web tools. The chain's keyless scrapers report
  * themselves available, so their presence is not proof that search works; the
@@ -302,6 +327,8 @@ export interface ToolOutcome {
   /** Short one-line summary for the TUI. */
   detail: string
   isError: boolean
+  /** Absolute path of the saved artifact, when the tool wrote one. */
+  file?: string
 }
 
 /**
@@ -313,6 +340,7 @@ export async function executeTool(
   tools: ReadonlyMap<string, ToolDefinition>,
   call: Pick<ToolCallBlock, 'id' | 'name' | 'arguments'>,
   signal: AbortSignal,
+  options: { saveSuspicious?: boolean } = {},
 ): Promise<ToolOutcome> {
   const tool = tools.get(call.name)
   if (tool === undefined) return failure(`unknown tool: ${call.name}`)
@@ -336,7 +364,8 @@ export async function executeTool(
     if (text === '') return failure(`${call.name} returned no content`)
     if (call.name === 'web_fetch') {
       try {
-        await recordFetch(args, text)
+        const file = await recordFetch(args, text, options)
+        return { text, detail: summarize(call.name, value), isError: false, ...(file === undefined ? {} : { file }) }
       } catch (error) {
         // A full disk must not turn a successful read into a failed tool call.
         process.stderr.write(`[coridis] 抓取落盘失败: ${describeError(error)}\n`)
@@ -357,14 +386,34 @@ export async function executeTool(
 }
 
 /**
+ * Fetch one URL on the user's behalf, without involving the model. It runs the
+ * same `web_fetch` tool body as a model call, so the page lands in the same
+ * `output/<date>/` folder and `index.jsonl` as any other read.
+ */
+export async function crawlPage(url: string, signal: AbortSignal): Promise<ToolOutcome> {
+  const web = await fetchContext()
+  const tool = createWebFetchTool(web, WEB_TOOL_CONFIG)
+  return await executeTool(
+    new Map([[tool.name, tool]]),
+    { id: ToolCallId('cli-fetch'), name: tool.name, arguments: JSON.stringify({ url }) },
+    signal,
+    { saveSuspicious: true },
+  )
+}
+
+/**
  * Persist one fetch as an inspectable data asset. The tool's only output is the
  * rendered `[HTTP status]` header plus body, so status and failure hints are
  * parsed back out here; tool-web's schema stays untouched. Failures are logged
  * too, because knowing which sources are unreachable is part of the result.
  */
-async function recordFetch(args: unknown, content: string): Promise<void> {
+async function recordFetch(
+  args: unknown,
+  content: string,
+  options: { saveSuspicious?: boolean } = {},
+): Promise<string | undefined> {
   const url = (args as { url?: unknown }).url
-  if (typeof url !== 'string') return
+  if (typeof url !== 'string') return undefined
   const host = sanitizeHost(new URL(url).hostname)
   const fetchedAt = new Date().toISOString()
   const match = /^\[HTTP (\d+)(?: · ([^\]]*))?\](?:\n\n([\s\S]*))?$/.exec(content)
@@ -374,12 +423,17 @@ async function recordFetch(args: unknown, content: string): Promise<void> {
   const chars = body.length
   const title = firstLine(body) ?? host
 
-  if (match === null || status < 200 || status >= 300 || hint !== undefined) {
+  // A hint normally means the page is unusable as an answer source. The model
+  // should retry elsewhere, but a user who typed `/fetch` asked for this exact
+  // page, so a successful response with non-empty text is still worth keeping.
+  const saveSuspicious = options.saveSuspicious === true && status >= 200 && status < 300 && body !== ''
+
+  if (match === null || status < 200 || status >= 300 || (hint !== undefined && !saveSuspicious)) {
     // Keep the status in `reason` so a failed row explains itself when read
     // directly from index.jsonl.
     const reason = match === null ? '无法解析抓取结果' : `HTTP ${status}${hint === undefined ? '' : ` · ${hint}`}`
     await appendIndex({ url, host, title, fetchedAt, status, chars, success: false, reason })
-    return
+    return undefined
   }
 
   const file = `${host}-${createHash('sha256').update(url).digest('hex').slice(0, 8)}.md`
@@ -391,8 +445,19 @@ async function recordFetch(args: unknown, content: string): Promise<void> {
   ].join('\n')
   const directory = outputDirectory()
   await mkdir(directory, { recursive: true })
-  await writeFile(join(directory, file), `${header}\n\n${body}`, 'utf8')
-  await appendIndex({ url, host, title, fetchedAt, status, chars, file })
+  const path = join(directory, file)
+  await writeFile(path, `${header}\n\n${body}`, 'utf8')
+  await appendIndex({
+    url,
+    host,
+    title,
+    fetchedAt,
+    status,
+    chars,
+    file,
+    ...(hint === undefined ? {} : { warning: hint }),
+  })
+  return path
 }
 
 /** Record a fetch that never produced a response (timeout, DNS, abort). */
