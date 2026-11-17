@@ -54,7 +54,8 @@ coridis --dump-config             # 只看组合后的插件行
 界面内命令：`/help` 说明 · `/clear` 清空 · `/copy [n|all]` 把回答复制出去（OSC 52 写剪贴板，
 同时存一份 txt）· `/mouse` 开关滚轮上报（关掉后可用鼠标直接拖选复制）· `/sessions` 列出
 历史会话 · `/resume 序号` 打开某段历史继续聊 · `/fetch <url>` 直接抓一个页面 · `/exit` 退出。
-每轮对话结束后自动存到 `~/.coridis/sessions/<id>.json`，`CORIDIS_HOME` 可改存放位置。
+每轮对话结束后自动存到 `~/.coridis/sessions/<id>.json`；`CORIDIS_HOME` 或启动参数
+`--home <dir>` 可改存放位置（`/copy` 的 txt 也在同一目录下）。
 
 界面直接通过 OpenAI 兼容适配器连接 DeepSeek；没有凭据时回退到模拟源。CLI 启动时
 装配一个真实的 Cordis 上下文：`ctx.web` 挂上 `web-search-chain`
