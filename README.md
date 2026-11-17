@@ -7,10 +7,11 @@
 
 整体仍是骨架：`util`、`llm`、`session`、`tools`、`fs`、`agent`、`agent-loop` 等包的运行时
 函数体继续以 `notImplemented(...)`（见 `@coridis/util`）显式抛错。已可用的实现集中在
-**Web 能力与对话链路**：`ctx.web.fetch` 的 HTTP 抓取、`ctx.web.search` 的 Tavily / DeepSeek 搜索、
-`llm-openai` 的流式请求（含工具声明与 `tool_calls` 解析），以及 CLI 里的最小工具循环——
-模型请求 `web_search` 时执行搜索、把结果回传、继续生成带链接的回答。类型、接口、事件、
-配置 schema、包边界与组装方式已经定型，后续按包逐个填充实现即可。
+**Web 能力与对话链路**：`ctx.web.fetch` 的 HTTP 抓取、`ctx.web.search` 的
+Tavily / DeepSeek 搜索与 chain 降级、`llm-openai` 的流式请求（含工具声明与 `tool_calls` 解析），
+以及 CLI 里的最小工具循环——模型请求 `web_search` / `web_fetch` 时通过真实的 `ctx.web`
+执行、把结果回传、继续生成带链接的回答。类型、接口、事件、配置 schema、包边界与组装方式
+已经定型，后续按包逐个填充实现即可。
 
 | 能力 | 包 | 状态 |
 | --- | --- | --- |
@@ -39,7 +40,7 @@
 ```bash
 ./.local/bin/pnpm install
 ./.local/bin/pnpm run typecheck   # 骨架必须能通过编译
-cp .env.example .env              # 填入 DEEPSEEK_API_KEY；联网搜索再填 TAVILY_API_KEY
+cp .env.example .env              # 填入 DEEPSEEK_API_KEY；TAVILY_API_KEY 为可选备选
 
 coridis                           # 终端界面
 coridis -p '你好'                  # 一次性提问，适合管道
@@ -50,9 +51,12 @@ coridis --dump-config             # 只看组合后的插件行
 `coridis` 来自仓库根目录的启动脚本（已软链到 `~/.local/bin/coridis`），
 在任意目录都能运行；直接执行 `./coridis` 效果相同。
 
-界面直接通过 OpenAI 兼容适配器连接 DeepSeek；没有凭据时回退到模拟源。
-配置 `TAVILY_API_KEY` 后，模型会在需要时自行调用 `web_search`，再基于返回来源
-带链接回答。这条循环目前住在 CLI 里：最多 4 轮工具调用，Esc 可随时中止，坏参数
+界面直接通过 OpenAI 兼容适配器连接 DeepSeek；没有凭据时回退到模拟源。CLI 启动时
+装配一个真实的 Cordis 上下文：`ctx.web` 挂上 `web-search-chain`
+（DeepSeek → Tavily → Google → Bing）与 `web-fetch-http`，模型按需调用
+`web_search` / `web_fetch`。至少有一把搜索凭据时这两个工具才对模型可见；
+只有 DeepSeek key 时搜索直接走 DeepSeek，不需要 Tavily。这条循环目前住在 CLI 里：
+最多 4 轮工具调用，Esc 可随时中止（signal 一路传到搜索与抓取），坏参数或提供者失败
 会作为工具错误回传给模型而不是中断对话。插件组合仍只用于 `--dump-config`，
 通用的 `@coridis/agent-loop` 尚未实现。
 
@@ -79,6 +83,9 @@ packages/
     web-fetch-http/          HTTP 抓取提供者
     web-search-tavily/       Tavily 搜索提供者
     web-search-deepseek/     DeepSeek 搜索提供者（复用 DEEPSEEK_API_KEY）
+    web-search-google/       Google HTML 抓取（chain 兜底）
+    web-search-bing/         Bing HTML 抓取（chain 兜底）
+    web-search-chain/        按 order 降级的组合搜索提供者
     tool-web/                模型可见的 web_search / web_fetch 工具
   bundle/base/               共享核心的 bundle patch（cordis.patch.yml）
   boot/app-boot/             profile 组合、补丁分层、启动 Cordis root
@@ -117,6 +124,9 @@ flowchart LR
     fetchHttp["HTTP 抓取提供者<br/>@coridis/web-fetch-http"]
     searchTavily["Tavily 搜索提供者<br/>@coridis/web-search-tavily"]
     searchDeepseek["DeepSeek 搜索提供者<br/>@coridis/web-search-deepseek"]
+    searchGoogle["Google 搜索提供者<br/>@coridis/web-search-google"]
+    searchBing["Bing 搜索提供者<br/>@coridis/web-search-bing"]
+    searchChain["搜索链<br/>@coridis/web-search-chain"]
   end
 
   subgraph consumers["消费者 / 执行"]
@@ -150,13 +160,20 @@ flowchart LR
   fetchHttp ==> web
   searchTavily ==> util
   searchDeepseek ==> web
+  searchChain ==> util
+  searchChain ==> searchDeepseek
+  searchChain ==> searchTavily
+  searchChain ==> searchGoogle
+  searchChain ==> searchBing
   appBoot ==> util
   cli ==> util
   cli ==> appBoot
   cli ==> llm
   cli ==> llmOpenai
   cli ==> toolWeb
-  cli ==> searchTavily
+  cli ==> web
+  cli ==> fetchHttp
+  cli ==> searchChain
 
   %% 仅类型导入
   session -.-> llm
@@ -176,7 +193,9 @@ flowchart LR
   toolWeb -.-> web
   toolWeb -.-> systemPrompt
   searchTavily -.-> web
-  cli -.-> web
+  searchGoogle -.-> web
+  searchBing -.-> web
+  searchChain -.-> web
 ```
 
 `@coridis/base` 没有运行时代码依赖，只有 `cordis.patch.yml` 装配清单，因此不在这张 import

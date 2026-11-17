@@ -5,20 +5,16 @@
  * @module @coridis/cli/tui/chat
  */
 
+import { Context } from 'cordis'
 import { OpenAiCompatibleAdapter } from '@coridis/llm-openai'
-import { webSearchToolSpec } from '@coridis/tool-web'
-import {
-  ConfigSchema as TavilyConfigSchema,
-  TavilySearchProvider,
-} from '@coridis/web-search-tavily'
-import type { Config as TavilyConfig } from '@coridis/web-search-tavily'
-import type { WebSearchProvider } from '@coridis/web'
+import { createWebFetchTool, createWebSearchTool } from '@coridis/tool-web'
+import type { Config as ToolWebConfig } from '@coridis/tool-web'
+import WebRuntime from '@coridis/web'
+import * as HttpFetchPlugin from '@coridis/web-fetch-http'
+import * as ChainPlugin from '@coridis/web-search-chain'
 import { createAssistantMessage, createToolResultMessage } from '@deepseek-ai/dsh-llm'
-import type {
-  GenerateOptions,
-  ToolCallBlock,
-  ToolSchema,
-} from '@deepseek-ai/dsh-llm'
+import type { GenerateOptions, ToolCallBlock } from '@deepseek-ai/dsh-llm'
+import type { ToolDefinition, ToolExecutionToken, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { clipText } from './text.ts'
 
 export interface ChatMessage {
@@ -65,13 +61,20 @@ export interface LlmSourceOptions {
   timeoutMs?: number
   /** System prompt prepended to every request. */
   system?: string
-  /** Search backend for `web_search`; defaults to Tavily when its key is set. */
-  searchProvider?: WebSearchProvider
+  /**
+   * Pre-built Cordis context with `ctx.web` mounted. Tests inject one with fake
+   * providers; production leaves it unset and the CLI mounts the real stack.
+   */
+  web?: Context
 }
 
 const DEFAULT_BASE_URL = 'https://api.deepseek.com/v1'
 const DEFAULT_MODEL = 'deepseek-chat'
 const DEFAULT_KEY_ENV = 'DEEPSEEK_API_KEY'
+
+/** Some sites reject non-browser agents outright; the fetch tool reads pages. */
+const BROWSER_USER_AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 '
+  + '(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
 
 /**
  * The system prompt names the model on purpose. Left unnamed, the model
@@ -87,7 +90,9 @@ function defaultSystem(model: string, search: boolean): string {
   if (search) {
     lines.push(
       '答案依赖最新或外部信息时，先调用 web_search 工具，再基于结果回答。',
-      '回答里用完整 URL 标出引用来源；只引用工具返回过的链接，不要编造。',
+      '搜索结果只有标题和摘要；需要正文、榜单或表格时，用 web_fetch 打开具体页面。',
+      '长页面先看摘要判断是否值得读，不要把整页内容都塞进回答。',
+      '回答里用完整 URL 标出引用来源；只引用工具返回过的链接，不要编造；页面拿不到就直说。',
     )
   }
   return lines.join('\n')
@@ -99,23 +104,60 @@ export function llmCredentialsPresent(apiKeyEnv: string = DEFAULT_KEY_ENV): bool
   return value !== undefined && value !== ''
 }
 
-/** One model request per round; enough for a search, a retry, and the answer. */
+/** One model request per round; enough for a search, a fetch, and the answer. */
 const MAX_TOOL_ROUNDS = 4
 /** Matches `tool-web`'s default source cap. */
 const DEFAULT_SEARCH_RESULTS = 8
+/** Per-page ceiling handed to the fetch tool; keeps a page from flooding context. */
+const DEFAULT_FETCH_BYTES = 200_000
+
+/** Bounds shared by both web tools. */
+const WEB_TOOL_CONFIG: Required<ToolWebConfig> = {
+  search: true,
+  fetch: true,
+  searchMaxResults: DEFAULT_SEARCH_RESULTS,
+  fetchMaxBytes: DEFAULT_FETCH_BYTES,
+}
+
+/**
+ * Mount the CLI's web stack: the chain as the single search provider, plus the
+ * local HTTP fetch. Mounting the chain's children individually as well would
+ * leave five usable search providers and make `ctx.web` selection ambiguous.
+ */
+async function createWebContext(): Promise<Context> {
+  const ctx = new Context()
+  await ctx.plugin(WebRuntime, { searchProvider: 'chain', fetchProvider: 'http' })
+  await ctx.plugin(HttpFetchPlugin, {
+    timeoutMs: 30_000,
+    maxBytes: 1_000_000,
+    userAgent: BROWSER_USER_AGENT,
+  })
+  await ctx.plugin(ChainPlugin, {
+    order: ['deepseek', 'tavily', 'google', 'bing'],
+    providers: {},
+  })
+  return ctx
+}
+
+/**
+ * Whether to advertise the web tools. The chain's keyless scrapers report
+ * themselves available, so their presence is not proof that search works; the
+ * CLI only enables tools when at least one keyed backend is configured.
+ */
+function searchConfigured(): boolean {
+  return llmCredentialsPresent(DEFAULT_KEY_ENV) || llmCredentialsPresent('TAVILY_API_KEY')
+}
 
 /** Build the source that streams real completions from an OpenAI-compatible route. */
-export function createLlmChatSource(options: LlmSourceOptions = {}): ChatSource {
+export async function createLlmChatSource(options: LlmSourceOptions = {}): Promise<ChatSource> {
   const model = options.model ?? DEFAULT_MODEL
   const apiKeyEnv = options.apiKeyEnv ?? DEFAULT_KEY_ENV
-  // The CLI drives a local mini-loop instead of `ctx.web`: the seam's runtime
-  // and tool registry are still unwired, but the provider and tool schema are
-  // ready, so this path exercises exactly what the loop will call later.
-  const search = options.searchProvider
-    ?? new TavilySearchProvider(TavilyConfigSchema({}) as Required<TavilyConfig>)
-  const searchable = search.available()
-  const system = options.system ?? defaultSystem(model, searchable)
-  const tools: ToolSchema[] = searchable ? [webSearchToolSpec] : []
+  const web = options.web ?? (searchConfigured() ? await createWebContext() : undefined)
+  const tools: ToolDefinition[] = web === undefined
+    ? []
+    : [createWebSearchTool(web, WEB_TOOL_CONFIG), createWebFetchTool(web, WEB_TOOL_CONFIG)]
+  const executors = new Map(tools.map(tool => [tool.name, tool]))
+  const system = options.system ?? defaultSystem(model, tools.length > 0)
   const adapter = new OpenAiCompatibleAdapter({
     provider: 'openai-compatible',
     baseURL: options.baseURL ?? DEFAULT_BASE_URL,
@@ -126,7 +168,7 @@ export function createLlmChatSource(options: LlmSourceOptions = {}): ChatSource 
 
   return {
     label: model,
-    ...(searchable ? { tools: ['web_search'] } : {}),
+    ...(tools.length === 0 ? {} : { tools: tools.map(tool => tool.name) }),
     async *stream(messages, signal) {
       const history: GenerateOptions['messages'] = messages.map(message => message.role === 'user'
         ? { role: 'user', content: [{ type: 'text', text: message.content }] }
@@ -181,7 +223,7 @@ export function createLlmChatSource(options: LlmSourceOptions = {}): ChatSource 
           for (const call of calls) {
             if (signal.aborted) return
             yield { type: 'tool', phase: 'start', name: call.name, detail: toolCallDetail(call) }
-            const outcome = await executeWebSearch(search, call, signal)
+            const outcome = await executeTool(executors, call, signal)
             if (signal.aborted) return
             yield { type: 'tool', phase: 'end', name: call.name, detail: outcome.detail }
             history.push(createToolResultMessage({
@@ -215,17 +257,13 @@ export interface ToolOutcome {
  * failures become an error result instead of throwing, so the model can see
  * the mistake and the loop keeps its turn.
  */
-export async function executeWebSearch(
-  provider: WebSearchProvider | undefined,
-  call: Pick<ToolCallBlock, 'name' | 'arguments'>,
+export async function executeTool(
+  tools: ReadonlyMap<string, ToolDefinition>,
+  call: Pick<ToolCallBlock, 'id' | 'name' | 'arguments'>,
   signal: AbortSignal,
 ): Promise<ToolOutcome> {
-  if (call.name !== 'web_search') {
-    return failure(`unknown tool: ${call.name}`)
-  }
-  if (provider === undefined) {
-    return failure('web_search is not configured: TAVILY_API_KEY is missing')
-  }
+  const tool = tools.get(call.name)
+  if (tool === undefined) return failure(`unknown tool: ${call.name}`)
 
   let args: unknown
   try {
@@ -233,56 +271,74 @@ export async function executeWebSearch(
   } catch {
     return failure('arguments are not valid JSON')
   }
-  if (args === null || typeof args !== 'object') {
-    return failure('arguments must be a JSON object')
-  }
-
-  const { queries, maxResults } = args as { queries?: unknown; maxResults?: unknown }
-  if (
-    !Array.isArray(queries)
-    || queries.length < 1
-    || queries.length > 4
-    || queries.some(query => typeof query !== 'string' || query.trim() === '')
-  ) {
-    return failure('queries must contain 1 to 4 non-empty strings')
-  }
-  let limit = DEFAULT_SEARCH_RESULTS
-  if (maxResults !== undefined) {
-    if (typeof maxResults !== 'number' || !Number.isInteger(maxResults) || maxResults < 1) {
-      return failure('maxResults must be a positive integer')
-    }
-    limit = Math.min(maxResults, DEFAULT_SEARCH_RESULTS)
-  }
 
   try {
-    const result = await provider.search({ queries: queries as string[], maxResults: limit }, signal)
-    const sources = result.sources.slice(0, limit)
-    if (sources.length === 0) return failure('web_search returned no sources')
-    return {
-      text: sources
-        .map(source => `- [${source.title}](${source.url})${source.summary ? `\n  ${source.summary}` : ''}`)
-        .join('\n'),
-      detail: `${sources.length} 条来源`,
-      isError: false,
-    }
+    const value = await tool.execute(args, runContext(call, args, signal))
+    // Render through the definition's own output contract instead of keeping a
+    // second copy of tool-web's formatting here.
+    const text = tool.output
+      .render(args, value as Parameters<typeof tool.output.render>[1])
+      .map(block => block.type === 'text' ? block.text : '')
+      .join('\n')
+      .trim()
+    if (text === '') return failure(`${call.name} returned no content`)
+    return { text, detail: summarize(call.name, value), isError: false }
   } catch (error) {
-    return failure(`web_search failed: ${describeError(error)}`)
+    return failure(`${call.name} failed: ${describeError(error)}`)
   }
+}
+
+/**
+ * tool-web only reads `signal`; the remaining fields belong to the agent loop
+ * that is not wired yet, so the CLI supplies inert stand-ins to reuse the real
+ * tool bodies.
+ */
+function runContext(
+  call: Pick<ToolCallBlock, 'id' | 'name'>,
+  args: unknown,
+  signal: AbortSignal,
+): ToolRunContext {
+  return {
+    callId: call.id,
+    rootCallId: call.id,
+    name: call.name,
+    arguments: args,
+    signal,
+    token: Symbol('cli-tool-loop') as ToolExecutionToken,
+    deferContext() {},
+    concludeTurn() {},
+  }
+}
+
+/** One-line status for the TUI, derived from the tool's structured result. */
+function summarize(name: string, value: unknown): string {
+  if (name === 'web_search') {
+    const results = (value as { results?: unknown }).results
+    return Array.isArray(results) ? `${results.length} 条来源` : '已完成'
+  }
+  if (name === 'web_fetch') {
+    const content = (value as { content?: unknown }).content
+    return typeof content === 'string' ? `正文 ${content.length} 字` : '已读取'
+  }
+  return '已完成'
 }
 
 function failure(message: string): ToolOutcome {
   return { text: message, detail: message, isError: true }
 }
 
-/** Show the search terms in the tool box; fall back to the raw arguments. */
+/** Show the tool's target in the status line; fall back to the raw arguments. */
 function toolCallDetail(call: Pick<ToolCallBlock, 'arguments'>): string {
   try {
-    const parsed = JSON.parse(call.arguments) as { queries?: unknown }
+    const parsed = JSON.parse(call.arguments) as { queries?: unknown; url?: unknown }
     if (Array.isArray(parsed.queries) && parsed.queries.length > 0) {
       return `检索 ${parsed.queries
         .filter((query): query is string => typeof query === 'string')
         .map(query => `「${clipText(query, 24)}」`)
         .join(' ')}`
+    }
+    if (typeof parsed.url === 'string' && parsed.url !== '') {
+      return `读取 ${clipText(parsed.url, 60)}`
     }
   } catch {
     // Malformed arguments are reported by the executor; the status line can
@@ -292,13 +348,13 @@ function toolCallDetail(call: Pick<ToolCallBlock, 'arguments'>): string {
 }
 
 /** Pick the real route when a credential exists, otherwise the offline mock. */
-export function selectChatSource(): ChatSource {
+export async function selectChatSource(): Promise<ChatSource> {
   if (llmCredentialsPresent()) {
     // An explicit endpoint wins, so a gateway or a local stub can stand in for
     // the hosted route without touching the defaults here.
     const baseURL = process.env.CORIDIS_LLM_BASE_URL
     const model = process.env.CORIDIS_LLM_MODEL
-    return createLlmChatSource({
+    return await createLlmChatSource({
       ...(baseURL === undefined || baseURL === '' ? {} : { baseURL }),
       ...(model === undefined || model === '' ? {} : { model }),
     })

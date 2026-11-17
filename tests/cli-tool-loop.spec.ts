@@ -1,22 +1,30 @@
 /**
- * Offline coverage for the CLI's model-driven search loop: a streamed tool
- * call is executed, its result is sent back, the follow-up answer streams, and
- * every malformed input or provider failure turns into a tool error instead of
- * crashing the loop.
+ * Offline coverage for the CLI's model-driven web loop: a streamed tool call is
+ * executed through the real `tool-web` definitions on top of `ctx.web`, its
+ * result is sent back, the follow-up answer streams, and every malformed input
+ * or provider failure turns into a tool error instead of crashing the loop.
  */
 
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import type { IncomingMessage } from 'node:http'
 import test from 'node:test'
+import { Context } from 'cordis'
+import { ToolCallId } from '@deepseek-ai/dsh-llm'
+import { createWebFetchTool, createWebSearchTool } from '@coridis/tool-web'
+import type { Config as ToolWebConfig } from '@coridis/tool-web'
+import WebRuntime from '@coridis/web'
 import type {
+  WebFetchProvider,
+  WebFetchRequest,
+  WebFetchResult,
   WebSearchProvider,
   WebSearchRequest,
   WebSearchResult,
   WebSearchSource,
 } from '@coridis/web'
-import { createLlmChatSource, executeWebSearch } from '../apps/cli/src/tui/chat.ts'
-import type { ChatEvent } from '../apps/cli/src/tui/chat.ts'
+import { createLlmChatSource, executeTool } from '../apps/cli/src/tui/chat.ts'
+import type { ChatEvent, ChatSource } from '../apps/cli/src/tui/chat.ts'
 
 const KEY_ENV = 'CORIDIS_TEST_LLM_KEY'
 process.env[KEY_ENV] = 'test-key'
@@ -24,6 +32,14 @@ process.env[KEY_ENV] = 'test-key'
 const SAMPLE: readonly WebSearchSource[] = [
   { title: 'Cordis 文档', url: 'https://cordis.example/docs', summary: '插件框架说明' },
 ]
+const SAMPLE_PAGE = '腾讯体育热搜榜'
+
+const TOOL_CONFIG: Required<ToolWebConfig> = {
+  search: true,
+  fetch: true,
+  searchMaxResults: 8,
+  fetchMaxBytes: 200_000,
+}
 
 class FakeSearchProvider implements WebSearchProvider {
   readonly id = 'fake'
@@ -41,6 +57,42 @@ class FakeSearchProvider implements WebSearchProvider {
   }
 }
 
+class FakeFetchProvider implements WebFetchProvider {
+  readonly id = 'fake-fetch'
+  readonly requests: WebFetchRequest[] = []
+
+  constructor(private readonly body: string = SAMPLE_PAGE) {}
+
+  available(): boolean {
+    return true
+  }
+
+  async fetch(request: WebFetchRequest): Promise<WebFetchResult> {
+    this.requests.push(request)
+    return { url: request.url, status: 200, contentType: 'text/plain', body: this.body }
+  }
+}
+
+/** A real `ctx.web` with fake providers, so tool-web's own bodies are exercised. */
+async function makeWeb(
+  search: FakeSearchProvider = new FakeSearchProvider(),
+  fetch: FakeFetchProvider = new FakeFetchProvider(),
+): Promise<{ ctx: Context; search: FakeSearchProvider; fetch: FakeFetchProvider }> {
+  const ctx = new Context()
+  await ctx.plugin(WebRuntime, { searchProvider: 'fake', fetchProvider: 'fake-fetch' })
+  ctx.web.registerSearchProvider(search)
+  ctx.web.registerFetchProvider(fetch)
+  return { ctx, search, fetch }
+}
+
+/** The same tool map the CLI builds, for unit-level executor tests. */
+function toolsOf(ctx: Context): ReadonlyMap<string, ReturnType<typeof createWebSearchTool>> {
+  return new Map([
+    ['web_search', createWebSearchTool(ctx, TOOL_CONFIG)],
+    ['web_fetch', createWebFetchTool(ctx, TOOL_CONFIG)],
+  ])
+}
+
 async function readBody(request: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = []
   for await (const chunk of request) chunks.push(chunk as Buffer)
@@ -51,7 +103,7 @@ function sse(frames: unknown[]): string {
   return frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n'
 }
 
-function toolTurn(id: string, argumentsText: string): string {
+function toolTurn(id: string, name: string, argumentsText: string): string {
   return sse([
     {
       choices: [{
@@ -60,7 +112,7 @@ function toolTurn(id: string, argumentsText: string): string {
             index: 0,
             id,
             type: 'function',
-            function: { name: 'web_search', arguments: argumentsText },
+            function: { name, arguments: argumentsText },
           }],
         },
       }],
@@ -100,7 +152,7 @@ async function startServer(respond: (index: number) => string): Promise<{
 }
 
 async function collect(
-  source: ReturnType<typeof createLlmChatSource>,
+  source: ChatSource,
   prompt: string,
   signal: AbortSignal = new AbortController().signal,
 ): Promise<ChatEvent[]> {
@@ -111,145 +163,159 @@ async function collect(
   return events
 }
 
-test('the loop searches, feeds the result back, and streams the cited answer', async () => {
-  const server = await startServer(index => index === 0
-    ? toolTurn('call_1', '{"queries":["cordis 插件"],"maxResults":3}')
-    : sse([
+test('the loop searches, fetches a source, and streams the cited answer', async (t) => {
+  const server = await startServer(index => {
+    if (index === 0) {
+      return toolTurn('call_1', 'web_search', '{"queries":["cordis 插件"],"maxResults":3}')
+    }
+    if (index === 1) {
+      return toolTurn('call_2', 'web_fetch', '{"url":"https://cordis.example/docs"}')
+    }
+    return sse([
       { choices: [{ delta: { content: '查到了：' } }] },
       { choices: [{ delta: { content: '见 https://cordis.example/docs' } }] },
       { choices: [{ delta: {}, finish_reason: 'stop' }] },
-    ]))
-
-  try {
-    const search = new FakeSearchProvider()
-    const source = createLlmChatSource({
-      baseURL: server.baseURL,
-      apiKeyEnv: KEY_ENV,
-      model: 'test-model',
-      searchProvider: search,
-    })
-    assert.deepEqual(source.tools, ['web_search'])
-
-    const events = await collect(source, 'Cordis 最近有什么更新？')
-    assert.deepEqual(events, [
-      { type: 'tool', phase: 'start', name: 'web_search', detail: '检索 「cordis 插件」' },
-      { type: 'tool', phase: 'end', name: 'web_search', detail: '1 条来源' },
-      { type: 'text', delta: '查到了：' },
-      { type: 'text', delta: '见 https://cordis.example/docs' },
-      { type: 'done' },
     ])
+  })
+  t.after(() => server.close())
 
-    assert.equal(server.bodies.length, 2)
-    const first = server.bodies[0] as { tools?: { function?: { name?: string } }[] }
-    assert.equal(first.tools?.[0]?.function?.name, 'web_search')
+  const web = await makeWeb()
+  t.after(() => web.ctx.fiber.dispose())
 
-    const second = server.bodies[1] as { messages?: unknown[] }
-    // The leading system prompt is asserted by the source's own tests; here the
-    // transcript shape after it is what the loop must round-trip.
-    assert.deepEqual(second.messages?.slice(1), [
-      { role: 'user', content: 'Cordis 最近有什么更新？' },
-      {
-        role: 'assistant',
-        content: null,
-        tool_calls: [{
-          id: 'call_1',
-          type: 'function',
-          function: { name: 'web_search', arguments: '{"queries":["cordis 插件"],"maxResults":3}' },
-        }],
-      },
-      {
-        role: 'tool',
-        tool_call_id: 'call_1',
-        content: '- [Cordis 文档](https://cordis.example/docs)\n  插件框架说明',
-      },
-    ])
-    assert.deepEqual(search.requests, [{ queries: ['cordis 插件'], maxResults: 3 }])
-  } finally {
-    await server.close()
-  }
+  const source = await createLlmChatSource({
+    baseURL: server.baseURL,
+    apiKeyEnv: KEY_ENV,
+    model: 'test-model',
+    web: web.ctx,
+  })
+  assert.deepEqual(source.tools, ['web_search', 'web_fetch'])
+
+  const events = await collect(source, 'Cordis 最近有什么更新？')
+  assert.deepEqual(events, [
+    { type: 'tool', phase: 'start', name: 'web_search', detail: '检索 「cordis 插件」' },
+    { type: 'tool', phase: 'end', name: 'web_search', detail: '1 条来源' },
+    { type: 'tool', phase: 'start', name: 'web_fetch', detail: '读取 https://cordis.example/docs' },
+    { type: 'tool', phase: 'end', name: 'web_fetch', detail: `正文 ${SAMPLE_PAGE.length} 字` },
+    { type: 'text', delta: '查到了：' },
+    { type: 'text', delta: '见 https://cordis.example/docs' },
+    { type: 'done' },
+  ])
+
+  assert.equal(server.bodies.length, 3)
+  const first = server.bodies[0] as { tools?: { function?: { name?: string } }[] }
+  assert.deepEqual(first.tools?.map(tool => tool.function?.name), ['web_search', 'web_fetch'])
+
+  // After the first round the transcript must carry the rendered search result.
+  const second = server.bodies[1] as { messages?: unknown[] }
+  assert.deepEqual(second.messages?.slice(1), [
+    { role: 'user', content: 'Cordis 最近有什么更新？' },
+    {
+      role: 'assistant',
+      content: null,
+      tool_calls: [{
+        id: 'call_1',
+        type: 'function',
+        function: { name: 'web_search', arguments: '{"queries":["cordis 插件"],"maxResults":3}' },
+      }],
+    },
+    {
+      role: 'tool',
+      tool_call_id: 'call_1',
+      content: '- [Cordis 文档](https://cordis.example/docs)\n  插件框架说明',
+    },
+  ])
+
+  // After the fetch round the model sees the page body as the tool result.
+  const third = server.bodies[2] as { messages?: { role: string; content: string }[] }
+  const page = third.messages?.find(message => message.role === 'tool' && message.content === SAMPLE_PAGE)
+  assert.ok(page !== undefined)
+
+  assert.deepEqual(web.search.requests, [{ queries: ['cordis 插件'], maxResults: 3 }])
+  assert.deepEqual(web.fetch.requests, [{ url: 'https://cordis.example/docs', maxBytes: 200_000 }])
 })
 
-test('malformed tool arguments become a tool result instead of crashing the loop', async () => {
+test('malformed tool arguments become a tool result instead of crashing the loop', async (t) => {
   const server = await startServer(index => index === 0
-    ? toolTurn('call_1', '{"queries":')
+    ? toolTurn('call_1', 'web_search', '{"queries":')
     : sse([
       { choices: [{ delta: { content: '先按已知信息回答。' } }] },
       { choices: [{ delta: {}, finish_reason: 'stop' }] },
     ]))
+  t.after(() => server.close())
 
-  try {
-    const search = new FakeSearchProvider()
-    const source = createLlmChatSource({
-      baseURL: server.baseURL,
-      apiKeyEnv: KEY_ENV,
-      model: 'test-model',
-      searchProvider: search,
-    })
+  const web = await makeWeb()
+  t.after(() => web.ctx.fiber.dispose())
 
-    const events = await collect(source, '查一下')
-    assert.deepEqual(events, [
-      { type: 'tool', phase: 'start', name: 'web_search', detail: '{"queries":' },
-      { type: 'tool', phase: 'end', name: 'web_search', detail: 'arguments are not valid JSON' },
-      { type: 'text', delta: '先按已知信息回答。' },
-      { type: 'done' },
-    ])
-    assert.equal(search.requests.length, 0)
+  const source = await createLlmChatSource({
+    baseURL: server.baseURL,
+    apiKeyEnv: KEY_ENV,
+    model: 'test-model',
+    web: web.ctx,
+  })
 
-    const second = server.bodies[1] as { messages?: { role: string; content: string }[] }
-    const result = second.messages?.find(message => message.role === 'tool')
-    assert.equal(result?.content, 'arguments are not valid JSON')
-  } finally {
-    await server.close()
-  }
+  const events = await collect(source, '查一下')
+  assert.deepEqual(events, [
+    { type: 'tool', phase: 'start', name: 'web_search', detail: '{"queries":' },
+    { type: 'tool', phase: 'end', name: 'web_search', detail: 'arguments are not valid JSON' },
+    { type: 'text', delta: '先按已知信息回答。' },
+    { type: 'done' },
+  ])
+  assert.equal(web.search.requests.length, 0)
+
+  const second = server.bodies[1] as { messages?: { role: string; content: string }[] }
+  const result = second.messages?.find(message => message.role === 'tool')
+  assert.equal(result?.content, 'arguments are not valid JSON')
 })
 
-test('the loop stops after MAX_TOOL_ROUNDS and tells the model to wrap up', async () => {
-  const server = await startServer(() => toolTurn('call_1', '{"queries":["a"]}'))
+test('the loop stops after MAX_TOOL_ROUNDS and tells the model to wrap up', async (t) => {
+  const server = await startServer(() => toolTurn('call_1', 'web_search', '{"queries":["a"]}'))
+  t.after(() => server.close())
 
-  try {
-    const search = new FakeSearchProvider()
-    const source = createLlmChatSource({
-      baseURL: server.baseURL,
-      apiKeyEnv: KEY_ENV,
-      model: 'test-model',
-      searchProvider: search,
-    })
+  const web = await makeWeb()
+  t.after(() => web.ctx.fiber.dispose())
 
-    const events = await collect(source, '一直搜')
-    assert.equal(server.bodies.length, 4)
-    assert.equal(search.requests.length, 3)
-    assert.deepEqual(events.at(-2), {
-      type: 'text',
-      delta: '（已达到工具调用轮数上限，先说明目前掌握的信息。）',
-    })
-    assert.deepEqual(events.at(-1), { type: 'done' })
-  } finally {
-    await server.close()
-  }
+  const source = await createLlmChatSource({
+    baseURL: server.baseURL,
+    apiKeyEnv: KEY_ENV,
+    model: 'test-model',
+    web: web.ctx,
+  })
+
+  const events = await collect(source, '一直搜')
+  assert.equal(server.bodies.length, 4)
+  assert.equal(web.search.requests.length, 3)
+  assert.deepEqual(events.at(-2), {
+    type: 'text',
+    delta: '（已达到工具调用轮数上限，先说明目前掌握的信息。）',
+  })
+  assert.deepEqual(events.at(-1), { type: 'done' })
 })
 
-test('an aborted signal stops the loop without emitting anything', async () => {
-  const server = await startServer(() => toolTurn('call_1', '{"queries":["a"]}'))
+test('an aborted signal stops the loop without emitting anything', async (t) => {
+  const server = await startServer(() => toolTurn('call_1', 'web_search', '{"queries":["a"]}'))
+  t.after(() => server.close())
 
-  try {
-    const source = createLlmChatSource({
-      baseURL: server.baseURL,
-      apiKeyEnv: KEY_ENV,
-      model: 'test-model',
-      searchProvider: new FakeSearchProvider(),
-    })
-    const controller = new AbortController()
-    controller.abort()
+  const web = await makeWeb()
+  t.after(() => web.ctx.fiber.dispose())
 
-    const events = await collect(source, '查一下', controller.signal)
-    assert.deepEqual(events, [])
-  } finally {
-    await server.close()
-  }
+  const source = await createLlmChatSource({
+    baseURL: server.baseURL,
+    apiKeyEnv: KEY_ENV,
+    model: 'test-model',
+    web: web.ctx,
+  })
+  const controller = new AbortController()
+  controller.abort()
+
+  const events = await collect(source, '查一下', controller.signal)
+  assert.deepEqual(events, [])
 })
 
-test('executeWebSearch rejects every malformed argument without calling the provider', async () => {
-  const provider = new FakeSearchProvider()
+test('executeTool rejects malformed arguments before the provider is called', async (t) => {
+  const web = await makeWeb()
+  t.after(() => web.ctx.fiber.dispose())
+
+  const tools = toolsOf(web.ctx)
   const signal = new AbortController().signal
   const malformed = [
     '',
@@ -265,66 +331,41 @@ test('executeWebSearch rejects every malformed argument without calling the prov
   ]
 
   for (const argumentsText of malformed) {
-    const outcome = await executeWebSearch(provider, { name: 'web_search', arguments: argumentsText }, signal)
+    const outcome = await executeTool(
+      tools,
+      { id: ToolCallId('call_test'), name: 'web_search', arguments: argumentsText },
+      signal,
+    )
     assert.equal(outcome.isError, true, `expected an error for ${JSON.stringify(argumentsText)}`)
   }
-  assert.equal(provider.requests.length, 0)
+  assert.equal(web.search.requests.length, 0)
 })
 
-test('executeWebSearch reports unknown tools and a missing provider', async () => {
-  const signal = new AbortController().signal
-  const provider = new FakeSearchProvider()
+test('executeTool reports unknown tools and failed tools as results', async (t) => {
+  const web = await makeWeb()
+  t.after(() => web.ctx.fiber.dispose())
 
-  const unknown = await executeWebSearch(provider, { name: 'web_fetch', arguments: '{}' }, signal)
+  const tools = toolsOf(web.ctx)
+  const signal = new AbortController().signal
+
+  const unknown = await executeTool(
+    tools,
+    { id: ToolCallId('call_unknown'), name: 'web_nope', arguments: '{}' },
+    signal,
+  )
   assert.deepEqual(unknown, {
-    text: 'unknown tool: web_fetch',
-    detail: 'unknown tool: web_fetch',
+    text: 'unknown tool: web_nope',
+    detail: 'unknown tool: web_nope',
     isError: true,
   })
 
-  const missing = await executeWebSearch(undefined, { name: 'web_search', arguments: '{"queries":["a"]}' }, signal)
-  assert.equal(missing.isError, true)
-  assert.match(missing.text, /TAVILY_API_KEY/)
-})
-
-test('executeWebSearch formats sources and clamps maxResults to the tool default', async () => {
-  const signal = new AbortController().signal
-  const sample = await executeWebSearch(
-    new FakeSearchProvider(),
-    { name: 'web_search', arguments: '{"queries":["a"]}' },
-    signal,
-  )
-  assert.deepEqual(sample, {
-    text: '- [Cordis 文档](https://cordis.example/docs)\n  插件框架说明',
-    detail: '1 条来源',
-    isError: false,
-  })
-
-  const many = new FakeSearchProvider(async () => ({
-    sources: Array.from({ length: 12 }, (_, index) => ({
-      title: `来源 ${index}`,
-      url: `https://e.example/${index}`,
-    })),
+  const failing = await makeWeb(new FakeSearchProvider(async () => {
+    throw new Error('HTTP 429')
   }))
-  const clamped = await executeWebSearch(
-    many,
-    { name: 'web_search', arguments: '{"queries":["a"],"maxResults":99}' },
-    signal,
-  )
-  assert.equal(clamped.isError, false)
-  assert.equal(clamped.detail, '8 条来源')
-  assert.deepEqual(many.requests, [{ queries: ['a'], maxResults: 8 }])
-  assert.match(clamped.text, /^- \[来源 0\]\(https:\/\/e\.example\/0\)$/m)
-  assert.doesNotMatch(clamped.text, /来源 8/)
-})
-
-test('executeWebSearch turns provider failures into error results', async () => {
-  const signal = new AbortController().signal
-  const threw = await executeWebSearch(
-    new FakeSearchProvider(async () => {
-      throw new Error('HTTP 429')
-    }),
-    { name: 'web_search', arguments: '{"queries":["a"]}' },
+  t.after(() => failing.ctx.fiber.dispose())
+  const threw = await executeTool(
+    toolsOf(failing.ctx),
+    { id: ToolCallId('call_failed'), name: 'web_search', arguments: '{"queries":["a"]}' },
     signal,
   )
   assert.deepEqual(threw, {
@@ -333,11 +374,89 @@ test('executeWebSearch turns provider failures into error results', async () => 
     isError: true,
   })
 
-  const empty = await executeWebSearch(
-    new FakeSearchProvider(async () => ({ sources: [] })),
-    { name: 'web_search', arguments: '{"queries":["a"]}' },
+  const empty = await makeWeb(new FakeSearchProvider(async () => ({ sources: [] })))
+  t.after(() => empty.ctx.fiber.dispose())
+  const nothing = await executeTool(
+    toolsOf(empty.ctx),
+    { id: ToolCallId('call_empty'), name: 'web_search', arguments: '{"queries":["a"]}' },
     signal,
   )
-  assert.equal(empty.isError, true)
-  assert.match(empty.text, /no sources/)
+  assert.equal(nothing.isError, true)
+  assert.match(nothing.text, /returned no content/)
 })
+
+test('executeTool renders results through the tool output contract and clamps limits', async (t) => {
+  const web = await makeWeb(new FakeSearchProvider(async () => ({
+    sources: Array.from({ length: 12 }, (_, index) => ({
+      title: `来源 ${index}`,
+      url: `https://e.example/${index}`,
+    })),
+  })))
+  t.after(() => web.ctx.fiber.dispose())
+
+  const outcome = await executeTool(
+    toolsOf(web.ctx),
+    { id: ToolCallId('call_many'), name: 'web_search', arguments: '{"queries":["a"],"maxResults":99}' },
+    new AbortController().signal,
+  )
+  assert.equal(outcome.isError, false)
+  assert.equal(outcome.detail, '8 条来源')
+  assert.deepEqual(web.search.requests, [{ queries: ['a'], maxResults: 8 }])
+  assert.match(outcome.text, /^- \[来源 0\]\(https:\/\/e\.example\/0\)$/m)
+  assert.doesNotMatch(outcome.text, /来源 8/)
+})
+
+test('without a search credential the source advertises no web tools', async (t) => {
+  const saved = {
+    deepseek: process.env.DEEPSEEK_API_KEY,
+    tavily: process.env.TAVILY_API_KEY,
+  }
+  delete process.env.DEEPSEEK_API_KEY
+  delete process.env.TAVILY_API_KEY
+  t.after(() => {
+    restoreEnv('DEEPSEEK_API_KEY', saved.deepseek)
+    restoreEnv('TAVILY_API_KEY', saved.tavily)
+  })
+
+  const server = await startServer(() => sse([
+    { choices: [{ delta: { content: '直接回答。' } }] },
+    { choices: [{ delta: {}, finish_reason: 'stop' }] },
+  ]))
+  t.after(() => server.close())
+
+  const source = await createLlmChatSource({
+    baseURL: server.baseURL,
+    apiKeyEnv: KEY_ENV,
+    model: 'test-model',
+  })
+  assert.equal(source.tools, undefined)
+
+  const events = await collect(source, '你好')
+  assert.deepEqual(events, [
+    { type: 'text', delta: '直接回答。' },
+    { type: 'done' },
+  ])
+  const first = server.bodies[0] as { tools?: unknown }
+  assert.equal(first.tools, undefined)
+})
+
+test('a DeepSeek key alone mounts the chain-backed web tools', async (t) => {
+  const saved = {
+    deepseek: process.env.DEEPSEEK_API_KEY,
+    tavily: process.env.TAVILY_API_KEY,
+  }
+  process.env.DEEPSEEK_API_KEY = 'present-for-test'
+  delete process.env.TAVILY_API_KEY
+  t.after(() => {
+    restoreEnv('DEEPSEEK_API_KEY', saved.deepseek)
+    restoreEnv('TAVILY_API_KEY', saved.tavily)
+  })
+
+  const source = await createLlmChatSource({ apiKeyEnv: KEY_ENV, model: 'test-model' })
+  assert.deepEqual(source.tools, ['web_search', 'web_fetch'])
+})
+
+function restoreEnv(name: string, value: string | undefined): void {
+  if (value === undefined) delete process.env[name]
+  else process.env[name] = value
+}

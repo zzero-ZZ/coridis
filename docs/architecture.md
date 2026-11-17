@@ -4,8 +4,10 @@ coridis 的目标不是"一个功能齐全的 agent"，而是**一副可以不�
 存储、工具、文件与 Web 能力、乃至主循环，全部是地位相同的 Cordis 插件。本文描述这些约定，
 以及骨架里每个包所处的位置。
 
-除 Web 抓取链路外，当前实现体仍为 `notImplemented(...)`。本文描述的是**已经定型的设计**，
-不是已完成的行为；Web 抓取的实际行为见 `@coridis/web` 与 `@coridis/web-fetch-http`。
+除 Web 链路（搜索 / 抓取）与 CLI 里的模型驱动工具循环外，当前实现体仍为
+`notImplemented(...)`。本文描述的是**已经定型的设计**，不是已完成的行为；Web 链路的
+实际行为见 `@coridis/web`、`@coridis/web-fetch-http`、`@coridis/web-search-*` 与
+`@coridis/tool-web`。
 
 ---
 
@@ -40,7 +42,7 @@ export default apply
 | 层 | 例子 | 职责 |
 | --- | --- | --- |
 | 服务定义 | `@coridis/web` → `WebRuntime extends Service` | 持有 `ctx.web`，维护提供者表，按规则选路 |
-| 服务提供者 | `@coridis/web-fetch-http`、`@coridis/web-search-tavily`、`@coridis/web-search-deepseek` | 实现某个 `WebFetchProvider` / `WebSearchProvider` |
+| 服务提供者 | `@coridis/web-fetch-http`、`@coridis/web-search-tavily`、`@coridis/web-search-deepseek`、`@coridis/web-search-chain` | 实现某个 `WebFetchProvider` / `WebSearchProvider`；chain 按 order 组合其他搜索提供者 |
 | 消费者 | `@coridis/tool-web` | 只调用 `ctx.web.fetch()` / `ctx.web.search()` |
 
 现有接缝：

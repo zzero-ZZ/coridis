@@ -74,9 +74,21 @@ importers:
       '@coridis/web':
         specifier: '*'
         version: link:../../packages/web/web
+      '@coridis/web-fetch-http':
+        specifier: '*'
+        version: link:../../packages/web/web-fetch-http
+      '@coridis/web-search-bing':
+        specifier: '*'
+        version: link:../../packages/web/web-search-bing
+      '@coridis/web-search-chain':
+        specifier: '*'
+        version: link:../../packages/web/web-search-chain
       '@coridis/web-search-deepseek':
         specifier: '*'
         version: link:../../packages/web/web-search-deepseek
+      '@coridis/web-search-google':
+        specifier: '*'
+        version: link:../../packages/web/web-search-google
       '@coridis/web-search-tavily':
         specifier: '*'
         version: link:../../packages/web/web-search-tavily

@@ -105,13 +105,13 @@ export async function main(argv: readonly string[]): Promise<void> {
   if (options.prompt !== undefined) {
     // `-p` is a one-shot answer, not a full-screen session: it has to work in a
     // pipe with no TTY.
-    await runOneShot(options.prompt, selectChatSource())
+    await runOneShot(options.prompt, await selectChatSource())
     return
   }
 
   // The view talks to a model over `ChatSource`; `--home` and `--patch` only
   // affect `--dump-config` until the agent loop is wired in.
-  await runTui({ profile: options.profile, source: selectChatSource() })
+  await runTui({ profile: options.profile, source: await selectChatSource() })
 }
 
 /**
