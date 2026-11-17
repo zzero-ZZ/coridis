@@ -9,6 +9,9 @@ import { emitKeypressEvents } from 'node:readline'
 import type { Key } from 'node:readline'
 import { createMockChatSource, crawlPage } from './chat.ts'
 import type { ChatEvent, ChatMessage, ChatSource, ToolOutcome } from './chat.ts'
+import { CONSOLE_COMMANDS, HELP_EXTRA, commandFailure, runConsoleCommand } from './console.ts'
+import type { ConsoleHost } from './console.ts'
+import { newSessionId, saveSession } from './sessions.ts'
 import { renderFrame } from './render.ts'
 import type { Block, Screen, Status, ViewState } from './render.ts'
 import { RESET, t } from './theme.ts'
@@ -30,8 +33,12 @@ const HELP = [
   '',
   '↑ ↓ 翻阅输入历史',
   '鼠标滚轮 / PageUp / PageDown  翻看历史（按住 Shift 拖选可复制文本）',
-  'Esc 中止正在生成的回复',
+  'Esc 中止正在生成的回复；生成中 Ctrl+C 也是中止',
 ].join('\n')
+
+/** Bracketed paste markers: the terminal wraps pasted text so it can be told apart from typing. */
+const PASTE_START = '\x1b[200~'
+const PASTE_END = '\x1b[201~'
 
 /**
  * xterm SGR mouse report: button, column, row, then `M` for a press and `m`
@@ -68,6 +75,11 @@ class Tui {
 
   private screen: Screen
   private readonly blocks: Block[]
+  /** Identity of the stored conversation; `/resume` swaps it. */
+  private sessionId = newSessionId()
+  private startedAt = new Date().toISOString()
+  /** Mirrors whether the terminal is reporting wheel input. */
+  private mouseOn = false
   private chars: string[] = []
   private cursor = 0
   private readonly inputHistory: string[] = []
@@ -76,9 +88,13 @@ class Tui {
   private status: Status = { kind: 'idle' }
   private spinner = 0
   private scroll = 0
-  /** Set while the current stdin chunk is a mouse report; see `onMouseData`. */
+  /** Set while the current stdin chunk is a mouse report or paste; see `onStdinData`. */
   private ignoreKeypress = false
+  /** Text accumulated between `PASTE_START` and `PASTE_END`, across chunks. */
+  private pasteBuffer: string | null = null
   private turns = 0
+  /** Set once the transcript changes; merely opening a session must not bump it. */
+  private dirty = false
   private cursorOn = true
   private busy = false
   private abortController: AbortController | null = null
@@ -122,11 +138,13 @@ class Tui {
   }
 
   start(): void {
-    this.write('\x1b[?1049h\x1b[?25l\x1b[2J\x1b[H')
+    // Bracketed paste keeps a pasted multi-line block from being read as a
+    // stream of Enter presses, which would submit the first line early.
+    this.write('\x1b[?1049h\x1b[?25l\x1b[?2004h\x1b[2J\x1b[H')
     process.stdin.setEncoding('utf8')
-    // Registered before readline's parser so a mouse chunk can be recognised
-    // before its characters are turned into keypress events.
-    process.stdin.on('data', this.onMouseData)
+    // Registered before readline's parser so mouse and paste chunks can be
+    // recognised before their characters are turned into keypress events.
+    process.stdin.on('data', this.onStdinData)
     emitKeypressEvents(process.stdin)
     process.stdin.setRawMode(true)
     process.stdin.resume()
@@ -161,16 +179,55 @@ class Tui {
   }
 
   /**
-   * Wheel reports are read from the raw stream because readline splits
-   * `\x1b[<64;x;yM` into loose characters and emits no usable key name. Clicks
-   * and drags match the same pattern and are ignored, so they never reach the
-   * composer as text.
+   * Wheel reports and bracketed pastes are read from the raw stream because
+   * readline splits `\x1b[<64;x;yM` and `\x1b[200~…\x1b[201~` into loose
+   * characters and emits no usable key name. The composer must receive the
+   * whole paste once, not each character, and mouse bytes must never become
+   * text.
    */
-  private readonly onMouseData = (chunk: string): void => {
-    let seen = false
+  private readonly onStdinData = (chunk: string): void => {
+    let rest = chunk
+    let handled = false
+
+    // A paste from a previous chunk is still open: append until its end.
+    if (this.pasteBuffer !== null) {
+      const end = rest.indexOf(PASTE_END)
+      if (end === -1) {
+        this.pasteBuffer += rest
+        this.suppressKeypress()
+        return
+      }
+      const pasted = this.pasteBuffer + rest.slice(0, end)
+      this.pasteBuffer = null
+      rest = rest.slice(end + PASTE_END.length)
+      this.insertPasted(pasted)
+      handled = true
+    }
+
+    let start = rest.indexOf(PASTE_START)
+    while (start !== -1) {
+      // Wheel reports can share a chunk with a paste (or follow one).
+      if (this.handleWheel(rest.slice(0, start))) handled = true
+      const end = rest.indexOf(PASTE_END, start + PASTE_START.length)
+      if (end === -1) {
+        this.pasteBuffer = rest.slice(start + PASTE_START.length)
+        this.suppressKeypress()
+        return
+      }
+      this.insertPasted(rest.slice(start + PASTE_START.length, end))
+      handled = true
+      rest = rest.slice(end + PASTE_END.length)
+      start = rest.indexOf(PASTE_START)
+    }
+
+    if (this.handleWheel(rest)) handled = true
+    if (handled || this.pasteBuffer !== null) this.suppressKeypress()
+  }
+
+  /** Apply wheel buttons in a chunk; returns whether any report was seen. */
+  private handleWheel(text: string): boolean {
     let wheel = false
-    for (const match of chunk.matchAll(MOUSE_SGR)) {
-      seen = true
+    for (const match of text.matchAll(MOUSE_SGR)) {
       const button = Number(match[1])
       if (button === 64) {
         this.scroll += 3
@@ -180,18 +237,46 @@ class Tui {
         wheel = true
       }
     }
-    if (!seen) return
+    // Clicks and drags match the same pattern and are ignored here, so they
+    // never reach the composer as text.
     if (wheel) this.render()
-    // readline parses the same bytes right after this listener; drop the
-    // fragments it is about to emit for this chunk.
+    return wheel
+  }
+
+  /**
+   * Keep readline from also turning the bytes we just consumed into keypress
+   * events. The listener runs before readline's parser for the same chunk, so
+   * a microtask reset is enough for complete chunks; an open paste keeps the
+   * flag on until its terminator arrives.
+   */
+  private suppressKeypress(): void {
     this.ignoreKeypress = true
+    if (this.pasteBuffer !== null) return
     setImmediate(() => {
       this.ignoreKeypress = false
     })
   }
 
+  /**
+   * Paste is flattened to one line: the composer is single-line, and a pasted
+   * newline would otherwise submit half the text on its own.
+   */
+  private insertPasted(text: string): void {
+    const flat = text
+      .replace(/\r\n?/g, '\n')
+      .replace(/\n+/g, ' ')
+      .replace(/[\x00-\x1f\x7f]/g, '')
+    this.insert(flat)
+  }
+
   private readonly onKey = (str: string | undefined, key: Key): void => {
     if (key.ctrl && key.name === 'c') {
+      // First Ctrl+C stops the current turn; pressing it again quits. Quitting
+      // mid-stream would lose the reply the user may still want to read.
+      if (this.busy) {
+        this.abortController?.abort()
+        return
+      }
       this.quit()
       return
     }
@@ -318,6 +403,7 @@ class Tui {
 
   /** Ask the terminal to report wheel input; the alternate screen has none. */
   private enableMouse(): void {
+    this.mouseOn = true
     this.write('\x1b[?1000h\x1b[?1006h')
   }
 
@@ -386,6 +472,7 @@ class Tui {
 
     this.blocks.push({ kind: 'user', text })
     this.turns++
+    this.dirty = true
     this.status = { kind: 'streaming' }
     this.busy = true
     const controller = new AbortController()
@@ -420,6 +507,7 @@ class Tui {
       this.abortController = null
       this.busy = false
       this.stopSpinner()
+      this.persist()
       this.render()
     }
   }
@@ -445,6 +533,7 @@ class Tui {
     const url = /^https?:\/\//i.test(target) ? target : `https://${target}`
     const block: Block = { kind: 'tool', name: 'web_fetch', detail: `读取 ${url}`, phase: 'running' }
     this.blocks.push(block)
+    this.dirty = true
     this.status = { kind: 'tool', name: 'web_fetch' }
     this.scroll = 0
     this.busy = true
@@ -483,6 +572,7 @@ class Tui {
       this.abortController = null
       this.busy = false
       this.stopSpinner()
+      this.persist()
       this.render()
     }
   }
@@ -547,19 +637,28 @@ class Tui {
   }
 
   private runCommand(text: string): void {
-    const name = text.split(/\s+/, 1)[0] ?? text
-    switch (name.toLowerCase()) {
+    const name = (text.split(/\s+/, 1)[0] ?? text).toLowerCase()
+    if (CONSOLE_COMMANDS.has(name)) {
+      void this.runConsole(text)
+      return
+    }
+    switch (name) {
       case '/help':
-        this.blocks.push({ kind: 'notice', text: HELP })
+        this.blocks.push({ kind: 'notice', text: `${HELP}\n\n${HELP_EXTRA}` })
         return
       case '/fetch':
         this.runFetch(text.slice(name.length).trim())
         return
       case '/clear':
+        // A cleared transcript must not be written over the stored session it
+        // came from: start a fresh id so the next turn saves a new file.
         this.blocks.length = 0
         this.blocks.push({ kind: 'notice', text: '对话已清空。' })
         this.scroll = 0
         this.turns = 0
+        this.sessionId = newSessionId()
+        this.startedAt = new Date().toISOString()
+        this.dirty = false
         return
       case '/exit':
       case '/quit':
@@ -568,6 +667,66 @@ class Tui {
       default:
         this.blocks.push({ kind: 'notice', text: `未知命令：${name} · 输入 /help 查看命令` })
     }
+  }
+
+  /** Route a command that needs to read or change view state. */
+  private async runConsole(text: string): Promise<void> {
+    let notice: string | undefined
+    try {
+      notice = await runConsoleCommand(text, this.host())
+    } catch (error) {
+      notice = commandFailure(error instanceof Error ? error.message : String(error))
+    }
+    if (notice === undefined) return
+    this.blocks.push({ kind: 'notice', text: notice })
+    this.render()
+  }
+
+  /** The narrow surface console commands are allowed to touch. */
+  private host(): ConsoleHost {
+    return {
+      blocks: this.blocks,
+      turns: this.turns,
+      label: this.source.label,
+      setTranscript: (blocks, turns, session) => {
+        this.blocks.length = 0
+        this.blocks.push(...blocks)
+        this.turns = turns
+        this.sessionId = session.id
+        this.startedAt = session.startedAt
+        this.scroll = 0
+        this.lastFrame = null
+      },
+      setScroll: value => { this.scroll = value },
+      toggleMouse: () => this.toggleMouse(),
+      render: () => this.render(),
+      write: text => this.write(text),
+    }
+  }
+
+  /** Wheel reporting on or off; with it off the terminal selects natively. */
+  private toggleMouse(): boolean {
+    this.mouseOn = !this.mouseOn
+    this.write(this.mouseOn ? '\x1b[?1000h\x1b[?1006h' : '\x1b[?1000l\x1b[?1006l')
+    return this.mouseOn
+  }
+
+  /** Snapshot the conversation so `/sessions` can find it later. */
+  private persist(): void {
+    // A welcome-only or freshly opened conversation has nothing new to store;
+    // saving it would clutter the picker and reorder entries by mere viewing.
+    if (!this.dirty || this.turns === 0) return
+    void saveSession({
+      id: this.sessionId,
+      label: this.source.label,
+      profile: this.profile,
+      startedAt: this.startedAt,
+      updatedAt: new Date().toISOString(),
+      turns: this.turns,
+      blocks: this.blocks,
+    }).catch(() => {
+      // History is a convenience; a read-only home must not break the chat.
+    })
   }
 
   private pushHistory(text: string): void {
@@ -634,6 +793,7 @@ class Tui {
   private quit(): void {
     if (this.finished) return
     this.finished = true
+    this.persist()
     this.cleanup()
     this.finish()
   }
@@ -649,7 +809,7 @@ class Tui {
     this.spinTimer = null
     this.promptTimer = null
     process.stdin.off('keypress', this.onKey)
-    process.stdin.off('data', this.onMouseData)
+    process.stdin.off('data', this.onStdinData)
     process.stdout.off('resize', this.onResize)
     try {
       process.stdin.setRawMode(false)
@@ -659,7 +819,7 @@ class Tui {
     process.stdin.pause()
     // Mouse reporting ends before the alternate screen, or the shell would
     // keep receiving `\x1b[<...` for every click.
-    this.write('\x1b[0m\x1b[?1000l\x1b[?1006l\x1b[?25h\x1b[?1049l')
+    this.write('\x1b[0m\x1b[?1000l\x1b[?1006l\x1b[?2004l\x1b[?25h\x1b[?1049l')
     this.write(`${t.gold}◆${RESET} ${t.muted}coridis · 已退出${RESET}\n`)
   }
 

@@ -1,0 +1,131 @@
+/**
+ * Conversation store: one JSON file per session under `~/.coridis/sessions`.
+ * The view appends a snapshot after every completed turn, so `/sessions` can
+ * list earlier runs and `/resume` can reopen one with its transcript intact.
+ * @module @coridis/cli/tui/sessions
+ */
+
+import { mkdir, readdir, readFile, unlink, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import type { Block } from './render.ts'
+
+/** One stored conversation. `blocks` is exactly what the frame renders. */
+export interface SessionRecord {
+  id: string
+  label: string
+  profile: string
+  startedAt: string
+  updatedAt: string
+  turns: number
+  blocks: Block[]
+}
+
+/** How many sessions `/sessions` shows. */
+const LISTED = 10
+/** Files kept on disk; older ones are dropped after a save. */
+const KEPT = 40
+
+/** Directory holding the session files, overridable for tests. */
+function root(): string {
+  const override = process.env.CORIDIS_HOME
+  const base = override !== undefined && override !== ''
+    ? override
+    : join(homedir(), '.coridis')
+  return join(base, 'sessions')
+}
+
+/** Sortable id: creation time plus a short random tail for same-second starts. */
+export function newSessionId(date: Date = new Date()): string {
+  const pad = (value: number): string => String(value).padStart(2, '0')
+  const stamp = `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}`
+    + `-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`
+  return `${stamp}-${Math.random().toString(36).slice(2, 6)}`
+}
+
+/** Title shown in the list: the first user line, clipped to one short row. */
+export function sessionTitle(blocks: readonly Block[]): string {
+  for (const block of blocks) {
+    if (block.kind !== 'user') continue
+    const line = block.text.split('\n').find(item => item.trim() !== '') ?? ''
+    const trimmed = line.trim().replace(/\s+/g, ' ')
+    if (trimmed !== '') {
+      return Array.from(trimmed).slice(0, 30).join('')
+    }
+  }
+  return '（空会话）'
+}
+
+/** Write a snapshot, replacing the previous one for the same id. */
+export async function saveSession(record: SessionRecord): Promise<void> {
+  const directory = root()
+  await mkdir(directory, { recursive: true })
+  const body = JSON.stringify(record, null, 2)
+  await writeFile(join(directory, `${record.id}.json`), body, 'utf8')
+  await prune(directory)
+}
+
+/** Sessions newest first, bounded to what the picker shows. */
+export async function listSessions(limit: number = LISTED): Promise<SessionRecord[]> {
+  const directory = root()
+  let files: string[]
+  try {
+    files = await readdir(directory)
+  } catch {
+    return []
+  }
+  const records: SessionRecord[] = []
+  for (const file of files) {
+    if (!file.endsWith('.json')) continue
+    const record = await readFile(join(directory, file), 'utf8')
+      .then(text => JSON.parse(text) as SessionRecord)
+      .catch(() => undefined)
+    if (record !== undefined) records.push(record)
+  }
+  records.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
+  return records.slice(0, limit)
+}
+
+/** Load one session by its exact id. */
+export async function loadSession(id: string): Promise<SessionRecord | undefined> {
+  const text = await readFile(join(root(), `${id}.json`), 'utf8').catch(() => undefined)
+  if (text === undefined) return undefined
+  try {
+    return JSON.parse(text) as SessionRecord
+  } catch {
+    return undefined
+  }
+}
+
+/** Drop the oldest files once the directory grows past `KEPT`. */
+async function prune(directory: string): Promise<void> {
+  const files = await readdir(directory).catch(() => [] as string[])
+  const sessions = files.filter(file => file.endsWith('.json')).sort()
+  const excess = sessions.length - KEPT
+  if (excess <= 0) return
+  await Promise.all(sessions.slice(0, excess).map(file => unlink(join(directory, file)).catch(() => {})))
+}
+
+/** Two-digit padded clock, local time. */
+function clock(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return '--:--'
+  const pad = (value: number): string => String(value).padStart(2, '0')
+  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+/** Render the picker text; numbering matches `/resume <n>`. */
+export function formatSessions(records: readonly SessionRecord[]): string {
+  if (records.length === 0) return '还没有历史会话。问一个问题之后会自动保存。'
+  const width = String(records.length).length
+  const lines = records.map((record, index) => {
+    const number = String(index + 1).padStart(width, ' ')
+    return ` ${number}. ${clock(record.updatedAt)} · ${record.turns} 轮 · ${sessionTitle(record.blocks)}`
+  })
+  return [
+    `历史会话（最近 ${records.length} 个，新的在上面）`,
+    ...lines,
+    '',
+    '输入 /resume 序号 继续其中一段对话，例如 /resume 1',
+  ].join('\n')
+}

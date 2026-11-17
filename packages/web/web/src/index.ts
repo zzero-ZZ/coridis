@@ -38,7 +38,15 @@ export interface WebSearchRequest {
   readonly queries: readonly string[]
   /** Upper bound on returned sources. */
   readonly maxResults?: number
+  /**
+   * Recency window. Providers that can filter by date drop older hits;
+   * providers that cannot ignore the field instead of failing the call.
+   */
+  readonly freshness?: FreshnessWindow
 }
+
+/** Recency window accepted by {@link WebSearchRequest}. */
+export type FreshnessWindow = 'day' | 'week' | 'month' | 'year'
 
 /** Search outcome. */
 export interface WebSearchResult {

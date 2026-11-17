@@ -109,8 +109,10 @@ export async function main(argv: readonly string[]): Promise<void> {
     return
   }
 
-  // The view talks to a model over `ChatSource`; `--home` and `--patch` only
-  // affect `--dump-config` until the agent loop is wired in.
+  // The view talks to a model over `ChatSource`. The session and copy stores
+  // read `CORIDIS_HOME`, so the flag is forwarded instead of threaded through
+  // every call; `--patch` still only affects `--dump-config`.
+  if (options.home !== undefined) process.env.CORIDIS_HOME = options.home
   await runTui({ profile: options.profile, source: await selectChatSource() })
 }
 

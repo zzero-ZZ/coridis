@@ -41,6 +41,10 @@ const DEFAULT_RESULTS = 10
 const MAX_RESULTS = 20
 /** Excerpt bound, mirroring the HTML providers so tool output stays uniform. */
 const SUMMARY_MAX = 240
+/** Tavily's `days` window for the news index, keyed by seam freshness. */
+const NEWS_DAYS = { day: 1, week: 7, month: 30, year: 365 } as const
+/** Extra wire fields for one attempt; empty for an unfiltered search. */
+type SearchWindow = { topic?: 'news'; days?: number; time_range?: string }
 
 /** Tavily search provider. */
 export class TavilySearchProvider implements WebSearchProvider {
@@ -70,15 +74,27 @@ export class TavilySearchProvider implements WebSearchProvider {
     const perQuery = clampResults(request.maxResults)
     const seen = new Set<string>()
     const sources: WebSearchSource[] = []
-    for (const query of request.queries) {
-      // Tavily takes one query per request; keep them serial so a four-query
-      // tool call cannot burst through the monthly credit budget by accident.
-      const batch = await this.searchOne(query, apiKey, perQuery, signal)
-      for (const source of batch) {
-        if (seen.has(source.url)) continue
-        seen.add(source.url)
-        sources.push(source)
+    const collect = async (window: SearchWindow): Promise<void> => {
+      for (const query of request.queries) {
+        // Tavily takes one query per request; keep them serial so a four-query
+        // tool call cannot burst through the monthly credit budget by accident.
+        const batch = await this.searchOne(query, apiKey, perQuery, signal, window)
+        for (const source of batch) {
+          if (seen.has(source.url)) continue
+          seen.add(source.url)
+          sources.push(source)
+        }
       }
+    }
+
+    const freshness = request.freshness
+    await collect(freshness === undefined ? {} : { topic: 'news', days: NEWS_DAYS[freshness] })
+    if (sources.length === 0 && freshness !== undefined) {
+      // A quiet news day can leave the news index empty; the general index
+      // restricted by time_range is the second chance before the chain falls
+      // through to another provider.
+      seen.clear()
+      await collect({ time_range: freshness })
     }
 
     if (sources.length === 0) {
@@ -96,7 +112,8 @@ export class TavilySearchProvider implements WebSearchProvider {
     query: string,
     apiKey: string,
     maxResults: number,
-    outerSignal?: AbortSignal,
+    outerSignal: AbortSignal | undefined,
+    window: SearchWindow,
   ): Promise<WebSearchSource[]> {
     const endpoint = `${this.config.baseURL.replace(/\/+$/, '')}/search`
     const timeout = AbortSignal.timeout(this.config.timeoutMs)
@@ -117,6 +134,7 @@ export class TavilySearchProvider implements WebSearchProvider {
           max_results: maxResults,
           include_answer: false,
           include_raw_content: false,
+          ...window,
         }),
         signal,
       })
@@ -161,10 +179,11 @@ export function mapTavilyResults(payload: unknown): WebSearchSource[] {
   const sources: WebSearchSource[] = []
   for (const item of results) {
     if (item === null || typeof item !== 'object') continue
-    const { title, url, content } = item as {
+    const { title, url, content, published_date } = item as {
       title?: unknown
       url?: unknown
       content?: unknown
+      published_date?: unknown
     }
     if (typeof title !== 'string' || typeof url !== 'string') continue
 
@@ -179,13 +198,26 @@ export function mapTavilyResults(payload: unknown): WebSearchSource[] {
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue
 
     const summary = typeof content === 'string' ? truncate(cleanText(content), SUMMARY_MAX) : ''
+    const publishedAt = toStamp(published_date)
     sources.push({
       title: clean,
       url: parsed.toString(),
       ...(summary === '' ? {} : { summary }),
+      ...(publishedAt === undefined ? {} : { publishedAt }),
     })
   }
   return sources
+}
+
+/**
+ * Tavily reports `published_date` as RFC 1123 ("Tue, 17 Nov 2026 08:45:00 GMT")
+ * while the seam promises RFC 3339, so normalise it here instead of making
+ * every consumer parse two formats.
+ */
+function toStamp(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value === '') return undefined
+  const time = Date.parse(value)
+  return Number.isNaN(time) ? undefined : new Date(time).toISOString()
 }
 
 /** Bound a per-query result count to Tavily's accepted range. */

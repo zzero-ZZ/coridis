@@ -51,6 +51,11 @@ coridis --dump-config             # 只看组合后的插件行
 `coridis` 来自仓库根目录的启动脚本（已软链到 `~/.local/bin/coridis`），
 在任意目录都能运行；直接执行 `./coridis` 效果相同。
 
+界面内命令：`/help` 说明 · `/clear` 清空 · `/copy [n|all]` 把回答复制出去（OSC 52 写剪贴板，
+同时存一份 txt）· `/mouse` 开关滚轮上报（关掉后可用鼠标直接拖选复制）· `/sessions` 列出
+历史会话 · `/resume 序号` 打开某段历史继续聊 · `/fetch <url>` 直接抓一个页面 · `/exit` 退出。
+每轮对话结束后自动存到 `~/.coridis/sessions/<id>.json`，`CORIDIS_HOME` 可改存放位置。
+
 界面直接通过 OpenAI 兼容适配器连接 DeepSeek；没有凭据时回退到模拟源。CLI 启动时
 装配一个真实的 Cordis 上下文：`ctx.web` 挂上 `web-search-chain`
 （Tavily → DeepSeek → Google → Bing）与 `web-fetch-http`，模型按需调用
@@ -60,7 +65,11 @@ coridis --dump-config             # 只看组合后的插件行
 Esc 可随时中止（signal 一路传到搜索与抓取），坏参数或提供者失败
 会作为工具错误回传给模型而不是中断对话。每次 `web_fetch` 的正文会写入
 `output/<当天日期>/<host>-<hash>.md`，并在同目录 `index.jsonl` 追加一行；
-非 2xx、空壳和连接失败也会记录失败原因。插件组合仍只用于 `--dump-config`，
+非 2xx、空壳和连接失败也会记录失败原因。
+
+搜索支持时效窗口：模型在问“今天/最新/刚刚”时会带 `freshness`（`day` / `week` / `month` /
+`year`），Tavily 换成 news 索引按天数过滤，DeepSeek 则在查询后追加 `after:` 条件；
+结果里带 `published_date` 时会在工具输出中显示日期，模型据此判断是否“旧闻新发”。插件组合仍只用于 `--dump-config`，
 通用的 `@coridis/agent-loop` 尚未实现。
 
 ## 目录结构

@@ -10,7 +10,7 @@ import z from 'schemastery'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { htmlToText, truncate } from '@coridis/web'
-import type { WebFetchResult } from '@coridis/web'
+import type { FreshnessWindow, WebFetchResult } from '@coridis/web'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'tool-web'
@@ -58,6 +58,13 @@ export const webSearchToolSpec: ToolSpec = {
         type: 'number',
         description: 'Maximum number of sources to return.',
       },
+      freshness: {
+        type: 'string',
+        enum: ['day', 'week', 'month', 'year'],
+        description: 'Recency window. Use "day" when the question is about '
+          + 'today, this morning, or right now; "week" for the past week. '
+          + 'Omit it for historical or general reference questions.',
+      },
     },
     required: ['queries'],
     additionalProperties: false,
@@ -85,14 +92,21 @@ export const webSearchToolSpec: ToolSpec = {
     },
     render: (_args, value) => {
       const { results } = value as {
-        results: Array<{ title: string; url: string; excerpt?: string; siteName?: string }>
+        results: Array<{
+          title: string
+          url: string
+          excerpt?: string
+          siteName?: string
+          publishedAt?: string
+        }>
       }
       return [{
         type: 'text',
         text: results
           .map(result => {
             const site = result.siteName ? ` · ${result.siteName}` : ''
-            return `- [${result.title}](${result.url})${site}${result.excerpt ? `\n  ${result.excerpt}` : ''}`
+            const when = result.publishedAt ? ` · ${displayDate(result.publishedAt)}` : ''
+            return `- [${result.title}](${result.url})${site}${when}${result.excerpt ? `\n  ${result.excerpt}` : ''}`
           })
           .join('\n'),
       }]
@@ -138,10 +152,13 @@ export function createWebSearchTool(ctx: Context, config: Required<Config>): Too
   return {
     ...webSearchToolSpec,
     async execute(args: unknown, exec: ToolRunContext) {
-      const { queries, maxResults } = parseSearchArgs(args, config)
+      const { queries, maxResults, freshness } = parseSearchArgs(args, config)
       // Provider errors (WebError included) are left for the executor to
       // report; wrapping them here would hide the provider's code.
-      const result = await ctx.web.search({ queries, maxResults }, exec.signal)
+      const result = await ctx.web.search(
+        { queries, maxResults, ...(freshness === undefined ? {} : { freshness }) },
+        exec.signal,
+      )
       return {
         results: result.sources.slice(0, maxResults).map(source => ({
           title: source.title,
@@ -149,6 +166,7 @@ export function createWebSearchTool(ctx: Context, config: Required<Config>): Too
           // Carried for `render` only: the output schema stays unchanged, but
           // the model needs the site name to judge authority.
           ...(source.siteName ? { siteName: source.siteName } : {}),
+          ...(source.publishedAt ? { publishedAt: source.publishedAt } : {}),
           ...(source.summary ? { excerpt: source.summary } : {}),
         })),
       }
@@ -175,6 +193,18 @@ export function createWebFetchTool(ctx: Context, config: Required<Config>): Tool
 interface SearchArgs {
   queries: string[]
   maxResults: number
+  freshness?: FreshnessWindow
+}
+
+const FRESHNESS_WINDOWS: readonly FreshnessWindow[] = ['day', 'week', 'month', 'year']
+
+/** Accept a recency window only when the model sent one of the known values. */
+function parseFreshness(value: unknown): FreshnessWindow | undefined {
+  if (value === undefined || value === null) return undefined
+  if (typeof value !== 'string') throw new Error('freshness must be a string')
+  const window = FRESHNESS_WINDOWS.find(item => item === value)
+  if (window === undefined) throw new Error(`freshness must be one of: ${FRESHNESS_WINDOWS.join(', ')}`)
+  return window
 }
 
 /** Validate model-supplied search arguments; failures are plain `Error`s. */
@@ -197,7 +227,12 @@ function parseSearchArgs(args: unknown, config: Required<Config>): SearchArgs {
     // The config bound wins; asking for more is clamped rather than rejected.
     maxResults = Math.min(value.maxResults, config.searchMaxResults)
   }
-  return { queries: value.queries as string[], maxResults }
+  const freshness = parseFreshness((value as { freshness?: unknown }).freshness)
+  return {
+    queries: value.queries as string[],
+    maxResults,
+    ...(freshness === undefined ? {} : { freshness }),
+  }
 }
 
 interface FetchArgs {
@@ -258,6 +293,13 @@ function fetchHint(status: number, contentType: string, text: string): string | 
     return '正文疑似空壳 · 页面可能靠 JS 渲染，建议换源或改用搜索摘要'
   }
   return undefined
+}
+
+/** `YYYY-MM-DD` from an RFC 3339 or RFC 1123 stamp; raw prefix when unparsable. */
+function displayDate(value: string): string {
+  const time = Date.parse(value)
+  if (Number.isNaN(time)) return value.slice(0, 10)
+  return new Date(time).toISOString().slice(0, 10)
 }
 
 /** Turn a fetched body into model-readable text. */

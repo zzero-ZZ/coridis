@@ -117,6 +117,10 @@ function defaultSystem(model: string, search: boolean): string {
       '长页面先看摘要判断是否值得读，不要把整页内容都塞进回答。',
       '回答里用完整 URL 标出引用来源；只引用工具返回过的链接，不要编造；页面拿不到就直说。',
     )
+    lines.push(
+      '搜索时效：问“今天/刚刚/最新/这轮”这类问题时，给 web_search 传 freshness: "day"；周内用 "week"，月内用 "month"。不传就可能拿到几天前的旧报道。',
+      '结果带日期时先看日期再引用；日期早于用户问的时段，就说“只找到更早的报道”，不要拿旧闻当今天的答案。',
+    )
   }
   return lines.join('\n')
 }
@@ -555,12 +559,19 @@ function failure(message: string): ToolOutcome {
 /** Show the tool's target in the status line; fall back to the raw arguments. */
 function toolCallDetail(call: Pick<ToolCallBlock, 'arguments'>): string {
   try {
-    const parsed = JSON.parse(call.arguments) as { queries?: unknown; url?: unknown }
+    const parsed = JSON.parse(call.arguments) as {
+      queries?: unknown
+      url?: unknown
+      freshness?: unknown
+    }
     if (Array.isArray(parsed.queries) && parsed.queries.length > 0) {
+      // Showing the window keeps "why is this result from last week" visible in
+      // the status line instead of hidden inside the request body.
+      const window = typeof parsed.freshness === 'string' ? ` · 近 ${parsed.freshness}` : ''
       return `检索 ${parsed.queries
         .filter((query): query is string => typeof query === 'string')
         .map(query => `「${clipText(query, 24)}」`)
-        .join(' ')}`
+        .join(' ')}${window}`
     }
     if (typeof parsed.url === 'string' && parsed.url !== '') {
       return `读取 ${clipText(parsed.url, 60)}`

@@ -73,7 +73,7 @@ export class DeepSeekSearchProvider implements WebSearchProvider {
     for (const query of request.queries) {
       // One query per request keeps the wire contract simple; a tool call with
       // at most four queries stays well inside the rate limit.
-      const batch = await this.searchOne(query, count, apiKey, signal)
+      const batch = await this.searchOne(withFreshness(query, request.freshness), count, apiKey, signal)
       for (const source of batch) {
         if (seen.has(source.url)) continue
         seen.add(source.url)
@@ -171,3 +171,28 @@ export function apply(ctx: Context, config: Config): void {
 }
 
 export default apply
+
+/** Days subtracted from today for each freshness window. */
+const FRESHNESS_DAYS = { day: 1, week: 7, month: 30, year: 365 } as const
+
+/**
+ * Push a recency bound into the query itself. The search endpoint has no date
+ * field, but it understands the `after:` operator, so this is the only way to
+ * keep a "what happened today" question from returning last week's coverage.
+ * @param query - the model's query, operators intact.
+ * @param freshness - seam window, when the caller asked for one.
+ */
+export function withFreshness(
+  query: string,
+  freshness: WebSearchRequest['freshness'],
+): string {
+  if (freshness === undefined) return query
+  if (query.includes('after:')) return query
+  const date = new Date(Date.now() - FRESHNESS_DAYS[freshness] * 86_400_000)
+  const stamp = [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, '0'),
+    String(date.getDate()).padStart(2, '0'),
+  ].join('-')
+  return `${query} after:${stamp}`
+}
