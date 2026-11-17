@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { fileURLToPath } from 'node:url'
 import { Context } from 'cordis'
 import WebRuntime from '@coridis/web'
 import * as HttpFetchPlugin from '@coridis/web-fetch-http'
@@ -20,7 +20,7 @@ function safeFileName(target: string): string {
     .replace(/^-+|-+$/g, '')
 }
 
-test(`fetch ${url} through ctx.web`, async () => {
+test(`fetch ${url} through ctx.web`, async (t) => {
   const ctx = new Context()
   await ctx.plugin(WebRuntime)
   await ctx.plugin(HttpFetchPlugin, {
@@ -37,8 +37,10 @@ test(`fetch ${url} through ctx.web`, async () => {
   turndown.remove(['script', 'style'])
   const markdown = turndown.turndown(result.body)
 
-  const outputDir = fileURLToPath(new URL('../output/', import.meta.url))
-  await mkdir(outputDir, { recursive: true })
+  // Artifacts are for inspection, not for the repository: a fetch test must
+  // never leave an html/md pair in the real `output/` tree.
+  const outputDir = await mkdtemp(join(tmpdir(), 'coridis-web-fetch-'))
+  t.after(() => rm(outputDir, { recursive: true, force: true }))
 
   const name = safeFileName(url)
   const htmlPath = join(outputDir, `${name}.html`)

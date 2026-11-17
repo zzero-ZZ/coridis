@@ -104,6 +104,7 @@ function defaultSystem(model: string, search: boolean): string {
   if (search) {
     lines.push(
       '答案依赖最新或外部信息时，先调用 web_search 工具，再基于结果回答。',
+      '不确定的事实先搜索再回答；不要说“还没有公布”或“我无法获取”除非搜索过并确认。',
       '整个任务最多调用 web_search 两次：第一轮拿候选来源，第二轮只补缺失信息；用满两次后不要再搜索，改为 web_fetch 已有来源或直接回答。',
       '搜索结果只有标题和摘要；需要正文、榜单或表格时，用 web_fetch 打开具体页面。',
       '涉及事件、时间线或多方说法时，下结论前必须用 web_fetch 读取至少两个不同域名的来源正文；只读搜索摘要不算交叉验证。',
@@ -418,8 +419,14 @@ async function appendIndex(entry: Record<string, unknown>): Promise<void> {
   await appendFile(join(directory, 'index.jsonl'), `${JSON.stringify(entry)}\n`, 'utf8')
 }
 
-/** Keep run artifacts under the repository the CLI was started from. */
+/**
+ * Keep run artifacts under the repository the CLI was started from. Tests and
+ * repeatable runs point `CORIDIS_OUTPUT_DIR` at a disposable directory, so
+ * fixtures can never be mistaken for data a real run produced.
+ */
 function outputDirectory(): string {
+  const override = process.env.CORIDIS_OUTPUT_DIR
+  if (override !== undefined && override !== '') return override
   return join(process.cwd(), 'output', dateStamp(new Date()))
 }
 
@@ -520,8 +527,10 @@ export async function selectChatSource(): Promise<ChatSource> {
 
 function describeError(error: unknown): string {
   if (!(error instanceof Error)) return String(error)
-  const cause = error.cause instanceof Error ? ` · ${error.cause.message}` : ''
-  return `${error.message}${cause}`
+  // An empty cause message (e.g. `fetch failed` wrapping an empty error) would
+  // otherwise print as a dangling " · ".
+  const detail = error.cause instanceof Error ? error.cause.message : ''
+  return detail === '' ? error.message : `${error.message} · ${detail}`
 }
 
 /* ------------------------------------------------------------------------- *

@@ -6,9 +6,12 @@
  */
 
 import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { IncomingMessage } from 'node:http'
-import test from 'node:test'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test, { after, before } from 'node:test'
 import { Context } from 'cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { createWebFetchTool, createWebSearchTool } from '@coridis/tool-web'
@@ -28,6 +31,19 @@ import type { ChatEvent, ChatSource } from '../apps/cli/src/tui/chat.ts'
 
 const KEY_ENV = 'CORIDIS_TEST_LLM_KEY'
 process.env[KEY_ENV] = 'test-key'
+
+// Successful `web_fetch` calls persist a body plus an index line. Left on the
+// default path they would land in the repository's real run directory and mix
+// fixture rows into genuine data, so the whole file runs against a temp dir.
+let outputDir = ''
+before(async () => {
+  outputDir = await mkdtemp(join(tmpdir(), 'coridis-cli-loop-'))
+  process.env.CORIDIS_OUTPUT_DIR = outputDir
+})
+after(async () => {
+  delete process.env.CORIDIS_OUTPUT_DIR
+  await rm(outputDir, { recursive: true, force: true })
+})
 
 const SAMPLE: readonly WebSearchSource[] = [
   { title: 'Cordis 文档', url: 'https://cordis.example/docs', summary: '插件框架说明' },

@@ -28,9 +28,16 @@ const HELP = [
   '/exit   退出，Ctrl+C 亦可',
   '',
   '↑ ↓ 翻阅输入历史',
-  'PgUp PgDn 翻阅对话',
+  '鼠标滚轮 / PageUp / PageDown  翻看历史（按住 Shift 拖选可复制文本）',
   'Esc 中止正在生成的回复',
 ].join('\n')
+
+/**
+ * xterm SGR mouse report: button, column, row, then `M` for a press and `m`
+ * for a release. The alternate screen has no scrollback, so wheel input only
+ * reaches the app if the terminal is asked to report it.
+ */
+const MOUSE_SGR = /\x1b\[<(\d+);(\d+);(\d+)([Mm])/g
 
 /**
  * Enter the interactive view. Resolves when the user quits.
@@ -68,6 +75,8 @@ class Tui {
   private status: Status = { kind: 'idle' }
   private spinner = 0
   private scroll = 0
+  /** Set while the current stdin chunk is a mouse report; see `onMouseData`. */
+  private ignoreKeypress = false
   private turns = 0
   private cursorOn = true
   private busy = false
@@ -114,11 +123,15 @@ class Tui {
   start(): void {
     this.write('\x1b[?1049h\x1b[?25l\x1b[2J\x1b[H')
     process.stdin.setEncoding('utf8')
+    // Registered before readline's parser so a mouse chunk can be recognised
+    // before its characters are turned into keypress events.
+    process.stdin.on('data', this.onMouseData)
     emitKeypressEvents(process.stdin)
     process.stdin.setRawMode(true)
     process.stdin.resume()
     process.stdin.on('keypress', this.onKey)
     process.stdout.on('resize', this.onResize)
+    if (this.screen === 'chat') this.enableMouse()
 
     this.blinkTimer = setInterval(() => {
       this.cursorOn = !this.cursorOn
@@ -146,11 +159,42 @@ class Tui {
     this.render()
   }
 
+  /**
+   * Wheel reports are read from the raw stream because readline splits
+   * `\x1b[<64;x;yM` into loose characters and emits no usable key name. Clicks
+   * and drags match the same pattern and are ignored, so they never reach the
+   * composer as text.
+   */
+  private readonly onMouseData = (chunk: string): void => {
+    let seen = false
+    let wheel = false
+    for (const match of chunk.matchAll(MOUSE_SGR)) {
+      seen = true
+      const button = Number(match[1])
+      if (button === 64) {
+        this.scroll += 3
+        wheel = true
+      } else if (button === 65) {
+        this.scroll = Math.max(0, this.scroll - 3)
+        wheel = true
+      }
+    }
+    if (!seen) return
+    if (wheel) this.render()
+    // readline parses the same bytes right after this listener; drop the
+    // fragments it is about to emit for this chunk.
+    this.ignoreKeypress = true
+    setImmediate(() => {
+      this.ignoreKeypress = false
+    })
+  }
+
   private readonly onKey = (str: string | undefined, key: Key): void => {
     if (key.ctrl && key.name === 'c') {
       this.quit()
       return
     }
+    if (this.ignoreKeypress) return
 
     if (this.screen === 'splash') {
       if (key.ctrl && key.name === 'd') {
@@ -265,7 +309,15 @@ class Tui {
     this.screen = 'chat'
     this.status = { kind: 'idle' }
     this.cursorOn = true
+    // The launch card is a plain screen; mouse reporting starts with the chat
+    // so the terminal keeps its native selection behaviour at startup.
+    this.enableMouse()
     this.render()
+  }
+
+  /** Ask the terminal to report wheel input; the alternate screen has none. */
+  private enableMouse(): void {
+    this.write('\x1b[?1000h\x1b[?1006h')
   }
 
   private deleteBack(): void {
@@ -530,6 +582,7 @@ class Tui {
     this.spinTimer = null
     this.promptTimer = null
     process.stdin.off('keypress', this.onKey)
+    process.stdin.off('data', this.onMouseData)
     process.stdout.off('resize', this.onResize)
     try {
       process.stdin.setRawMode(false)
@@ -537,7 +590,9 @@ class Tui {
       // The terminal may already be gone; restoring the screen still applies.
     }
     process.stdin.pause()
-    this.write('\x1b[0m\x1b[?25h\x1b[?1049l')
+    // Mouse reporting ends before the alternate screen, or the shell would
+    // keep receiving `\x1b[<...` for every click.
+    this.write('\x1b[0m\x1b[?1000l\x1b[?1006l\x1b[?25h\x1b[?1049l')
     this.write(`${t.gold}◆${RESET} ${t.muted}coridis · 已退出${RESET}\n`)
   }
 

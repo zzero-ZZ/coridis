@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { fileURLToPath } from 'node:url'
 import { Context } from 'cordis'
 import WebRuntime from '@coridis/web'
 import * as HttpFetchPlugin from '@coridis/web-fetch-http'
@@ -44,8 +44,9 @@ test('fetch a Tencent Sports article through ctx.web', async (t) => {
   const headline = markdown.split('\n').find((line) => line.startsWith('# '))
   assert.ok(headline, 'expected a markdown headline')
 
-  const outputDir = fileURLToPath(new URL('../output/', import.meta.url))
-  await mkdir(outputDir, { recursive: true })
+  // Keep the artifact pair out of the repository; this test only inspects it.
+  const outputDir = await mkdtemp(join(tmpdir(), 'coridis-tencent-'))
+  t.after(() => rm(outputDir, { recursive: true, force: true }))
 
   const name = safeFileName(articleUrl)
   const htmlPath = join(outputDir, `${name}.html`)

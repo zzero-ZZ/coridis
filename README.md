@@ -94,6 +94,7 @@ packages/
   boot/app-boot/             profile 组合、补丁分层、启动 Cordis root
 apps/cli/                    coridis 可执行程序
 profiles/cli/                cli profile 的用户层 patch 模板
+examples/                    可运行示例；sample-run/ 是一次真实运行的落盘样例
 docs/architecture.md         架构说明
 docs/llm/                    各核心模块的最小使用示例
 docs/websearch.md            搜索接缝与多后端接入方案（讨论稿）
