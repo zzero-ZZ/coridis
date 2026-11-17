@@ -5,6 +5,9 @@
  * @module @coridis/cli/tui/chat
  */
 
+import { createHash } from 'node:crypto'
+import { appendFile, mkdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { Context } from 'cordis'
 import { OpenAiCompatibleAdapter } from '@coridis/llm-openai'
 import { createWebFetchTool, createWebSearchTool } from '@coridis/tool-web'
@@ -76,23 +79,34 @@ const DEFAULT_KEY_ENV = 'DEEPSEEK_API_KEY'
 const BROWSER_USER_AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 '
   + '(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
 
+/** Local calendar date, used both in the prompt and the output folder. */
+function dateStamp(date: Date): string {
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, '0'),
+    String(date.getDate()).padStart(2, '0'),
+  ].join('-')
+}
+
 /**
  * The system prompt names the model on purpose. Left unnamed, the model
  * improvises an identity answer ("具体模型名没有在这层配置里暴露") the moment
  * the user asks what it is, which reads like a bug in the terminal.
  */
 function defaultSystem(model: string, search: boolean): string {
+  const today = dateStamp(new Date())
   const lines = [
     `你是 coridis 的命令行助手，运行在 ${model} 上。被问到身份或模型时直接照这句回答。`,
     '回答简短直接，先给结论；不要在开头复述用户的问题。',
     '输出纯文本，不要使用 Markdown 表格或代码块围栏。',
+    `今天是 ${today}。涉及“最近/最新/今天”的问题以这个日期为准，不要为确认日期反复搜索。`,
   ]
   if (search) {
     lines.push(
       '答案依赖最新或外部信息时，先调用 web_search 工具，再基于结果回答。',
-      '搜索一到两次拿到候选来源即可，不要重复发起相同或近似的查询。',
+      '整个任务最多调用 web_search 两次：第一轮拿候选来源，第二轮只补缺失信息；用满两次后不要再搜索，改为 web_fetch 已有来源或直接回答。',
       '搜索结果只有标题和摘要；需要正文、榜单或表格时，用 web_fetch 打开具体页面。',
-      '挑两到三个不同域名或站点的来源分别用 web_fetch 读取正文再交叉核对；不要只用搜索摘要下结论。',
+      '涉及事件、时间线或多方说法时，下结论前必须用 web_fetch 读取至少两个不同域名的来源正文；只读搜索摘要不算交叉验证。',
       '选源准则：优先原发与权威来源（官方联赛/俱乐部、通讯社、主流媒体的原发报道，优先于门户转载、聚合站和自媒体）；同一事件有多个版本时，引用最早发布或最权威的那个。',
       '至少用两个独立来源交叉验证后再下结论；只有一个来源时，明确说明“仅单一来源，未交叉验证”。',
       '时效优先：先看最新报道；涉及“今天/最新”的问题，抓不到当天数据就直说，不要用旧数据冒充。',
@@ -113,10 +127,12 @@ export function llmCredentialsPresent(apiKeyEnv: string = DEFAULT_KEY_ENV): bool
 }
 
 /**
- * One model request per round. Six leaves room for a search, two or three page
- * reads, and the final answer; four cut off cross-checking mid-turn.
+ * One tool-calling model request per round. Eight leaves room for two searches,
+ * several page reads, and a correction after a failed source. If the model
+ * still calls tools on the last round, the loop makes one extra request
+ * without tools so the user always gets a written answer.
  */
-const MAX_TOOL_ROUNDS = 6
+const MAX_TOOL_ROUNDS = 8
 /** Matches `tool-web`'s default source cap. */
 const DEFAULT_SEARCH_RESULTS = 8
 /** Per-page ceiling handed to the fetch tool; keeps a page from flooding context. */
@@ -144,7 +160,7 @@ async function createWebContext(): Promise<Context> {
     userAgent: BROWSER_USER_AGENT,
   })
   await ctx.plugin(ChainPlugin, {
-    order: ['deepseek', 'tavily', 'google', 'bing'],
+    order: ['tavily', 'deepseek', 'google', 'bing'],
     providers: {},
   })
   return ctx
@@ -189,6 +205,7 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
         }))
 
       try {
+        let exhausted = true
         for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
           const request: GenerateOptions = {
             provider: 'openai-compatible',
@@ -216,10 +233,8 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
           }
 
           if (signal.aborted) return
-          if (reason?.kind !== 'tool-calls' || calls.length === 0) break
-
-          if (round === MAX_TOOL_ROUNDS - 1) {
-            yield { type: 'text', delta: '（已达到工具调用轮数上限，先说明目前掌握的信息。）' }
+          if (reason?.kind !== 'tool-calls' || calls.length === 0) {
+            exhausted = false
             break
           }
 
@@ -242,6 +257,31 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
               content: [{ type: 'text', text: outcome.text }],
               isError: outcome.isError,
             }))
+          }
+        }
+
+        // The model kept calling tools on the last round. Ask once more without
+        // tools so the turn ends with an answer, not a bare round-limit notice.
+        if (exhausted) {
+          history.push({
+            role: 'user',
+            content: [{
+              type: 'text',
+              text: '工具调用轮数已用尽。只根据上面已拿到的信息给出完整结论，明确说明哪些没拿到。',
+            }],
+          })
+          const request: GenerateOptions = {
+            provider: 'openai-compatible',
+            model,
+            system,
+            signal,
+            messages: history,
+          }
+          for await (const chunk of adapter.stream(request)) {
+            if (signal.aborted) return
+            if (chunk.type === 'text-delta') {
+              yield { type: 'text', delta: chunk.text }
+            }
           }
         }
       } catch (error) {
@@ -293,10 +333,112 @@ export async function executeTool(
       .join('\n')
       .trim()
     if (text === '') return failure(`${call.name} returned no content`)
+    if (call.name === 'web_fetch') {
+      try {
+        await recordFetch(args, text)
+      } catch (error) {
+        // A full disk must not turn a successful read into a failed tool call.
+        process.stderr.write(`[coridis] 抓取落盘失败: ${describeError(error)}\n`)
+      }
+    }
     return { text, detail: summarize(call.name, value), isError: false }
   } catch (error) {
-    return failure(`${call.name} failed: ${describeError(error)}`)
+    const message = `${call.name} failed: ${describeError(error)}`
+    if (call.name === 'web_fetch') {
+      try {
+        await recordFetchError(args, message)
+      } catch (writeError) {
+        process.stderr.write(`[coridis] 抓取落盘失败: ${describeError(writeError)}\n`)
+      }
+    }
+    return failure(message)
   }
+}
+
+/**
+ * Persist one fetch as an inspectable data asset. The tool's only output is the
+ * rendered `[HTTP status]` header plus body, so status and failure hints are
+ * parsed back out here; tool-web's schema stays untouched. Failures are logged
+ * too, because knowing which sources are unreachable is part of the result.
+ */
+async function recordFetch(args: unknown, content: string): Promise<void> {
+  const url = (args as { url?: unknown }).url
+  if (typeof url !== 'string') return
+  const host = sanitizeHost(new URL(url).hostname)
+  const fetchedAt = new Date().toISOString()
+  const match = /^\[HTTP (\d+)(?: · ([^\]]*))?\](?:\n\n([\s\S]*))?$/.exec(content)
+  const status = match === null ? 0 : Number(match[1])
+  const hint = match?.[2]
+  const body = match?.[3] ?? ''
+  const chars = body.length
+  const title = firstLine(body) ?? host
+
+  if (match === null || status < 200 || status >= 300 || hint !== undefined) {
+    // Keep the status in `reason` so a failed row explains itself when read
+    // directly from index.jsonl.
+    const reason = match === null ? '无法解析抓取结果' : `HTTP ${status}${hint === undefined ? '' : ` · ${hint}`}`
+    await appendIndex({ url, host, title, fetchedAt, status, chars, success: false, reason })
+    return
+  }
+
+  const file = `${host}-${createHash('sha256').update(url).digest('hex').slice(0, 8)}.md`
+  const header = [
+    `URL: ${url}`,
+    `抓取时间: ${fetchedAt}`,
+    `HTTP 状态: ${status}`,
+    `字符数: ${chars}`,
+  ].join('\n')
+  const directory = outputDirectory()
+  await mkdir(directory, { recursive: true })
+  await writeFile(join(directory, file), `${header}\n\n${body}`, 'utf8')
+  await appendIndex({ url, host, title, fetchedAt, status, chars, file })
+}
+
+/** Record a fetch that never produced a response (timeout, DNS, abort). */
+async function recordFetchError(args: unknown, reason: string): Promise<void> {
+  const url = (args as { url?: unknown }).url
+  if (typeof url !== 'string') return
+  const host = sanitizeHost(new URL(url).hostname)
+  await appendIndex({
+    url,
+    host,
+    title: host,
+    fetchedAt: new Date().toISOString(),
+    status: 0,
+    chars: 0,
+    success: false,
+    reason,
+  })
+}
+
+/** Create today's output folder and append one JSONL row. */
+async function appendIndex(entry: Record<string, unknown>): Promise<void> {
+  const directory = outputDirectory()
+  await mkdir(directory, { recursive: true })
+  await appendFile(join(directory, 'index.jsonl'), `${JSON.stringify(entry)}\n`, 'utf8')
+}
+
+/** Keep run artifacts under the repository the CLI was started from. */
+function outputDirectory(): string {
+  return join(process.cwd(), 'output', dateStamp(new Date()))
+}
+
+/** Keep the filename portable: hosts can contain IPv6 brackets or a colon. */
+function sanitizeHost(hostname: string): string {
+  const safe = hostname.replace(/[^a-zA-Z0-9.-]/g, '_')
+  return safe === '' ? 'unknown' : safe
+}
+
+/** Article title stand-in: the first visible line of the extracted body. */
+function firstLine(body: string): string | undefined {
+  for (const line of body.split('\n')) {
+    const trimmed = line.trim()
+    if (trimmed !== '') {
+      const title = clipText(trimmed, 120)
+      return title === '' ? undefined : title
+    }
+  }
+  return undefined
 }
 
 /**

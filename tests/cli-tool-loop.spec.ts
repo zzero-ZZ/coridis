@@ -274,8 +274,14 @@ test('malformed tool arguments become a tool result instead of crashing the loop
   assert.equal(result?.content, 'arguments are not valid JSON')
 })
 
-test('the loop stops after MAX_TOOL_ROUNDS and tells the model to wrap up', async (t) => {
-  const server = await startServer(() => toolTurn('call_1', 'web_search', '{"queries":["a"]}'))
+test('the loop answers after MAX_TOOL_ROUNDS with one tool-free wrap-up request', async (t) => {
+  const server = await startServer(index => index < 8
+    ? toolTurn(`call_${index}`, 'web_search', '{"queries":["a"]}')
+    : sse([
+      { choices: [{ delta: { content: '基于已抓到的信息：' } }] },
+      { choices: [{ delta: { content: '仅找到 1 条来源。' } }] },
+      { choices: [{ delta: {}, finish_reason: 'stop' }] },
+    ]))
   t.after(() => server.close())
 
   const web = await makeWeb()
@@ -289,13 +295,28 @@ test('the loop stops after MAX_TOOL_ROUNDS and tells the model to wrap up', asyn
   })
 
   const events = await collect(source, '一直搜')
-  assert.equal(server.bodies.length, 6)
-  assert.equal(web.search.requests.length, 5)
-  assert.deepEqual(events.at(-2), {
-    type: 'text',
-    delta: '（已达到工具调用轮数上限，先说明目前掌握的信息。）',
+  assert.equal(server.bodies.length, 9)
+  assert.equal(web.search.requests.length, 8)
+
+  const finalBody = server.bodies[8] as {
+    tools?: unknown
+    messages?: Array<{ role: string; content: string }>
+  }
+  assert.equal(finalBody.tools, undefined)
+  assert.deepEqual(finalBody.messages?.at(-1), {
+    role: 'user',
+    content: '工具调用轮数已用尽。只根据上面已拿到的信息给出完整结论，明确说明哪些没拿到。',
   })
-  assert.deepEqual(events.at(-1), { type: 'done' })
+
+  assert.deepEqual(events.slice(-3), [
+    { type: 'text', delta: '基于已抓到的信息：' },
+    { type: 'text', delta: '仅找到 1 条来源。' },
+    { type: 'done' },
+  ])
+  assert.equal(
+    events.some(event => event.type === 'text' && event.delta.includes('轮数上限')),
+    false,
+  )
 })
 
 test('an aborted signal stops the loop without emitting anything', async (t) => {

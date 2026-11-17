@@ -105,7 +105,7 @@
     - id: web-search-chain
       name: '@coridis/web-search-chain'
       config:
-        order: [deepseek, tavily, google, bing]
+        order: [tavily, deepseek, google, bing]
         providers:
           deepseek:
             timeoutMs: 15000

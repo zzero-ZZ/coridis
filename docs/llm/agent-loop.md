@@ -30,5 +30,6 @@ await ctx.fiber.dispose()
 - 当前 `start()`、`runTurn()`、`runStep()`、`status()` 仍是骨架实现；真实运行还需要
   session、tools、system-prompt、`llm` 及其提供者。
 - CLI 目前不经过这个包：`apps/cli/src/tui/chat.ts` 里有一个本地最小循环，直接调用
-  `llm-openai` 的 `stream()`，在模型请求 `web_search` 时执行 Tavily 搜索并回传结果，
-  最多 6 轮、可中止。它只用 `ChatSource` 事件驱动界面，是将来接入本包前的过渡实现。
+  `llm-openai` 的 `stream()`，在模型请求 `web_search` / `web_fetch` 时通过 `ctx.web`
+  执行并回传结果，最多 8 轮、可中止。轮数耗尽后会追加一次不带工具的收尾请求，
+  让模型基于已有信息给出完整结论。它只用 `ChatSource` 事件驱动界面，是将来接入本包前的过渡实现。

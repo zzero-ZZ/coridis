@@ -29,7 +29,7 @@ Tavily / DeepSeek 搜索与 chain 降级、`llm-openai` 的流式请求（含工
 | Web 接缝 | `@coridis/web` | 搜索接口 / fetch 选路 ✅，`searchReady` ⛔ |
 | HTTP 抓取提供者 | `@coridis/web-fetch-http` | 抓取实现 ✅ |
 | Tavily 搜索提供者 | `@coridis/web-search-tavily` | 搜索实现 ✅ |
-| DeepSeek 搜索提供者 | `@coridis/web-search-deepseek` | 搜索实现 ✅（chain 首选） |
+| DeepSeek 搜索提供者 | `@coridis/web-search-deepseek` | 搜索实现 ✅（chain 次选） |
 | `web_search` / `web_fetch` 工具 | `@coridis/tool-web` | 工具声明 ✅，执行实现 ✅ |
 | 组合 bundle | `@coridis/base` | patch 清单 ✅ |
 | Profile 组装与启动 | `@coridis/app-boot` | 类型 / 层次模型 ✅，实现 ⛔ |
@@ -40,7 +40,7 @@ Tavily / DeepSeek 搜索与 chain 降级、`llm-openai` 的流式请求（含工
 ```bash
 ./.local/bin/pnpm install
 ./.local/bin/pnpm run typecheck   # 骨架必须能通过编译
-cp .env.example .env              # 填入 DEEPSEEK_API_KEY；TAVILY_API_KEY 为可选备选
+cp .env.example .env              # 填入 DEEPSEEK_API_KEY；TAVILY_API_KEY 可选（chain 优先）
 
 coridis                           # 终端界面
 coridis -p '你好'                  # 一次性提问，适合管道
@@ -53,11 +53,14 @@ coridis --dump-config             # 只看组合后的插件行
 
 界面直接通过 OpenAI 兼容适配器连接 DeepSeek；没有凭据时回退到模拟源。CLI 启动时
 装配一个真实的 Cordis 上下文：`ctx.web` 挂上 `web-search-chain`
-（DeepSeek → Tavily → Google → Bing）与 `web-fetch-http`，模型按需调用
+（Tavily → DeepSeek → Google → Bing）与 `web-fetch-http`，模型按需调用
 `web_search` / `web_fetch`。至少有一把搜索凭据时这两个工具才对模型可见；
-只有 DeepSeek key 时搜索直接走 DeepSeek，不需要 Tavily。这条循环目前住在 CLI 里：
-最多 6 轮工具调用，Esc 可随时中止（signal 一路传到搜索与抓取），坏参数或提供者失败
-会作为工具错误回传给模型而不是中断对话。插件组合仍只用于 `--dump-config`，
+只有 DeepSeek key 时链会跳过 Tavily 直接走 DeepSeek。这条循环目前住在 CLI 里：
+最多 8 轮工具调用，耗尽后追加一次不带工具的收尾请求，保证用户拿到完整回答；
+Esc 可随时中止（signal 一路传到搜索与抓取），坏参数或提供者失败
+会作为工具错误回传给模型而不是中断对话。每次 `web_fetch` 的正文会写入
+`output/<当天日期>/<host>-<hash>.md`，并在同目录 `index.jsonl` 追加一行；
+非 2xx、空壳和连接失败也会记录失败原因。插件组合仍只用于 `--dump-config`，
 通用的 `@coridis/agent-loop` 尚未实现。
 
 ## 目录结构
