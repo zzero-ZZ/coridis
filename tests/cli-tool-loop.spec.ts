@@ -33,6 +33,7 @@ const SAMPLE: readonly WebSearchSource[] = [
   { title: 'Cordis 文档', url: 'https://cordis.example/docs', summary: '插件框架说明' },
 ]
 const SAMPLE_PAGE = '腾讯体育热搜榜'
+const SAMPLE_PAGE_RESULT = `[HTTP 200]\n\n${SAMPLE_PAGE}`
 
 const TOOL_CONFIG: Required<ToolWebConfig> = {
   search: true,
@@ -61,7 +62,7 @@ class FakeFetchProvider implements WebFetchProvider {
   readonly id = 'fake-fetch'
   readonly requests: WebFetchRequest[] = []
 
-  constructor(private readonly body: string = SAMPLE_PAGE) {}
+  constructor(private readonly overrides: Partial<WebFetchResult> = {}) {}
 
   available(): boolean {
     return true
@@ -69,7 +70,13 @@ class FakeFetchProvider implements WebFetchProvider {
 
   async fetch(request: WebFetchRequest): Promise<WebFetchResult> {
     this.requests.push(request)
-    return { url: request.url, status: 200, contentType: 'text/plain', body: this.body }
+    return {
+      url: request.url,
+      status: 200,
+      contentType: 'text/plain',
+      body: SAMPLE_PAGE,
+      ...this.overrides,
+    }
   }
 }
 
@@ -195,7 +202,7 @@ test('the loop searches, fetches a source, and streams the cited answer', async 
     { type: 'tool', phase: 'start', name: 'web_search', detail: '检索 「cordis 插件」' },
     { type: 'tool', phase: 'end', name: 'web_search', detail: '1 条来源' },
     { type: 'tool', phase: 'start', name: 'web_fetch', detail: '读取 https://cordis.example/docs' },
-    { type: 'tool', phase: 'end', name: 'web_fetch', detail: `正文 ${SAMPLE_PAGE.length} 字` },
+    { type: 'tool', phase: 'end', name: 'web_fetch', detail: `正文 ${SAMPLE_PAGE_RESULT.length} 字` },
     { type: 'text', delta: '查到了：' },
     { type: 'text', delta: '见 https://cordis.example/docs' },
     { type: 'done' },
@@ -227,7 +234,7 @@ test('the loop searches, fetches a source, and streams the cited answer', async 
 
   // After the fetch round the model sees the page body as the tool result.
   const third = server.bodies[2] as { messages?: { role: string; content: string }[] }
-  const page = third.messages?.find(message => message.role === 'tool' && message.content === SAMPLE_PAGE)
+  const page = third.messages?.find(message => message.role === 'tool' && message.content === SAMPLE_PAGE_RESULT)
   assert.ok(page !== undefined)
 
   assert.deepEqual(web.search.requests, [{ queries: ['cordis 插件'], maxResults: 3 }])
@@ -282,8 +289,8 @@ test('the loop stops after MAX_TOOL_ROUNDS and tells the model to wrap up', asyn
   })
 
   const events = await collect(source, '一直搜')
-  assert.equal(server.bodies.length, 4)
-  assert.equal(web.search.requests.length, 3)
+  assert.equal(server.bodies.length, 6)
+  assert.equal(web.search.requests.length, 5)
   assert.deepEqual(events.at(-2), {
     type: 'text',
     delta: '（已达到工具调用轮数上限，先说明目前掌握的信息。）',
@@ -454,6 +461,76 @@ test('a DeepSeek key alone mounts the chain-backed web tools', async (t) => {
 
   const source = await createLlmChatSource({ apiKeyEnv: KEY_ENV, model: 'test-model' })
   assert.deepEqual(source.tools, ['web_search', 'web_fetch'])
+})
+
+test('web_search shows the site name so the model can judge authority', async (t) => {
+  const web = await makeWeb(new FakeSearchProvider(async () => ({
+    sources: [{
+      title: '官方公告',
+      url: 'https://club.example/news',
+      siteName: 'Example FC',
+      summary: '伤停名单',
+    }],
+  })))
+  t.after(() => web.ctx.fiber.dispose())
+
+  const outcome = await executeTool(
+    toolsOf(web.ctx),
+    { id: ToolCallId('call_site'), name: 'web_search', arguments: '{"queries":["伤停"]}' },
+    new AbortController().signal,
+  )
+  assert.equal(outcome.isError, false)
+  assert.equal(outcome.text, '- [官方公告](https://club.example/news) · Example FC\n  伤停名单')
+})
+
+test('web_fetch prefixes the status and flags pages that are not article text', async () => {
+  const cases: Array<{
+    status: number
+    contentType: string
+    body: string
+    expected: RegExp
+  }> = [
+    {
+      status: 403,
+      contentType: 'text/html',
+      body: '<html><body>Forbidden</body></html>',
+      expected: /^\[HTTP 403 · 站点拒绝抓取，换一个来源重试\]\n\nForbidden$/,
+    },
+    {
+      status: 202,
+      contentType: 'text/html',
+      body: '<html><body>challenge</body></html>',
+      expected: /^\[HTTP 202 · 返回的是校验页不是正文，换一个来源重试\]/,
+    },
+    {
+      status: 200,
+      contentType: 'text/html',
+      body: '<html><body><p>加载中</p></body></html>',
+      expected: /^\[HTTP 200 · 正文疑似空壳/,
+    },
+    {
+      status: 200,
+      contentType: 'text/plain',
+      body: SAMPLE_PAGE,
+      expected: /^\[HTTP 200\]\n\n腾讯体育热搜榜$/,
+    },
+  ]
+
+  for (const item of cases) {
+    const web = await makeWeb(undefined, new FakeFetchProvider({
+      status: item.status,
+      contentType: item.contentType,
+      body: item.body,
+    }))
+    const outcome = await executeTool(
+      toolsOf(web.ctx),
+      { id: ToolCallId('call_status'), name: 'web_fetch', arguments: '{"url":"https://example.com/a"}' },
+      new AbortController().signal,
+    )
+    await web.ctx.fiber.dispose()
+    assert.equal(outcome.isError, false)
+    assert.match(outcome.text, item.expected)
+  }
 })
 
 function restoreEnv(name: string, value: string | undefined): void {

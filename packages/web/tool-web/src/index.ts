@@ -10,6 +10,7 @@ import z from 'schemastery'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { htmlToText, truncate } from '@coridis/web'
+import type { WebFetchResult } from '@coridis/web'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'tool-web'
@@ -84,12 +85,15 @@ export const webSearchToolSpec: ToolSpec = {
     },
     render: (_args, value) => {
       const { results } = value as {
-        results: Array<{ title: string; url: string; excerpt?: string }>
+        results: Array<{ title: string; url: string; excerpt?: string; siteName?: string }>
       }
       return [{
         type: 'text',
         text: results
-          .map(result => `- [${result.title}](${result.url})${result.excerpt ? `\n  ${result.excerpt}` : ''}`)
+          .map(result => {
+            const site = result.siteName ? ` · ${result.siteName}` : ''
+            return `- [${result.title}](${result.url})${site}${result.excerpt ? `\n  ${result.excerpt}` : ''}`
+          })
           .join('\n'),
       }]
     },
@@ -142,6 +146,9 @@ export function createWebSearchTool(ctx: Context, config: Required<Config>): Too
         results: result.sources.slice(0, maxResults).map(source => ({
           title: source.title,
           url: source.url,
+          // Carried for `render` only: the output schema stays unchanged, but
+          // the model needs the site name to judge authority.
+          ...(source.siteName ? { siteName: source.siteName } : {}),
           ...(source.summary ? { excerpt: source.summary } : {}),
         })),
       }
@@ -160,7 +167,7 @@ export function createWebFetchTool(ctx: Context, config: Required<Config>): Tool
     async execute(args: unknown, exec: ToolRunContext) {
       const { url, maxBytes } = parseFetchArgs(args, config)
       const result = await ctx.web.fetch({ url, maxBytes }, exec.signal)
-      return { content: renderBody(result.contentType, result.body, maxBytes) }
+      return { content: withFetchNotice(result, maxBytes) }
     },
   }
 }
@@ -223,6 +230,34 @@ function parseFetchArgs(args: unknown, config: Required<Config>): FetchArgs {
     maxBytes = Math.min(value.maxBytes, config.fetchMaxBytes)
   }
   return { url: parsed.toString(), maxBytes }
+}
+
+/**
+ * Render a fetch result with its HTTP status in front. The status is the only
+ * signal that tells the model whether it read an article, a challenge page, or
+ * an error body — without it the model mistakes a 403 or a JS shell for content.
+ */
+function withFetchNotice(result: WebFetchResult, maxBytes: number): string {
+  const text = renderBody(result.contentType, result.body, maxBytes)
+  const hint = fetchHint(result.status, result.contentType.toLowerCase(), text)
+  return `[HTTP ${result.status}${hint === undefined ? '' : ` · ${hint}`}]\n\n${text}`
+}
+
+/** Why a response cannot be trusted as article text, when it cannot. */
+function fetchHint(status: number, contentType: string, text: string): string | undefined {
+  // 202 is a 2xx status, but anti-bot challenge pages commonly use it.
+  if (status === 202) return '返回的是校验页不是正文，换一个来源重试'
+  if (status < 200 || status >= 300) {
+    if (status === 401 || status === 403) return '站点拒绝抓取，换一个来源重试'
+    if (status === 404 || status === 410) return '页面不存在，换一个来源重试'
+    if (status === 429) return '请求过于频繁，换一个来源或稍后重试'
+    return '请求未成功，换一个来源重试'
+  }
+  if (text === '') return '正文为空，换一个来源重试'
+  if (text.length < 200 && contentType.includes('text/html')) {
+    return '正文疑似空壳 · 页面可能靠 JS 渲染，建议换源或改用搜索摘要'
+  }
+  return undefined
 }
 
 /** Turn a fetched body into model-readable text. */

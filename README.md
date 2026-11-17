@@ -56,7 +56,7 @@ coridis --dump-config             # 只看组合后的插件行
 （DeepSeek → Tavily → Google → Bing）与 `web-fetch-http`，模型按需调用
 `web_search` / `web_fetch`。至少有一把搜索凭据时这两个工具才对模型可见；
 只有 DeepSeek key 时搜索直接走 DeepSeek，不需要 Tavily。这条循环目前住在 CLI 里：
-最多 4 轮工具调用，Esc 可随时中止（signal 一路传到搜索与抓取），坏参数或提供者失败
+最多 6 轮工具调用，Esc 可随时中止（signal 一路传到搜索与抓取），坏参数或提供者失败
 会作为工具错误回传给模型而不是中断对话。插件组合仍只用于 `--dump-config`，
 通用的 `@coridis/agent-loop` 尚未实现。
 

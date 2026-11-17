@@ -90,7 +90,15 @@ function defaultSystem(model: string, search: boolean): string {
   if (search) {
     lines.push(
       '答案依赖最新或外部信息时，先调用 web_search 工具，再基于结果回答。',
+      '搜索一到两次拿到候选来源即可，不要重复发起相同或近似的查询。',
       '搜索结果只有标题和摘要；需要正文、榜单或表格时，用 web_fetch 打开具体页面。',
+      '挑两到三个不同域名或站点的来源分别用 web_fetch 读取正文再交叉核对；不要只用搜索摘要下结论。',
+      '选源准则：优先原发与权威来源（官方联赛/俱乐部、通讯社、主流媒体的原发报道，优先于门户转载、聚合站和自媒体）；同一事件有多个版本时，引用最早发布或最权威的那个。',
+      '至少用两个独立来源交叉验证后再下结论；只有一个来源时，明确说明“仅单一来源，未交叉验证”。',
+      '时效优先：先看最新报道；涉及“今天/最新”的问题，抓不到当天数据就直说，不要用旧数据冒充。',
+      '不要限定语言或国别：中文源、英文源都可以；用用户提问的语言回答，引用外文来源时保留原标题。',
+      '需要时可以用 site: 语法限定站点，这只是可选手段，不要默认某几个固定网站。',
+      'web_fetch 结果开头的 [HTTP ...] 是抓取状态；标为非 2xx、校验页或空壳时，应换一个来源，不要把它当正文。',
       '长页面先看摘要判断是否值得读，不要把整页内容都塞进回答。',
       '回答里用完整 URL 标出引用来源；只引用工具返回过的链接，不要编造；页面拿不到就直说。',
     )
@@ -104,8 +112,11 @@ export function llmCredentialsPresent(apiKeyEnv: string = DEFAULT_KEY_ENV): bool
   return value !== undefined && value !== ''
 }
 
-/** One model request per round; enough for a search, a fetch, and the answer. */
-const MAX_TOOL_ROUNDS = 4
+/**
+ * One model request per round. Six leaves room for a search, two or three page
+ * reads, and the final answer; four cut off cross-checking mid-turn.
+ */
+const MAX_TOOL_ROUNDS = 6
 /** Matches `tool-web`'s default source cap. */
 const DEFAULT_SEARCH_RESULTS = 8
 /** Per-page ceiling handed to the fetch tool; keeps a page from flooding context. */
