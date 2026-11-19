@@ -23,6 +23,7 @@ import type { ToolDefinition, ToolExecutionResult } from '@deepseek-ai/dsh-tools
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import type { ScopeKey } from '@deepseek-ai/dsh-scope'
+import { authDirectory } from '../auth.ts'
 import { DEFAULT_PRESET_NAME, resolvePreset } from './preset.ts'
 import type { AgentPreset } from './preset.ts'
 import { clipText } from './text.ts'
@@ -178,6 +179,7 @@ async function createWebContext(order: readonly string[]): Promise<Context> {
     timeoutMs: 30_000,
     maxBytes: 1_000_000,
     userAgent: BROWSER_USER_AGENT,
+    authDir: authDirectory(),
   })
   await ctx.plugin(ChainPlugin, { order: [...order], providers: {} })
   return ctx
@@ -212,6 +214,7 @@ function fetchContext(): Promise<Context> {
       timeoutMs: 30_000,
       maxBytes: 1_000_000,
       userAgent: BROWSER_USER_AGENT,
+      authDir: authDirectory(),
     })
     return ctx
   })().catch((error: unknown) => {

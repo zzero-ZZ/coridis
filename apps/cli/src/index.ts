@@ -6,6 +6,7 @@
 
 import { readFileSync } from 'node:fs'
 import { launch } from '@coridis/app-boot'
+import { runAuthCommand } from './auth.ts'
 import { loadDotEnv } from './env.ts'
 import { runTui } from './tui/app.ts'
 import { selectChatSource } from './tui/chat.ts'
@@ -33,6 +34,7 @@ const USAGE = `用法: coridis [选项] [-- <prompt>]
       --home <dir>         覆盖 coridis home 目录（默认 ~/.coridis）
       --patch <file>       最后应用一层 patch 文件
       --dump-config        打印组合后的插件行并退出
+      auth <host>          保存该站点的 Cookie，供 web_fetch 读取登录页
   -h, --help               显示本帮助并退出
   --                       其后的所有参数拼成一个 prompt
 `
@@ -89,6 +91,12 @@ export function parseArgv(argv: readonly string[]): CliOptions {
 export async function main(argv: readonly string[]): Promise<void> {
   // The credential usually lives in `.env`; an exported variable still wins.
   loadDotEnv()
+  // `auth` is a subcommand, not a prompt: it must reach its own parser before
+  // unknown-argument rejection sees the host.
+  if (argv[0] === 'auth') {
+    process.exitCode = await runAuthCommand(argv.slice(1))
+    return
+  }
   const options = parseArgv(argv)
 
   if (options.dumpConfig) {

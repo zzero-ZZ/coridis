@@ -7,4 +7,6 @@ lib/
 coverage/
 .env
 .env.local
+# Local state: presets, sessions, and the auth cookie jar.
+.coridis/
 dist/
