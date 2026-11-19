@@ -8,8 +8,7 @@
 > 和一处必须改的硬编码。
 >
 > **P0 状态（2026-11-16）**：接缝可选字段、`@coridis/web-search-deepseek`、chain 工厂表、
-> bundle 装配与离线测试均已落地；CLI 已改为通过 `ctx.web` 走 chain + `web-fetch-http`，
-> `web_fetch` 也对模型开放。`web-fetch-deepseek` 与 `intent` 透传仍属 P1。
+> bundle 装配与离线测试均已落地；`web-fetch-deepseek` 与 `intent` 透传仍属 P1。
 
 ---
 
