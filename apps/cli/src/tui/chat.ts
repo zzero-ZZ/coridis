@@ -16,9 +16,19 @@ import WebRuntime from '@coridis/web'
 import * as HttpFetchPlugin from '@coridis/web-fetch-http'
 import * as ChainPlugin from '@coridis/web-search-chain'
 import { createAssistantMessage, createToolResultMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
-import type { GenerateOptions, ToolCallBlock } from '@deepseek-ai/dsh-llm'
-import type { ToolDefinition, ToolExecutionToken, ToolRunContext } from '@deepseek-ai/dsh-tools'
+import type { GenerateOptions, ToolCallBlock, ToolSchema } from '@deepseek-ai/dsh-llm'
+import ToolsService from '@deepseek-ai/dsh-tools'
+import type { ToolDefinition, ToolExecutionResult } from '@deepseek-ai/dsh-tools'
+import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import { clipText } from './text.ts'
+import {
+  CliToolExecutor,
+  contentText,
+  describeError,
+  toolCallDetail,
+  toolResultDetail,
+  withCliPresentation,
+} from './tool-executor.ts'
 
 export interface ChatMessage {
   role: 'user' | 'assistant'
@@ -205,6 +215,26 @@ function searchConfigured(): boolean {
   return llmCredentialsPresent(DEFAULT_KEY_ENV) || llmCredentialsPresent('TAVILY_API_KEY')
 }
 
+/**
+ * Bind the web tools to core's registry and executor seam on the same context
+ * that owns `ctx.web`. Registration follows the plugin tree, so disposing the
+ * context releases both the tools and the executor selection.
+ */
+async function mountTools(
+  ctx: Context,
+  tools: readonly ToolDefinition[],
+): Promise<readonly ToolSchema[]> {
+  // ToolsService injects systemPrompt; the CLI does not assemble a prompt yet,
+  // so the service is mounted only to satisfy the registry's provider.
+  await ctx.plugin(SystemPrompt, {})
+  await ctx.plugin(ToolsService)
+  for (const tool of tools) {
+    ctx.effect(() => ctx.tools.register(tool), `coridis.tools.register(${tool.name})`)
+  }
+  ctx.tools.setExecutor(new CliToolExecutor(new Map(tools.map(tool => [tool.name, tool]))))
+  return ctx.tools.schemas()
+}
+
 /** Build the source that streams real completions from an OpenAI-compatible route. */
 export async function createLlmChatSource(options: LlmSourceOptions = {}): Promise<ChatSource> {
   const model = options.model ?? DEFAULT_MODEL
@@ -212,8 +242,14 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
   const web = options.web ?? (searchConfigured() ? await createWebContext() : undefined)
   const tools: ToolDefinition[] = web === undefined
     ? []
-    : [createWebSearchTool(web, WEB_TOOL_CONFIG), createWebFetchTool(web, WEB_TOOL_CONFIG)]
-  const executors = new Map(tools.map(tool => [tool.name, tool]))
+    : [
+      // Local presentation keeps the status line's wording here; tool-web keeps
+      // owning the model contract.
+      withCliPresentation(createWebSearchTool(web, WEB_TOOL_CONFIG)),
+      withCliPresentation(createWebFetchTool(web, WEB_TOOL_CONFIG)),
+    ]
+  const toolsByName = new Map(tools.map(tool => [tool.name, tool]))
+  const schemas = web === undefined ? undefined : await mountTools(web, tools)
   const system = options.system ?? defaultSystem(model, tools.length > 0)
   const adapter = new OpenAiCompatibleAdapter({
     provider: 'openai-compatible',
@@ -243,7 +279,7 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
             system,
             signal,
             messages: history,
-            ...(tools.length === 0 ? {} : { tools }),
+            ...(schemas === undefined ? {} : { tools: [...schemas] }),
           }
 
           let text = ''
@@ -276,10 +312,25 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
             source: { provider: 'openai-compatible', model },
           }))
 
+          // The model can only call tools when the registry exists; bail out
+          // rather than dereference a missing context if that ever changes.
+          if (web === undefined) return
           for (const call of calls) {
             if (signal.aborted) return
-            yield { type: 'tool', phase: 'start', name: call.name, detail: toolCallDetail(call) }
-            const outcome = await executeTool(executors, call, signal)
+            const tool = toolsByName.get(call.name)
+            yield {
+              type: 'tool',
+              phase: 'start',
+              name: call.name,
+              detail: toolCallDetail(tool, call.arguments),
+            }
+            // One call per batch preserves start/end interleaving in the view;
+            // execution still goes through core's executor seam.
+            const batch = await web.tools.execute({ calls: [call], signal })
+            const result = batch.results[0]?.result
+            const outcome = result === undefined
+              ? failure(`${call.name} failed: executor returned no result`)
+              : await settleToolOutcome(tool, call, result)
             if (signal.aborted) return
             yield { type: 'tool', phase: 'end', name: call.name, detail: outcome.detail }
             history.push(createToolResultMessage({
@@ -336,9 +387,9 @@ export interface ToolOutcome {
 }
 
 /**
- * Execute one model-requested tool call. Malformed arguments and provider
- * failures become an error result instead of throwing, so the model can see
- * the mistake and the loop keeps its turn.
+ * Execute one model-requested tool call through the CLI executor. Kept for
+ * callers that hold a tool map directly (`/fetch` in the view and the offline
+ * tests); the model loop goes through `ctx.tools.execute()` instead.
  */
 export async function executeTool(
   tools: ReadonlyMap<string, ToolDefinition>,
@@ -346,46 +397,51 @@ export async function executeTool(
   signal: AbortSignal,
   options: { saveSuspicious?: boolean } = {},
 ): Promise<ToolOutcome> {
-  const tool = tools.get(call.name)
-  if (tool === undefined) return failure(`unknown tool: ${call.name}`)
+  const presented = new Map(
+    [...tools].map(([name, tool]) => [name, withCliPresentation(tool)] as const),
+  )
+  const batch = await new CliToolExecutor(presented).execute({
+    calls: [{ type: 'tool-call', id: call.id, name: call.name, arguments: call.arguments }],
+    signal,
+  })
+  const result = batch.results[0]?.result
+  if (result === undefined) return failure(`${call.name} failed: executor returned no result`)
+  return await settleToolOutcome(presented.get(call.name), call, result, options)
+}
 
-  let args: unknown
-  try {
-    args = JSON.parse(call.arguments)
-  } catch {
-    return failure('arguments are not valid JSON')
+/**
+ * Turn one core tool result into the view's outcome: rendered text, status
+ * detail from the tool's presentation, and the page artifact for `web_fetch`.
+ */
+async function settleToolOutcome(
+  tool: ToolDefinition | undefined,
+  call: Pick<ToolCallBlock, 'id' | 'name' | 'arguments'>,
+  result: ToolExecutionResult,
+  options: { saveSuspicious?: boolean } = {},
+): Promise<ToolOutcome> {
+  const text = contentText(result.content)
+  const args = parseArguments(call.arguments)
+  const detail = toolResultDetail(tool, args, result)
+
+  let file: string | undefined
+  if (call.name === 'web_fetch') {
+    try {
+      if (result.isError) await recordFetchError(args, text)
+      else file = await recordFetch(args, text, options)
+    } catch (error) {
+      // A full disk must not turn a successful read into a failed tool call.
+      process.stderr.write(`[coridis] 抓取落盘失败: ${describeError(error)}\n`)
+    }
   }
+  return { text, detail, isError: result.isError, ...(file === undefined ? {} : { file }) }
+}
 
+/** Parsed arguments for presentation and persistence; malformed JSON has none. */
+function parseArguments(argumentsText: string): unknown {
   try {
-    const value = await tool.execute(args, runContext(call, args, signal))
-    // Render through the definition's own output contract instead of keeping a
-    // second copy of tool-web's formatting here.
-    const text = tool.output
-      .render(args, value as Parameters<typeof tool.output.render>[1])
-      .map(block => block.type === 'text' ? block.text : '')
-      .join('\n')
-      .trim()
-    if (text === '') return failure(`${call.name} returned no content`)
-    if (call.name === 'web_fetch') {
-      try {
-        const file = await recordFetch(args, text, options)
-        return { text, detail: summarize(call.name, value), isError: false, ...(file === undefined ? {} : { file }) }
-      } catch (error) {
-        // A full disk must not turn a successful read into a failed tool call.
-        process.stderr.write(`[coridis] 抓取落盘失败: ${describeError(error)}\n`)
-      }
-    }
-    return { text, detail: summarize(call.name, value), isError: false }
-  } catch (error) {
-    const message = `${call.name} failed: ${describeError(error)}`
-    if (call.name === 'web_fetch') {
-      try {
-        await recordFetchError(args, message)
-      } catch (writeError) {
-        process.stderr.write(`[coridis] 抓取落盘失败: ${describeError(writeError)}\n`)
-      }
-    }
-    return failure(message)
+    return JSON.parse(argumentsText)
+  } catch {
+    return undefined
   }
 }
 
@@ -517,70 +573,8 @@ function firstLine(body: string): string | undefined {
   return undefined
 }
 
-/**
- * tool-web only reads `signal`; the remaining fields belong to the agent loop
- * that is not wired yet, so the CLI supplies inert stand-ins to reuse the real
- * tool bodies.
- */
-function runContext(
-  call: Pick<ToolCallBlock, 'id' | 'name'>,
-  args: unknown,
-  signal: AbortSignal,
-): ToolRunContext {
-  return {
-    callId: call.id,
-    rootCallId: call.id,
-    name: call.name,
-    arguments: args,
-    signal,
-    token: Symbol('cli-tool-loop') as ToolExecutionToken,
-    deferContext() {},
-    concludeTurn() {},
-  }
-}
-
-/** One-line status for the TUI, derived from the tool's structured result. */
-function summarize(name: string, value: unknown): string {
-  if (name === 'web_search') {
-    const results = (value as { results?: unknown }).results
-    return Array.isArray(results) ? `${results.length} 条来源` : '已完成'
-  }
-  if (name === 'web_fetch') {
-    const content = (value as { content?: unknown }).content
-    return typeof content === 'string' ? `正文 ${content.length} 字` : '已读取'
-  }
-  return '已完成'
-}
-
 function failure(message: string): ToolOutcome {
   return { text: message, detail: message, isError: true }
-}
-
-/** Show the tool's target in the status line; fall back to the raw arguments. */
-function toolCallDetail(call: Pick<ToolCallBlock, 'arguments'>): string {
-  try {
-    const parsed = JSON.parse(call.arguments) as {
-      queries?: unknown
-      url?: unknown
-      freshness?: unknown
-    }
-    if (Array.isArray(parsed.queries) && parsed.queries.length > 0) {
-      // Showing the window keeps "why is this result from last week" visible in
-      // the status line instead of hidden inside the request body.
-      const window = typeof parsed.freshness === 'string' ? ` · 近 ${parsed.freshness}` : ''
-      return `检索 ${parsed.queries
-        .filter((query): query is string => typeof query === 'string')
-        .map(query => `「${clipText(query, 24)}」`)
-        .join(' ')}${window}`
-    }
-    if (typeof parsed.url === 'string' && parsed.url !== '') {
-      return `读取 ${clipText(parsed.url, 60)}`
-    }
-  } catch {
-    // Malformed arguments are reported by the executor; the status line can
-    // still show them verbatim.
-  }
-  return clipText(call.arguments, 60) === '' ? '（无参数）' : clipText(call.arguments, 60)
 }
 
 /** Pick the real route when a credential exists, otherwise the offline mock. */
@@ -599,14 +593,6 @@ export async function selectChatSource(): Promise<ChatSource> {
     `${DEFAULT_KEY_ENV} 未设置（可在仓库根目录 .env 中填写），回退到模拟源\n`,
   )
   return createMockChatSource()
-}
-
-function describeError(error: unknown): string {
-  if (!(error instanceof Error)) return String(error)
-  // An empty cause message (e.g. `fetch failed` wrapping an empty error) would
-  // otherwise print as a dangling " · ".
-  const detail = error.cause instanceof Error ? error.cause.message : ''
-  return detail === '' ? error.message : `${error.message} · ${detail}`
 }
 
 /* ------------------------------------------------------------------------- *
