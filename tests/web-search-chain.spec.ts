@@ -11,7 +11,68 @@ import type { AddressInfo } from 'node:net'
 import test from 'node:test'
 import { Context } from 'cordis'
 import WebRuntime from '@coridis/web'
+import type { WebSearchProvider, WebSearchSource } from '@coridis/web'
 import * as ChainPlugin from '@coridis/web-search-chain'
+import { ChainSearchProvider } from '@coridis/web-search-chain'
+
+/** A child provider that answers with a fixed batch and no network. */
+function fake(id: string, sources: WebSearchSource[]): WebSearchProvider {
+  return {
+    id,
+    available: () => true,
+    search: async () => ({ sources }),
+  }
+}
+
+test('an off-topic batch falls through instead of short-circuiting the chain', async () => {
+  const logs: string[] = []
+  const chain = new ChainSearchProvider([
+    fake('tavily', [{
+      title: '某明星出席品牌活动',
+      url: 'https://news.example/1',
+      summary: '娱乐新闻，与问题无关。',
+    }]),
+    fake('deepseek', [{
+      title: '蔡徐坤二阶段功法是什么梗',
+      url: 'https://baike.example/2',
+      summary: '网络流行语的出处与用法。',
+    }]),
+  ], message => logs.push(message))
+
+  const result = await chain.search({ queries: ['蔡徐坤二阶段功法'] })
+
+  assert.equal(result.sources[0]?.url, 'https://baike.example/2')
+  assert.ok(logs.some(line => line.includes('tavily off-topic')), logs.join('\n'))
+  assert.ok(logs.some(line => line.includes('deepseek hit')), logs.join('\n'))
+})
+
+test('when every provider is off-topic the chain returns the best batch, not empty', async () => {
+  const logs: string[] = []
+  const chain = new ChainSearchProvider([
+    fake('a', [{ title: '完全无关的新闻', url: 'https://a.example/1' }]),
+    fake('b', [
+      { title: '另一条不相干的报道', url: 'https://b.example/1' },
+      { title: '还有一条', url: 'https://b.example/2' },
+    ]),
+  ], message => logs.push(message))
+
+  const result = await chain.search({ queries: ['量子纠缠入门'] })
+
+  // Equal hit counts keep the earlier provider: preference order still breaks
+  // the tie when no batch is relevant.
+  assert.deepEqual(result.sources.map(source => source.url), ['https://a.example/1'])
+  assert.ok(logs.some(line => line.includes('best-effort')), logs.join('\n'))
+})
+
+test('a query with no judgeable terms accepts the first non-empty batch', async () => {
+  const chain = new ChainSearchProvider([
+    fake('a', [{ title: 'Anything', url: 'https://a.example/1' }]),
+    fake('b', [{ title: 'Other', url: 'https://b.example/1' }]),
+  ])
+
+  const result = await chain.search({ queries: ['how to'] })
+  assert.deepEqual(result.sources.map(source => source.url), ['https://a.example/1'])
+})
 
 test('chain dispatches to tavily and returns its sources', async () => {
   const savedKey = process.env.TAVILY_API_KEY

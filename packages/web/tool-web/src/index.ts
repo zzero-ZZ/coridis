@@ -45,7 +45,10 @@ export const webSearchToolSpec: ToolSpec = {
   name: 'web_search',
   description:
     'Search the public web. Returns titled sources with URLs and short excerpts. '
-    + 'Prefer several focused queries over one broad query.',
+    + 'Prefer several focused queries over one broad query. '
+    + 'When asking about a meme, slang, or an online event, put words like '
+    + '"什么梗", "出处", or "百科" in the query; community sites, wikis, and '
+    + 'video pages are valid sources for those questions.',
   parameters: {
     type: 'object',
     properties: {

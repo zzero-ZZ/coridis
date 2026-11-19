@@ -167,8 +167,11 @@ const WEB_TOOL_CONFIG: Required<ToolWebConfig> = {
  * Mount the CLI's web stack: the chain as the single search provider, plus the
  * local HTTP fetch. Mounting the chain's children individually as well would
  * leave five usable search providers and make `ctx.web` selection ambiguous.
+ *
+ * The order comes from the preset, so news and default can disagree about
+ * which backend reads a Chinese question best without a second web stack.
  */
-async function createWebContext(): Promise<Context> {
+async function createWebContext(order: readonly string[]): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(WebRuntime, { searchProvider: 'chain', fetchProvider: 'http' })
   await ctx.plugin(HttpFetchPlugin, {
@@ -176,11 +179,22 @@ async function createWebContext(): Promise<Context> {
     maxBytes: 1_000_000,
     userAgent: BROWSER_USER_AGENT,
   })
-  await ctx.plugin(ChainPlugin, {
-    order: ['tavily', 'deepseek', 'google', 'bing'],
-    providers: {},
-  })
+  await ctx.plugin(ChainPlugin, { order: [...order], providers: {} })
   return ctx
+}
+
+/** The two web tools bound to one web context, keyed by tool name. */
+function createTools(web: Context): Map<string, ToolDefinition> {
+  const available = new Map<string, ToolDefinition>()
+  for (const tool of [
+    // Local presentation keeps the status line's wording here; tool-web keeps
+    // owning the model contract.
+    withCliPresentation(createWebSearchTool(web, WEB_TOOL_CONFIG)),
+    withCliPresentation(createWebFetchTool(web, WEB_TOOL_CONFIG)),
+  ]) {
+    available.set(tool.name, tool)
+  }
+  return available
 }
 
 let manualFetchContext: Promise<Context> | undefined
@@ -230,6 +244,19 @@ const ScopeServices = {
 }
 
 /**
+ * One web stack plus the services host its preset scopes bind to. A preset
+ * switch rebuilds this because the chain's try order is part of the preset; a
+ * caller-supplied web context (tests, embedded use) is shared and never owned.
+ */
+interface PresetStack {
+  readonly web?: Context
+  readonly services?: Context
+  readonly available: ReadonlyMap<string, ToolDefinition>
+  /** True when this stack created `web` and must dispose it on switch. */
+  readonly owned: boolean
+}
+
+/**
  * One mounted preset. The preset scope owns the tools and the executor; the
  * agent scope sits below it (`bindScopeParent`), so a later per-agent override
  * can shadow the preset without editing it.
@@ -239,6 +266,7 @@ interface ActivePreset {
   readonly tools: readonly ToolDefinition[]
   readonly byName: ReadonlyMap<string, ToolDefinition>
   readonly schemas: readonly ToolSchema[]
+  readonly stack: PresetStack
   readonly agentKey?: Agent
   readonly agent?: ReturnType<typeof createScope>
   readonly container?: ReturnType<typeof createScope>
@@ -253,22 +281,39 @@ async function mountServices(ctx: Context): Promise<Context> {
   return ctx.plugin(ScopeServices).ctx
 }
 
-/** Compose one preset's allowlist into scopes; no I/O, safe to call per switch. */
-function activatePreset(
+/**
+ * Build the web stack one preset runs on. The chain order is fixed at mount
+ * time, so a preset with a different order needs its own context; the old one
+ * is disposed on switch.
+ */
+async function createStack(
   preset: AgentPreset,
-  available: ReadonlyMap<string, ToolDefinition>,
-  services: Context | undefined,
-): ActivePreset {
+  shared: PresetStack | undefined,
+): Promise<PresetStack> {
+  if (shared !== undefined) return shared
+  if (!searchConfigured()) return { available: new Map(), owned: false }
+  const web = await createWebContext(preset.searchOrder)
+  try {
+    return { web, services: await mountServices(web), available: createTools(web), owned: true }
+  } catch (error) {
+    // A half-mounted context would keep providers alive for nothing.
+    await web.fiber.dispose()
+    throw error
+  }
+}
+
+/** Compose one preset's allowlist into scopes; no I/O, safe to call per switch. */
+function activatePreset(preset: AgentPreset, stack: PresetStack): ActivePreset {
   const tools = preset.tools
-    .map(name => available.get(name))
+    .map(name => stack.available.get(name))
     .filter((tool): tool is ToolDefinition => tool !== undefined)
   const byName = new Map(tools.map(tool => [tool.name, tool]))
   // Without `ctx.web` there is no registry to bind: the preset still names a
   // mode, but every tool is unavailable.
-  if (services === undefined) return { preset, tools: [], byName, schemas: [] }
+  if (stack.services === undefined) return { preset, tools: [], byName, schemas: [], stack }
 
   const containerKey: ScopeKey = {}
-  const container = createScope(services, containerKey)
+  const container = createScope(stack.services, containerKey)
   for (const tool of tools) container.ctx.tools.register(tool)
   // An empty executor still marks the scope as composed, so a stray call fails
   // as "unknown tool" instead of reaching another preset's executor.
@@ -277,12 +322,13 @@ function activatePreset(
   // `execute()` types its routing key as `Agent`, but selection only needs the
   // object identity `scopeChainOf` walks; this CLI loop has no registry Agent.
   const agentKey = {} as Agent
-  const agent = createScope(services, agentKey, { parent: containerKey })
+  const agent = createScope(stack.services, agentKey, { parent: containerKey })
   return {
     preset,
     tools,
     byName,
-    schemas: services.tools.schemas(agentKey),
+    schemas: stack.services.tools.schemas(agentKey),
+    stack,
     agentKey,
     agent,
     container,
@@ -293,27 +339,25 @@ function activatePreset(
 async function disposePreset(active: ActivePreset): Promise<void> {
   await active.agent?.dispose()
   await active.container?.dispose()
+  if (active.stack.owned) await active.stack.web?.fiber.dispose()
 }
 
 /** Build the source that streams real completions from an OpenAI-compatible route. */
 export async function createLlmChatSource(options: LlmSourceOptions = {}): Promise<ChatSource> {
   const model = options.model ?? DEFAULT_MODEL
   const apiKeyEnv = options.apiKeyEnv ?? DEFAULT_KEY_ENV
-  const web = options.web ?? (searchConfigured() ? await createWebContext() : undefined)
-  const available = new Map<string, ToolDefinition>()
-  if (web !== undefined) {
-    for (const tool of [
-      // Local presentation keeps the status line's wording here; tool-web keeps
-      // owning the model contract.
-      withCliPresentation(createWebSearchTool(web, WEB_TOOL_CONFIG)),
-      withCliPresentation(createWebFetchTool(web, WEB_TOOL_CONFIG)),
-    ]) {
-      available.set(tool.name, tool)
-    }
-  }
-  const services = web === undefined ? undefined : await mountServices(web)
+  // Caller-supplied web stacks are shared across presets: their provider set,
+  // not the CLI chain order, decides routing.
+  const shared: PresetStack | undefined = options.web === undefined
+    ? undefined
+    : {
+        web: options.web,
+        services: await mountServices(options.web),
+        available: createTools(options.web),
+        owned: false,
+      }
   const initial = await resolvePreset(options.preset ?? DEFAULT_PRESET_NAME)
-  let active = activatePreset(initial.preset, available, services)
+  let active = activatePreset(initial.preset, await createStack(initial.preset, shared))
   const adapter = new OpenAiCompatibleAdapter({
     provider: 'openai-compatible',
     baseURL: options.baseURL ?? DEFAULT_BASE_URL,
@@ -327,14 +371,14 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
     // Absent when there is no web registry at all (no credential); empty when
     // a composed preset — `chat` — deliberately mounts nothing.
     get tools(): readonly string[] | undefined {
-      return services === undefined ? undefined : active.tools.map(tool => tool.name)
+      return active.stack.services === undefined ? undefined : active.tools.map(tool => tool.name)
     },
     get preset() {
       return active.preset.name
     },
     async setPreset(name: string): Promise<PresetSwitch> {
       const resolved = await resolvePreset(name)
-      const next = activatePreset(resolved.preset, available, services)
+      const next = activatePreset(resolved.preset, await createStack(resolved.preset, shared))
       const previous = active
       active = next
       await disposePreset(previous)
@@ -403,7 +447,8 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
 
           // The model can only call tools when the registry exists; bail out
           // rather than dereference a missing context if that ever changes.
-          if (web === undefined || current.agentKey === undefined) return
+          const toolWeb = current.stack.web
+          if (toolWeb === undefined || current.agentKey === undefined) return
           const agentKey = current.agentKey
           for (const call of calls) {
             if (signal.aborted) return
@@ -416,7 +461,7 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
             }
             // One call per batch preserves start/end interleaving in the view;
             // execution still goes through core's executor seam.
-            const batch = await web.tools.execute({ calls: [call], signal, agent: agentKey })
+            const batch = await toolWeb.tools.execute({ calls: [call], signal, agent: agentKey })
             const result = batch.results[0]?.result
             const outcome = result === undefined
               ? failure(`${call.name} failed: executor returned no result`)

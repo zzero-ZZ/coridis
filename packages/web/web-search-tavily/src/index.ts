@@ -39,8 +39,12 @@ export const ConfigSchema = z.object({
 /** Tavily's own default; also the cap per query. */
 const DEFAULT_RESULTS = 10
 const MAX_RESULTS = 20
-/** Excerpt bound, mirroring the HTML providers so tool output stays uniform. */
-const SUMMARY_MAX = 240
+/**
+ * Excerpt bound. Wider than the HTML providers because Tavily's content field
+ * often opens with boilerplate; 400 chars keep enough of the payload for the
+ * model to tell an on-topic page from a generic one.
+ */
+const SUMMARY_MAX = 400
 /** Tavily's `days` window for the news index, keyed by seam freshness. */
 const NEWS_DAYS = { day: 1, week: 7, month: 30, year: 365 } as const
 /** Extra wire fields for one attempt; empty for an unfiltered search. */
