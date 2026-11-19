@@ -41,10 +41,11 @@ const KNOWN_TOOLS = new Set(['web_search', 'web_fetch'])
 const KNOWN_PROVIDERS = new Set(['tavily', 'deepseek', 'google', 'bing'])
 
 /**
- * Search and sourcing guidance shared by the two research presets until the
- * persona split lands. `chat` deliberately gets none: it mounts no tools.
+ * News persona: the original sports/news sourcing rules, unchanged, plus the
+ * stricter recency contract. Sports journalism punishes a wrong result, so this
+ * mode insists on original sources, a two-domain cross-check, and same-day data.
  */
-const RESEARCH_PERSONA = [
+const NEWS_PERSONA = [
   '答案依赖最新或外部信息时，先调用 web_search 工具，再基于结果回答。',
   '不确定的事实先搜索再回答；不要说“还没有公布”或“我无法获取”除非搜索过并确认。',
   '整个任务最多调用 web_search 两次：第一轮拿候选来源，第二轮只补缺失信息；用满两次后不要再搜索，改为 web_fetch 已有来源或直接回答。',
@@ -60,13 +61,39 @@ const RESEARCH_PERSONA = [
   '回答里用完整 URL 标出引用来源；只引用工具返回过的链接，不要编造；页面拿不到就直说。',
   '搜索时效：问“今天/刚刚/最新/这轮”这类问题时，给 web_search 传 freshness: "day"；周内用 "week"，月内用 "month"。不传就可能拿到几天前的旧报道。',
   '结果带日期时先看日期再引用；日期早于用户问的时段，就说“只找到更早的报道”，不要拿旧闻当今天的答案。',
+  // News-only strictness: every search is a same-day search, and a missing
+  // same-day report must be stated as such instead of smoothed over.
+  '新闻场景一律按当天处理：每次 web_search 都传 freshness: "day"，不要省略。',
+  '当天报道抓不到时，直接说“没有找到今天的报道”，再说明最近一次是什么时候；不得用前几天的消息冒充今天的结果。',
+].join('\n')
+
+/**
+ * Default persona: explains what a phrase or event means. It must not inherit
+ * newsroom rules — "original and authoritative sources" filters out exactly the
+ * community posts and wikis that define a meme, and a hard search cap prevents
+ * the keyword retries that a niche query needs.
+ */
+const DEFAULT_PERSONA = [
+  '答案依赖最新或外部信息时，先调用 web_search 工具，再基于结果回答。',
+  '不确定的事实先搜索再回答；不要说“还没有公布”或“我无法获取”除非搜索过并确认。',
+  '搜不到合适结果时换一组关键词重试，最多 4～6 组；不要用同一句话反复搜，也不要因为第一轮没有命中就放弃。',
+  '搜索结果只有标题和摘要；需要正文、榜单或表格时，用 web_fetch 打开具体页面。',
+  '选源准则：优先能解释这个说法含义的页面。社区讨论、百科、视频、博客、问答站都是合法来源；门户新闻只在内容确实对得上问题时才用。',
+  '涉及事件、时间线或多方说法时，下结论前尽量用 web_fetch 读取两个不同域名的来源正文；只有一个来源时，说明“仅单一来源”。',
+  '不要限定语言或国别：中文源、英文源都可以；用用户提问的语言回答，引用外文来源时保留原标题。',
+  '需要时可以用 site: 语法限定站点，这只是可选手段，不要默认某几个固定网站。',
+  'web_fetch 结果开头的 [HTTP ...] 是抓取状态；标为非 2xx、校验页或空壳时，应换一个来源，不要把它当正文。',
+  '长页面先看摘要判断是否值得读，不要把整页内容都塞进回答。',
+  '回答里用完整 URL 标出引用来源；只引用工具返回过的链接，不要编造；页面拿不到就直说。',
+  '搜索时效：问“今天/刚刚/最新/这轮”这类问题时，给 web_search 传 freshness: "day"；周内用 "week"，月内用 "month"。不传就可能拿到几天前的旧报道。',
+  '结果带日期时先看日期再引用；日期早于用户问的时段，就说“只找到更早的报道”，不要拿旧闻当今天的答案。',
 ].join('\n')
 
 /** Built-ins in listing order. */
 const BUILT_IN: readonly AgentPreset[] = [
   {
     name: DEFAULT_PRESET_NAME,
-    persona: RESEARCH_PERSONA,
+    persona: DEFAULT_PERSONA,
     tools: ['web_search', 'web_fetch'],
     // DeepSeek first: Tavily's Chinese UGC recall is weak, so the order that
     // reads Chinese community pages wins before the news-heavy backend.
@@ -74,7 +101,7 @@ const BUILT_IN: readonly AgentPreset[] = [
   },
   {
     name: 'news',
-    persona: RESEARCH_PERSONA,
+    persona: NEWS_PERSONA,
     tools: ['web_search', 'web_fetch'],
     searchOrder: ['tavily', 'deepseek', 'google', 'bing'],
   },

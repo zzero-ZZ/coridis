@@ -153,6 +153,20 @@ test('an unknown preset falls back to default and says why', async (t) => {
   assert.match(applied.problem ?? '', /未找到预设 does-not-exist/)
 })
 
+test('news and default carry different sourcing rules', async () => {
+  const news = await loadPreset('news')
+  const fallback = await loadPreset('default')
+  assert.ok(news !== undefined && fallback !== undefined)
+
+  // News keeps the hard two-search cap and adds same-day handling.
+  assert.match(news.persona, /最多调用 web_search 两次/)
+  assert.match(news.persona, /每次 web_search 都传 freshness: "day"/)
+  // Default drops the cap and accepts community/encyclopedia sources.
+  assert.doesNotMatch(fallback.persona, /最多调用 web_search 两次/)
+  assert.match(fallback.persona, /社区讨论、百科、视频/)
+  assert.match(fallback.persona, /4～6 组/)
+})
+
 test('a user file can add or override a preset; malformed files are ignored', async () => {
   const directory = join(home, 'presets')
   await mkdir(directory, { recursive: true })

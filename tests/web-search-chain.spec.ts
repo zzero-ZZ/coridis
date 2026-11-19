@@ -14,6 +14,11 @@ import WebRuntime from '@coridis/web'
 import type { WebSearchProvider, WebSearchSource } from '@coridis/web'
 import * as ChainPlugin from '@coridis/web-search-chain'
 import { ChainSearchProvider } from '@coridis/web-search-chain'
+import {
+  ConfigSchema as TavilyConfigSchema,
+  TavilySearchProvider,
+} from '@coridis/web-search-tavily'
+import type { Config as TavilyConfig } from '@coridis/web-search-tavily'
 
 /** A child provider that answers with a fixed batch and no network. */
 function fake(id: string, sources: WebSearchSource[]): WebSearchProvider {
@@ -62,6 +67,58 @@ test('when every provider is off-topic the chain returns the best batch, not emp
   // the tie when no batch is relevant.
   assert.deepEqual(result.sources.map(source => source.url), ['https://a.example/1'])
   assert.ok(logs.some(line => line.includes('best-effort')), logs.join('\n'))
+})
+
+test('tavily falls back to the general index when news results are undated or stale', async () => {
+  const savedKey = process.env.TAVILY_API_KEY
+  process.env.TAVILY_API_KEY = 'tavily-test'
+
+  const bodies: Record<string, unknown>[] = []
+  const server = createServer((request, response) => {
+    let body = ''
+    request.setEncoding('utf8')
+    request.on('data', (chunk: string) => {
+      body += chunk
+    })
+    request.on('end', () => {
+      const parsed = JSON.parse(body) as Record<string, unknown>
+      bodies.push(parsed)
+      response.writeHead(200, { 'Content-Type': 'application/json' })
+      response.end(JSON.stringify({
+        results: parsed.topic === 'news'
+          // Undated and stale news items: neither can back a same-day answer.
+          ? [
+              { title: '今晚中超比分旧闻', url: 'https://old.example/1', content: '去年的一场比赛。', published_date: 'Mon, 02 Jan 2023 00:00:00 GMT' },
+              { title: '没有日期的比分', url: 'https://undated.example/1', content: '日期缺失。' },
+            ]
+          : [
+              { title: '今晚中超比分出炉', url: 'https://fresh.example/1', content: '今晚的比赛结果。' },
+            ],
+      }))
+    })
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address() as AddressInfo
+
+  try {
+    const provider = new TavilySearchProvider(
+      TavilyConfigSchema({ baseURL: `http://127.0.0.1:${port}` }) as Required<TavilyConfig>,
+    )
+    const result = await provider.search({ queries: ['今晚中超比分'], freshness: 'day' })
+
+    assert.deepEqual(result.sources.map(source => source.url), ['https://fresh.example/1'])
+    assert.equal(bodies.length, 2)
+    assert.equal(bodies[0]?.topic, 'news')
+    assert.equal(bodies[0]?.days, 1)
+    assert.equal(bodies[1]?.time_range, 'day')
+    assert.equal(bodies[1]?.topic, undefined)
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()))
+    })
+    if (savedKey === undefined) delete process.env.TAVILY_API_KEY
+    else process.env.TAVILY_API_KEY = savedKey
+  }
 })
 
 test('a query with no judgeable terms accepts the first non-empty batch', async () => {

@@ -8,6 +8,7 @@ import type { Context } from 'cordis'
 import z from 'schemastery'
 import { WebError, cleanText, truncate } from '@coridis/web'
 import type {
+  FreshnessWindow,
   WebSearchProvider,
   WebSearchRequest,
   WebSearchResult,
@@ -92,13 +93,25 @@ export class TavilySearchProvider implements WebSearchProvider {
     }
 
     const freshness = request.freshness
-    await collect(freshness === undefined ? {} : { topic: 'news', days: NEWS_DAYS[freshness] })
-    if (sources.length === 0 && freshness !== undefined) {
-      // A quiet news day can leave the news index empty; the general index
-      // restricted by time_range is the second chance before the chain falls
-      // through to another provider.
-      seen.clear()
-      await collect({ time_range: freshness })
+    if (freshness === undefined) {
+      // General index by default. `topic: 'news'` is opt-in: for an unrelated
+      // Chinese query it returns entertainment coverage, which used to make the
+      // chain stop at Tavily with an answer nobody asked for.
+      await collect({})
+    } else {
+      await collect({ topic: 'news', days: NEWS_DAYS[freshness] })
+      // The news index sometimes omits `published_date`. An undated or stale
+      // item cannot support a "today" answer, so drop it; if that empties the
+      // batch, the general index restricted by `time_range` gets one chance.
+      const recent = sources.filter(source => withinWindow(source.publishedAt, freshness))
+      if (recent.length === 0) {
+        sources.length = 0
+        seen.clear()
+        await collect({ time_range: freshness })
+      } else {
+        sources.length = 0
+        sources.push(...recent)
+      }
     }
 
     if (sources.length === 0) {
@@ -222,6 +235,14 @@ function toStamp(value: unknown): string | undefined {
   if (typeof value !== 'string' || value === '') return undefined
   const time = Date.parse(value)
   return Number.isNaN(time) ? undefined : new Date(time).toISOString()
+}
+
+/** Whether a reported publication time falls inside the requested window. */
+function withinWindow(publishedAt: string | undefined, freshness: FreshnessWindow): boolean {
+  if (publishedAt === undefined) return false
+  const time = Date.parse(publishedAt)
+  if (Number.isNaN(time)) return false
+  return Date.now() - time <= NEWS_DAYS[freshness] * 86_400_000
 }
 
 /** Bound a per-query result count to Tavily's accepted range. */
