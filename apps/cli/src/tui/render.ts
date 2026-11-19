@@ -13,8 +13,9 @@
 
 import { displayWidth, clipText, takeColumns, wrapText } from './text.ts'
 import { fg, mix, palette, RESET, t } from './theme.ts'
+import { headerLabel } from './picker.ts'
 
-export type Screen = 'splash' | 'chat'
+export type Screen = 'splash' | 'chat' | 'picker'
 
 export type Block =
   | { kind: 'user'; text: string }
@@ -49,6 +50,24 @@ export interface ViewState {
   date: string
   /** Number of user turns so far. */
   turns: number
+  /** Active agent preset name, shown in the header bar. */
+  presetName: string
+  /** Saved conversations available in the picker; shown in the header bar. */
+  savedSessions: number
+  /** Rows the picker shows when `screen` is `picker`; empty otherwise. */
+  pickerRows: readonly PickerRow[]
+  /** Header line for the picker: current page and total. */
+  pickerTitle: string
+  /** Index of the highlighted picker row, relative to the visible page. */
+  pickerSelected: number
+  /** Footer hint for the picker. */
+  pickerHint: string
+}
+
+/** One row of the session picker, already clipped for display. */
+export interface PickerRow {
+  title: string
+  time: string
 }
 
 export interface Viewport {
@@ -130,7 +149,7 @@ export function renderFrame(view: ViewState, viewport: Viewport): string[] {
   const leftPad = Math.max(0, Math.floor((cols - width) / 2))
   const lines = view.screen === 'splash'
     ? splash(view, width, rows)
-    : chat(view, width, rows)
+    : view.screen === 'picker' ? pickerScreen(view, width, rows) : chat(view, width, rows)
   const margin = ' '.repeat(leftPad)
   return lines.map(line => margin + line)
 }
@@ -366,7 +385,8 @@ function splashStatus(view: ViewState, content: number): Row {
 
 function chat(view: ViewState, width: number, rows: number): string[] {
   const content = width - 6
-  const historyHeight = Math.max(1, rows - 4)
+  // Header bar, top rule, bottom divider, input, status.
+  const historyHeight = Math.max(1, rows - 5)
   const history = historyLines(view, content)
   const maxScroll = Math.max(0, history.length - historyHeight)
   const scroll = Math.min(Math.max(0, view.scroll), maxScroll)
@@ -380,12 +400,102 @@ function chat(view: ViewState, width: number, rows: number): string[] {
   }
   while (visible.length < historyHeight) visible.push(blank(content))
 
-  const lines: string[] = [chatTop(view, width)]
+  const lines: string[] = [headerBar(view, width), chatTop(view, width)]
   for (const row of visible) lines.push(frameRow(row, width))
   lines.push(divider(width))
   lines.push(frameRow(inputRow(view, content), width))
   lines.push(chatStatus(view, width))
   return lines
+}
+
+/**
+ * The always-on top line: a clickable session label on the left, the active
+ * preset in the middle, and the clock on the right. The whole row sits on the
+ * status background so it reads as chrome rather than transcript.
+ */
+function headerBar(view: ViewState, width: number): string {
+  const label = headerLabel(view.savedSessions)
+  const clock = new Date()
+  const time = `${String(clock.getHours()).padStart(2, '0')}:${String(clock.getMinutes()).padStart(2, '0')}`
+  const preset = `preset ${view.presetName}`
+
+  const inner = Math.max(0, width - 4)
+  let plain = ` ${label}`
+  let styled = `${t.statusBg} ${t.goldLight}${label}${RESET}`
+  const left = inner - displayWidth(label) - displayWidth(time)
+  if (left >= displayWidth(preset) + 2) {
+    const before = Math.floor((left - displayWidth(preset)) / 2)
+    const after = left - displayWidth(preset) - before
+    plain += ' '.repeat(before) + preset + ' '.repeat(after)
+    styled += `${t.statusBg}${' '.repeat(before)}${t.muted}${preset}`
+      + `${t.statusBg}${' '.repeat(after)}`
+  } else if (left >= 1) {
+    plain += ' '.repeat(left)
+    styled += `${t.statusBg}${' '.repeat(left)}`
+  }
+  plain += time + ' '
+  styled += `${t.statusBg}${t.muted}${time}${RESET} `
+
+  const pad = Math.max(0, width - displayWidth(plain))
+  return `${t.statusBg}${styled}${' '.repeat(pad)}${RESET}`
+}
+
+/**
+ * The session picker: the header bar, a page indicator, one row per saved
+ * conversation, and a footer hint. Rows start on the third line, which is the
+ * geometry `picker.ts` hit-tests against.
+ */
+function pickerScreen(view: ViewState, width: number, rows: number): string[] {
+  const content = width - 6
+  const lines: string[] = [headerBar(view, width), pickerTitleBar(view, width)]
+
+  const body = Math.max(1, rows - 4)
+  const visible = view.pickerRows
+  for (let index = 0; index < body; index++) {
+    const row = visible[index]
+    if (row === undefined) {
+      lines.push(blankRow(width))
+      continue
+    }
+    lines.push(frameRow(pickerRow(row, index === view.pickerSelected, content), width))
+  }
+
+  lines.push(divider(width))
+  lines.push(pickerStatus(view, width))
+  return lines
+}
+
+/** One picker list entry: title on the left, relative time flush right. */
+function pickerRow(row: PickerRow, selected: boolean, width: number): Row {
+  const marker = selected ? '▌ ' : '  '
+  const plainTitle = clipText(row.title, Math.max(1, width - 4 - displayWidth(row.time) - 2))
+  const gap = Math.max(1, width - displayWidth(marker) - displayWidth(plainTitle) - displayWidth(row.time))
+  const plain = marker + plainTitle + ' '.repeat(gap) + row.time
+  if (selected) {
+    return {
+      plain,
+      styled: `${t.panelBg}${t.gold}${marker}${t.goldLight}${plainTitle}${' '.repeat(gap)}`
+        + `${t.muted}${row.time}${RESET}`,
+    }
+  }
+  return {
+    plain,
+    styled: `${marker}${t.ivory}${plainTitle}${' '.repeat(gap)}${t.faint}${row.time}${RESET}`,
+  }
+}
+
+/** Page indicator: "第 X / Y 页 · 共 N 个会话". */
+function pickerTitleBar(view: ViewState, width: number): string {
+  const text = clipText(view.pickerTitle, Math.max(1, width - 4))
+  const inner = Math.max(0, width - 2)
+  const fill = Math.max(0, inner - 4 - displayWidth(text))
+  return `${t.canvasBg}${t.gold}├─ ${RESET}${t.canvasBg}${t.goldLight}${text}${RESET}`
+    + `${t.canvasBg}${t.line}${'─'.repeat(fill)}${t.gold}┤${RESET}`
+}
+
+function pickerStatus(view: ViewState, width: number): string {
+  const hint = clipText(view.pickerHint, Math.max(0, width - 6))
+  return `${t.canvasBg}${t.gold}╰─ ${RESET}${t.canvasBg}${t.muted}${hint}${RESET}`
 }
 
 function chatTop(view: ViewState, width: number): string {

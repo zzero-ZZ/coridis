@@ -32,10 +32,13 @@ export interface SessionRecord {
   events?: SessionEventRecord[]
 }
 
-/** How many sessions `/sessions` shows. */
+/** How many sessions `/sessions` lists. */
 const LISTED = 10
-/** Files kept on disk; older ones are dropped after a save. */
-const KEPT = 40
+/**
+ * Files kept on disk, and therefore the most the picker can show. Dropping
+ * older ones bounds both the directory and the picker's paging.
+ */
+export const KEPT = 200
 
 /** Directory holding the session files, overridable for tests. */
 function root(): string {
@@ -123,6 +126,43 @@ function clock(iso: string): string {
   if (Number.isNaN(date.getTime())) return '--:--'
   const pad = (value: number): string => String(value).padStart(2, '0')
   return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+/** One rendered picker row, before styling. */
+export interface SessionRow {
+  id: string
+  title: string
+  time: string
+}
+
+/**
+ * Relative age for the picker. The four bands are the whole contract, so the
+ * boundaries live here rather than in the renderer: under a minute is "刚刚",
+ * under a day counts hours, under a week counts days, and anything older shows
+ * the calendar date.
+ * @param updatedAt - ISO timestamp of the last write.
+ * @param now - reference instant; tests pin it, callers pass the current time.
+ */
+export function relativeTime(updatedAt: string, now: Date = new Date()): string {
+  const then = new Date(updatedAt)
+  if (Number.isNaN(then.getTime())) return ''
+  const seconds = Math.floor((now.getTime() - then.getTime()) / 1000)
+  if (seconds < 60) return '刚刚'
+  if (seconds < 86_400) return `${Math.floor(seconds / 3600)} 小时前`
+  if (seconds < 604_800) return `${Math.floor(seconds / 86_400)} 天前`
+  return `${then.getMonth() + 1}月${then.getDate()}日`
+}
+
+/** Picker rows for a session list, newest first, titles clipped to one line. */
+export function sessionRows(
+  records: readonly SessionRecord[],
+  now: Date = new Date(),
+): SessionRow[] {
+  return records.map(record => ({
+    id: record.id,
+    title: sessionTitle(record.blocks),
+    time: relativeTime(record.updatedAt, now),
+  }))
 }
 
 /** Render the picker text; numbering matches `/resume <n>`. */

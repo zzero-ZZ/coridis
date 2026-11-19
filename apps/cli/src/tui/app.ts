@@ -12,11 +12,19 @@ import type { ChatEvent, ChatMessage, ChatSource, PresetSwitch, ToolOutcome } fr
 import { CONSOLE_COMMANDS, HELP_EXTRA, commandFailure, runConsoleCommand } from './console.ts'
 import type { ConsoleHost } from './console.ts'
 import { MouseInput } from './mouse.ts'
-import type { MouseFeed } from './mouse.ts'
-import { newSessionId, saveSession } from './sessions.ts'
-import type { SessionEventRecord } from './sessions.ts'
+import type { MouseEvent, MouseFeed } from './mouse.ts'
+import { DEFAULT_PRESET_NAME } from './preset.ts'
+import {
+  PAGE_STEP,
+  hitsHeader,
+  pickerIndexAt,
+  pickerView,
+} from './picker.ts'
+import type { PickerState } from './picker.ts'
+import { KEPT, listSessions, loadSession, newSessionId, saveSession, sessionRows } from './sessions.ts'
+import type { SessionEventRecord, SessionRow } from './sessions.ts'
 import { renderFrame } from './render.ts'
-import type { Block, Screen, Status, ViewState } from './render.ts'
+import type { Block, PickerRow, Screen, Status, ViewState } from './render.ts'
 import { RESET, t } from './theme.ts'
 
 export interface TuiOptions {
@@ -28,12 +36,23 @@ export interface TuiOptions {
   source?: ChatSource
 }
 
+/**
+ * The stream a running view reads and writes. Production uses the real
+ * stdin/stdout; tests hand in a plain object so the frame, the mouse routing,
+ * and the composer can be exercised without a terminal.
+ */
+export interface TuiStreams {
+  input: NodeJS.ReadStream
+  output: NodeJS.WriteStream
+}
+
 const HELP = [
   '/help   显示这份说明',
   '/fetch <url>  直接抓取网页正文（不经过模型，落盘到 output/）',
   '/clear  清空对话',
   '/exit   退出，Ctrl+C 亦可',
   '',
+  '点击顶部「会话」或按 Ctrl+G  选择历史会话',
   '↑ ↓ 翻阅输入历史',
   '鼠标滚轮 / PageUp / PageDown  翻看历史（按住 Shift 拖选可复制文本）',
   'Esc 中止正在生成的回复；生成中 Ctrl+C 也是中止',
@@ -62,12 +81,19 @@ export function runTui(options: TuiOptions = {}): Promise<void> {
   })
 }
 
-class Tui {
+/**
+ * The interactive view. Exported so offline tests can drive a real instance
+ * over plain streams and assert on the frame, the picker, and the composer.
+ */
+export class Tui {
   private readonly source: ChatSource
   private readonly options: TuiOptions
   private readonly finish: () => void
   private readonly profile: string
   private readonly date: string
+  /** Terminal streams; injected so tests can drive the view without a TTY. */
+  private readonly input: NodeJS.ReadStream
+  private readonly output: NodeJS.WriteStream
 
   private screen: Screen
   private readonly blocks: Block[]
@@ -93,6 +119,10 @@ class Tui {
   private turns = 0
   /** Durable view events for this session; `/resume` restores them. */
   private events: SessionEventRecord[] = []
+  /** Saved conversations known to the picker; refreshed on demand. */
+  private savedSessions: SessionRow[] = []
+  /** Open picker state; null when the picker is closed. */
+  private picker: PickerState | null = null
   /** Set once the transcript changes; merely opening a session must not bump it. */
   private dirty = false
   private cursorOn = true
@@ -108,9 +138,11 @@ class Tui {
   private disposed = false
   private finished = false
 
-  constructor(options: TuiOptions, finish: () => void) {
+  constructor(options: TuiOptions, finish: () => void, streams?: TuiStreams) {
     this.options = options
     this.finish = finish
+    this.input = streams?.input ?? process.stdin
+    this.output = streams?.output ?? process.stdout
     this.source = options.source ?? createMockChatSource()
     this.profile = options.profile ?? 'cli'
     this.date = today()
@@ -141,16 +173,18 @@ class Tui {
     // Bracketed paste keeps a pasted multi-line block from being read as a
     // stream of Enter presses, which would submit the first line early.
     this.write('\x1b[?1049h\x1b[?25l\x1b[?2004h\x1b[2J\x1b[H')
-    process.stdin.setEncoding('utf8')
+    this.input.setEncoding('utf8')
     // Registered before readline's parser so mouse and paste chunks can be
     // recognised before their characters are turned into keypress events.
-    process.stdin.on('data', this.onStdinData)
-    emitKeypressEvents(process.stdin)
-    process.stdin.setRawMode(true)
-    process.stdin.resume()
-    process.stdin.on('keypress', this.onKey)
-    process.stdout.on('resize', this.onResize)
+    this.input.on('data', this.onStdinData)
+    emitKeypressEvents(this.input)
+    this.input.setRawMode?.(true)
+    this.input.resume()
+    this.input.on('keypress', this.onKey)
+    this.output.on('resize', this.onResize)
     if (this.screen === 'chat') this.enableMouse()
+    // The header shows the session count from the first frame.
+    void this.refreshSessions()
 
     this.blinkTimer = setInterval(() => {
       this.cursorOn = !this.cursorOn
@@ -233,15 +267,48 @@ class Tui {
 
   /**
    * Consume SGR reports in a chunk. Clicks and drags count as consumed so their
-   * bytes never reach the composer; only wheel reports move the viewport.
+   * bytes never reach the composer; the wheel scrolls the conversation, or
+   * moves the picker selection while the picker is open.
    */
   private handleMouse(text: string): MouseFeed {
     const report = this.mouse.feed(text)
+    for (const event of report.events) this.onMouseEvent(event)
     if (report.scrollDelta !== 0) {
-      this.scroll = Math.max(0, this.scroll + report.scrollDelta)
-      this.render()
+      if (this.screen === 'picker' && this.picker !== null) {
+        // Wheel-down moves the highlight down the list, which is the opposite
+        // sign from the chat's "scrolled-back lines" offset.
+        this.movePicker(this.picker.selected - report.scrollDelta)
+        return report
+      }
+      if (this.screen === 'chat') {
+        this.scroll = Math.max(0, this.scroll + report.scrollDelta)
+        this.render()
+      }
     }
     return report
+  }
+
+  /**
+   * Route one decoded report. Only left-button presses act: the header label
+   * opens the picker, a picker row opens that session, and a click on the
+   * header closes an open picker. Wheel movement is handled by the caller.
+   */
+  private onMouseEvent(event: MouseEvent): void {
+    if (event.kind !== 'press' || event.button !== 0) return
+    const cols = this.output.columns ?? 80
+    if (this.screen === 'picker') {
+      if (hitsHeader(event.x, event.y, this.savedSessions.length, cols)) {
+        this.closePicker()
+        return
+      }
+      const index = pickerIndexAt(event.y)
+      if (index !== undefined) void this.openPickerRow(index)
+      return
+    }
+    if (this.screen !== 'chat') return
+    // Text selection belongs to the terminal in the chat view; a click only
+    // ever opens the picker, never a row.
+    if (hitsHeader(event.x, event.y, this.savedSessions.length, cols)) void this.openPicker()
   }
 
   /**
@@ -300,6 +367,11 @@ class Tui {
       return
     }
 
+    if (this.screen === 'picker') {
+      this.onPickerKey(str, key)
+      return
+    }
+
     if (key.ctrl && key.name === 'd') {
       if (this.chars.length === 0) this.quit()
       else this.deleteForward()
@@ -319,6 +391,11 @@ class Tui {
       this.chars.splice(0, this.cursor)
       this.cursor = 0
       this.render()
+      return
+    }
+    // readline leaves Ctrl+G unbound, so it is the picker's keyboard entry.
+    if (key.ctrl && key.name === 'g') {
+      void this.openPicker()
       return
     }
 
@@ -399,6 +476,19 @@ class Tui {
     // The launch card is a plain screen; mouse reporting starts with the chat
     // so the terminal keeps its native selection behaviour at startup.
     this.enableMouse()
+    // Load the count the header shows; the list is cheap and only read once.
+    void this.refreshSessions()
+    this.render()
+  }
+
+  /**
+   * Fetch the saved-session list for the header count and the picker. Failures
+   * leave the previous list in place: history is a convenience.
+   */
+  private async refreshSessions(): Promise<void> {
+    const records = await listSessions(KEPT).catch(() => undefined)
+    if (records === undefined) return
+    this.savedSessions = sessionRows(records)
     this.render()
   }
 
@@ -406,6 +496,107 @@ class Tui {
   private enableMouse(): void {
     this.mouseOn = true
     this.write('\x1b[?1000h\x1b[?1006h')
+  }
+
+  /* --------------------------------------------------------------------- *
+   * Session picker
+   * --------------------------------------------------------------------- */
+
+  /** Open the picker on the current chat. Fetching may fail; an empty list is
+   * still a usable screen, so the failure only costs the rows. */
+  private async openPicker(): Promise<void> {
+    if (this.busy) {
+      this.blocks.push({ kind: 'notice', text: '正在生成回复；先按 Esc 中止再选会话。' })
+      this.render()
+      return
+    }
+    const records = await listSessions(KEPT).catch(() => [])
+    this.savedSessions = sessionRows(records)
+    const current = this.savedSessions.findIndex(row => row.id === this.sessionId)
+    this.picker = { total: this.savedSessions.length, selected: current < 0 ? 0 : current }
+    this.screen = 'picker'
+    this.render()
+  }
+
+  /** Leave the picker without touching the conversation or the composer. */
+  private closePicker(): void {
+    this.picker = null
+    this.screen = 'chat'
+    this.lastFrame = null
+    this.render()
+  }
+
+  /** Move the highlight; the view follows the selection onto its page. */
+  private movePicker(selected: number): void {
+    if (this.picker === null) return
+    const last = Math.max(0, this.picker.total - 1)
+    this.picker.selected = Math.min(Math.max(0, selected), last)
+    this.render()
+  }
+
+  /**
+   * Keys while the picker is open. `q`/`j`/`k` are plain letters here rather
+   * than composer input, so the picker reads like a list navigator. Ctrl+G is
+   * accepted again as the same entry, which makes it a harmless no-op.
+   */
+  private onPickerKey(str: string | undefined, key: Key): void {
+    if (this.picker === null) return
+    if (key.ctrl && key.name === 'c') {
+      this.quit()
+      return
+    }
+    switch (key.name) {
+      case 'escape':
+        this.closePicker()
+        return
+      case 'return':
+      case 'enter': {
+        const view = pickerView(this.picker)
+        void this.openPickerRow(view.selected - view.first)
+        return
+      }
+      case 'up':
+      case 'k':
+        this.movePicker(this.picker.selected - 1)
+        return
+      case 'down':
+      case 'j':
+        this.movePicker(this.picker.selected + 1)
+        return
+      case 'pageup':
+        this.movePicker(this.picker.selected - PAGE_STEP)
+        return
+      case 'pagedown':
+        this.movePicker(this.picker.selected + PAGE_STEP)
+        return
+    }
+    if (str === 'q') this.closePicker()
+  }
+
+  /** Open the row at `index` on the current page, clamped to what is listed. */
+  private async openPickerRow(index: number): Promise<void> {
+    const view = this.picker === null ? null : pickerView(this.picker)
+    if (view === null) return
+    const position = view.first + index
+    if (position >= this.savedSessions.length) return
+    const row = this.savedSessions[position]
+    if (row === undefined) return
+    const record = await loadSession(row.id).catch(() => undefined)
+    // A file that vanished between listing and opening leaves the picker up
+    // rather than replacing the conversation with an empty one.
+    if (record === undefined) return
+    await this.host().setTranscript(record.blocks, record.turns, {
+      id: record.id,
+      startedAt: record.startedAt,
+      ...(record.agentPreset === undefined ? {} : { agentPreset: record.agentPreset }),
+      ...(record.events === undefined ? {} : { events: record.events }),
+    })
+    this.picker = null
+    this.screen = 'chat'
+    this.status = { kind: 'idle' }
+    this.lastFrame = null
+    this.enableMouse()
+    this.render()
   }
 
   private deleteBack(): void {
@@ -758,6 +949,9 @@ class Tui {
       // tool composition without replaying the whole selection history.
       ...(preset === undefined ? {} : { agentPreset: preset }),
       ...(this.events.length === 0 ? {} : { events: [...this.events] }),
+    }).then(() => {
+      // The header count grows the first time a conversation is stored.
+      void this.refreshSessions()
     }).catch(() => {
       // History is a convenience; a read-only home must not break the chat.
     })
@@ -783,7 +977,53 @@ class Tui {
 
   private render(): void {
     if (this.disposed) return
-    const state: ViewState = {
+    const frame = renderFrame(this.viewState(), {
+      cols: this.output.columns ?? 80,
+      rows: this.output.rows ?? 24,
+    })
+    this.paint(frame)
+  }
+
+  /**
+   * Offline harness entry points. Production input arrives through the streams
+   * wired in `start()`; tests call these directly so a whole interaction can be
+   * driven without raw mode or a TTY.
+   */
+
+  /** Feed one raw stdin chunk, exactly as the data listener would. */
+  feedInput(chunk: string): void {
+    this.onStdinData(chunk)
+  }
+
+  /** Decode and handle a whole key sequence the way readline's parser would. */
+  pressKey(str: string, key: Key): void {
+    this.onKey(str, key)
+  }
+
+  /** Id of the conversation the next turn will be saved under. */
+  get currentSessionId(): string {
+    return this.sessionId
+  }
+
+  /** True while the picker is open. */
+  get pickerOpen(): boolean {
+    return this.picker !== null
+  }
+
+  /** Stop timers and streams; leaves the transcript untouched. */
+  stop(): void {
+    this.dispose()
+  }
+
+  /** The exact state the frame is composed from; the tests read this. */
+  viewState(): ViewState {
+    const picker = this.picker === null ? null : pickerView(this.picker)
+    const pageRows: PickerRow[] = picker === null
+      ? []
+      : this.savedSessions
+        .slice(picker.first, picker.first + picker.count)
+        .map(row => ({ title: row.title, time: row.time }))
+    return {
       screen: this.screen,
       blocks: this.blocks,
       input: this.chars.join(''),
@@ -796,12 +1036,15 @@ class Tui {
       profile: this.profile,
       date: this.date,
       turns: this.turns,
+      presetName: this.source.preset ?? DEFAULT_PRESET_NAME,
+      savedSessions: this.savedSessions.length,
+      pickerRows: pageRows,
+      pickerTitle: picker === null
+        ? ''
+        : `第 ${picker.page + 1} / ${picker.pages} 页 · 共 ${this.savedSessions.length} 个会话`,
+      pickerSelected: picker === null ? 0 : picker.selected - picker.first,
+      pickerHint: '↑/↓ 或 j/k 选择 · Enter 打开 · PgUp/PgDn 翻页 · Esc/q 收起',
     }
-    const frame = renderFrame(state, {
-      cols: process.stdout.columns ?? 80,
-      rows: process.stdout.rows ?? 24,
-    })
-    this.paint(frame)
   }
 
   /**
@@ -842,15 +1085,15 @@ class Tui {
     this.blinkTimer = null
     this.spinTimer = null
     this.promptTimer = null
-    process.stdin.off('keypress', this.onKey)
-    process.stdin.off('data', this.onStdinData)
-    process.stdout.off('resize', this.onResize)
+    this.input.off('keypress', this.onKey)
+    this.input.off('data', this.onStdinData)
+    this.output.off('resize', this.onResize)
     try {
-      process.stdin.setRawMode(false)
+      this.input.setRawMode?.(false)
     } catch {
       // The terminal may already be gone; restoring the screen still applies.
     }
-    process.stdin.pause()
+    this.input.pause()
     // Mouse reporting ends before the alternate screen, or the shell would
     // keep receiving `\x1b[<...` for every click.
     this.write('\x1b[0m\x1b[?1000l\x1b[?1006l\x1b[?2004l\x1b[?25h\x1b[?1049l')
@@ -858,7 +1101,7 @@ class Tui {
   }
 
   private write(text: string): void {
-    process.stdout.write(text)
+    this.output.write(text)
   }
 }
 

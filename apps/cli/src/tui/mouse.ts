@@ -2,6 +2,9 @@
  * SGR mouse reports arrive on stdin and must never reach the composer as text.
  * A report can be split across `data` chunks, so this parser holds an incomplete
  * prefix until the next chunk instead of letting readline turn it into keys.
+ *
+ * Reports are surfaced with terminal coordinates (1-based column and row) so
+ * the view can decide whether a click landed on the header or a picker row.
  * @module @coridis/cli/tui/mouse
  */
 
@@ -15,11 +18,23 @@ export const MOUSE_SGR = /\x1b\[<(\d+);(\d+);(\d+)([Mm])/g
  */
 const PARTIAL_MOUSE = /^\x1b\[(?:<[\d;]*)?$/
 
+/** One decoded report. Wheel buttons are 64 (up) and 65 (down). */
+export interface MouseEvent {
+  kind: 'press' | 'release' | 'wheel'
+  button: number
+  /** 1-based terminal column. */
+  x: number
+  /** 1-based terminal row; the frame's first line is row 1. */
+  y: number
+}
+
 export interface MouseFeed {
   /** At least one report, or an incomplete report prefix, was seen. */
   readonly consumed: boolean
   /** Signed row delta requested by wheel buttons; 0 for clicks and drags. */
   readonly scrollDelta: number
+  /** Decoded reports in stream order. */
+  readonly events: readonly MouseEvent[]
 }
 
 /**
@@ -43,9 +58,16 @@ export class MouseInput {
 
     let consumed = false
     let scrollDelta = 0
+    const events: MouseEvent[] = []
     for (const match of input.matchAll(MOUSE_SGR)) {
       consumed = true
       const button = Number(match[1])
+      const x = Number(match[2])
+      const y = Number(match[3])
+      const kind: MouseEvent['kind'] = button === 64 || button === 65
+        ? 'wheel'
+        : match[4] === 'M' ? 'press' : 'release'
+      events.push({ kind, button, x, y })
       if (button === 64) scrollDelta += 3
       else if (button === 65) scrollDelta -= 3
     }
@@ -55,7 +77,7 @@ export class MouseInput {
       this.pending = tail
       consumed = true
     }
-    return { consumed, scrollDelta }
+    return { consumed, scrollDelta, events }
   }
 }
 
