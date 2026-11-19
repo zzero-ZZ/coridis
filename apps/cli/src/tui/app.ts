@@ -11,6 +11,8 @@ import { createMockChatSource, crawlPage } from './chat.ts'
 import type { ChatEvent, ChatMessage, ChatSource, PresetSwitch, ToolOutcome } from './chat.ts'
 import { CONSOLE_COMMANDS, HELP_EXTRA, commandFailure, runConsoleCommand } from './console.ts'
 import type { ConsoleHost } from './console.ts'
+import { MouseInput } from './mouse.ts'
+import type { MouseFeed } from './mouse.ts'
 import { newSessionId, saveSession } from './sessions.ts'
 import type { SessionEventRecord } from './sessions.ts'
 import { renderFrame } from './render.ts'
@@ -40,13 +42,6 @@ const HELP = [
 /** Bracketed paste markers: the terminal wraps pasted text so it can be told apart from typing. */
 const PASTE_START = '\x1b[200~'
 const PASTE_END = '\x1b[201~'
-
-/**
- * xterm SGR mouse report: button, column, row, then `M` for a press and `m`
- * for a release. The alternate screen has no scrollback, so wheel input only
- * reaches the app if the terminal is asked to report it.
- */
-const MOUSE_SGR = /\x1b\[<(\d+);(\d+);(\d+)([Mm])/g
 
 /**
  * Enter the interactive view. Resolves when the user quits.
@@ -89,6 +84,8 @@ class Tui {
   private status: Status = { kind: 'idle' }
   private spinner = 0
   private scroll = 0
+  /** Parses mouse reports, including ones split across stdin chunks. */
+  private readonly mouse = new MouseInput()
   /** Set while the current stdin chunk is a mouse report or paste; see `onStdinData`. */
   private ignoreKeypress = false
   /** Text accumulated between `PASTE_START` and `PASTE_END`, across chunks. */
@@ -182,7 +179,7 @@ class Tui {
   }
 
   /**
-   * Wheel reports and bracketed pastes are read from the raw stream because
+   * Mouse reports and bracketed pastes are read from the raw stream because
    * readline splits `\x1b[<64;x;yM` and `\x1b[200~…\x1b[201~` into loose
    * characters and emits no usable key name. The composer must receive the
    * whole paste once, not each character, and mouse bytes must never become
@@ -191,6 +188,9 @@ class Tui {
   private readonly onStdinData = (chunk: string): void => {
     let rest = chunk
     let handled = false
+    // A report split across chunks leaves the previous chunk suppressed; if
+    // this one turns out not to finish a report, its normal keys must pass.
+    const resumedMouse = this.mouse.buffering
 
     // A paste from a previous chunk is still open: append until its end.
     if (this.pasteBuffer !== null) {
@@ -209,8 +209,8 @@ class Tui {
 
     let start = rest.indexOf(PASTE_START)
     while (start !== -1) {
-      // Wheel reports can share a chunk with a paste (or follow one).
-      if (this.handleWheel(rest.slice(0, start))) handled = true
+      // Mouse reports can share a chunk with a paste (or follow one).
+      if (this.handleMouse(rest.slice(0, start)).consumed) handled = true
       const end = rest.indexOf(PASTE_END, start + PASTE_START.length)
       if (end === -1) {
         this.pasteBuffer = rest.slice(start + PASTE_START.length)
@@ -223,38 +223,36 @@ class Tui {
       start = rest.indexOf(PASTE_START)
     }
 
-    if (this.handleWheel(rest)) handled = true
-    if (handled || this.pasteBuffer !== null) this.suppressKeypress()
+    if (this.handleMouse(rest).consumed) handled = true
+    if (handled || this.pasteBuffer !== null || this.mouse.buffering) {
+      this.suppressKeypress()
+    } else if (resumedMouse) {
+      this.ignoreKeypress = false
+    }
   }
 
-  /** Apply wheel buttons in a chunk; returns whether any report was seen. */
-  private handleWheel(text: string): boolean {
-    let wheel = false
-    for (const match of text.matchAll(MOUSE_SGR)) {
-      const button = Number(match[1])
-      if (button === 64) {
-        this.scroll += 3
-        wheel = true
-      } else if (button === 65) {
-        this.scroll = Math.max(0, this.scroll - 3)
-        wheel = true
-      }
+  /**
+   * Consume SGR reports in a chunk. Clicks and drags count as consumed so their
+   * bytes never reach the composer; only wheel reports move the viewport.
+   */
+  private handleMouse(text: string): MouseFeed {
+    const report = this.mouse.feed(text)
+    if (report.scrollDelta !== 0) {
+      this.scroll = Math.max(0, this.scroll + report.scrollDelta)
+      this.render()
     }
-    // Clicks and drags match the same pattern and are ignored here, so they
-    // never reach the composer as text.
-    if (wheel) this.render()
-    return wheel
+    return report
   }
 
   /**
    * Keep readline from also turning the bytes we just consumed into keypress
    * events. The listener runs before readline's parser for the same chunk, so
-   * a microtask reset is enough for complete chunks; an open paste keeps the
-   * flag on until its terminator arrives.
+   * a microtask reset is enough for complete chunks; an open paste or an
+   * incomplete mouse report keeps the flag on until the rest arrives.
    */
   private suppressKeypress(): void {
     this.ignoreKeypress = true
-    if (this.pasteBuffer !== null) return
+    if (this.pasteBuffer !== null || this.mouse.buffering) return
     setImmediate(() => {
       this.ignoreKeypress = false
     })
