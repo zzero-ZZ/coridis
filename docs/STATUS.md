@@ -40,15 +40,17 @@
 
 ## 待办
 
-1. **PRD 的清洗成表（events.csv、汇总表）**——把多源抓取到的体育事件内容清洗成结构化数据：
+1. **[bug] TUI 鼠标点击/拖拽后输入框出现乱码**——`MOUSE_SGR` 能匹配左键（`button=0`）与拖拽（`button=32`），但 `handleWheel()` 只在滚轮（64/65）时返回 `true`；`onStdinData` 因此认为该 chunk 未被消费，不调用 `suppressKeypress()`，鼠标字节被 readline 当文本插入输入框。修复：把“已消费字节”和“发生滚动”分开，任一 SGR 命中都算已消费，只有 64/65 才改 `scroll` 并 `render()`。
+2. **[bug] TUI 鼠标 CSI 跨 chunk 残片漏入输入框**——鼠标报文被拆成两次 `write` 时，末尾未完成的 CSI 没有残片缓冲，第一批字节不匹配完整 `MOUSE_SGR`，直接漏给 readline。修复：暂存未完成的 CSI，与下个 chunk 拼接后再解析；生命周期独立于 `pasteBuffer`，两者可同时存在，任何一个未收完都保持按键抑制。
+3. **PRD 的清洗成表（events.csv、汇总表）**——把多源抓取到的体育事件内容清洗成结构化数据：
    - `events.csv`：一行一个事件节点，至少包含事件/球员/俱乐部、发生时间、来源标题、发布方、真实 URL、发布时间、是否原发、交叉验证分组、抓取时间与备注。
    - 汇总表：按事件、球员或俱乐部聚合，给出关键节点数、最早/最权威来源、参与交叉验证的来源数、可信度与“仅单一来源，未交叉验证”标记。
    - 输入来自 `output/<日期>/` 的抓取正文与搜索返回；只登记实际抓取过的 URL，抓不到就标“未获取到”，不得用摘要冒充正文。
-2. **通用 agent-loop 落地**——把 CLI 里的 8 轮工具循环迁到 `@coridis/agent-loop`，并接上 `@coridis/session` 持久化；CLI 只保留界面与交互。
-3. **填充核心空壳**——`@coridis/llm`、`session`、`tools`、`system-prompt`、`agent`、`agent-loop`、`fs`、`fs-local` 与 `tool-fs` 的运行时实现，替换 `notImplemented(...)`。
-4. **Web 能力 P1 / P2**——P1：`web-fetch-deepseek` 与 fetch chain、把原问题作为 `intent` 透传；P2：同 query 短期缓存、按 `rerank_score` 过滤、`authority` 参与排序。
-5. **PRD 验收回归**——按验收标准跑一次多源事件时间线：至少两个独立来源、每节点真实 URL、抓取失败换源、旧闻与“未获取到”如实标注，并记录结果。
-6. **测试补强**——把目前未纳入 `pnpm test` 的离线用例（如 Tavily 映射、Cordis 组合）纳入显式列表；live / 网络用例保留单独入口。
+4. **通用 agent-loop 落地**——把 CLI 里的 8 轮工具循环迁到 `@coridis/agent-loop`，并接上 `@coridis/session` 持久化；CLI 只保留界面与交互。
+5. **填充核心空壳**——`@coridis/llm`、`session`、`tools`、`system-prompt`、`agent`、`agent-loop`、`fs`、`fs-local` 与 `tool-fs` 的运行时实现，替换 `notImplemented(...)`。
+6. **Web 能力 P1 / P2**——P1：`web-fetch-deepseek` 与 fetch chain、把原问题作为 `intent` 透传；P2：同 query 短期缓存、按 `rerank_score` 过滤、`authority` 参与排序。
+7. **PRD 验收回归**——按验收标准跑一次多源事件时间线：至少两个独立来源、每节点真实 URL、抓取失败换源、旧闻与“未获取到”如实标注，并记录结果。
+8. **测试补强**——把目前未纳入 `pnpm test` 的离线用例（如 Tavily 映射、Cordis 组合）纳入显式列表；live / 网络用例保留单独入口。
 
 ## 已知坑
 
