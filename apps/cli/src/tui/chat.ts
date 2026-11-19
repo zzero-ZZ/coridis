@@ -17,9 +17,14 @@ import * as HttpFetchPlugin from '@coridis/web-fetch-http'
 import * as ChainPlugin from '@coridis/web-search-chain'
 import { createAssistantMessage, createToolResultMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, ToolCallBlock, ToolSchema } from '@deepseek-ai/dsh-llm'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import ToolsService from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition, ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import { createScope } from '@deepseek-ai/dsh-scope'
+import type { ScopeKey } from '@deepseek-ai/dsh-scope'
+import { DEFAULT_PRESET_NAME, resolvePreset } from './preset.ts'
+import type { AgentPreset } from './preset.ts'
 import { clipText } from './text.ts'
 import {
   CliToolExecutor,
@@ -41,11 +46,23 @@ export type ChatEvent =
   | { type: 'error'; message: string }
   | { type: 'done' }
 
+/** What a preset switch actually applied, for the notice and the session record. */
+export interface PresetSwitch {
+  name: string
+  tools: readonly string[]
+  /** Set when the requested preset was missing or malformed and `default` won. */
+  problem?: string
+}
+
 export interface ChatSource {
   /** Shown in the frame header. */
   readonly label: string
   /** Tools the source can execute for the model; absent when it has none. */
-  readonly tools?: readonly string[]
+  readonly tools?: readonly string[] | undefined
+  /** Active preset, absent for sources that do not compose tools. */
+  readonly preset?: string
+  /** Rebuild the tool composition; the transcript is the caller's business. */
+  setPreset?(name: string): Promise<PresetSwitch>
   /**
    * Produce one reply as a stream of events. Implementations should stop
    * yielding once `signal` aborts; the view also checks the signal.
@@ -72,8 +89,10 @@ export interface LlmSourceOptions {
   apiKeyEnv?: string
   /** Per-request ceiling in milliseconds. */
   timeoutMs?: number
-  /** System prompt prepended to every request. */
+  /** System prompt prepended to every request, overriding the preset persona. */
   system?: string
+  /** Initial agent preset; unknown names fall back to `default`. */
+  preset?: string
   /**
    * Pre-built Cordis context with `ctx.web` mounted. Tests inject one with fake
    * providers; production leaves it unset and the CLI mounts the real stack.
@@ -102,8 +121,11 @@ function dateStamp(date: Date): string {
  * The system prompt names the model on purpose. Left unnamed, the model
  * improvises an identity answer ("具体模型名没有在这层配置里暴露") the moment
  * the user asks what it is, which reads like a bug in the terminal.
+ *
+ * The shared frame lives here; the mode-specific sourcing rules ride on the
+ * active preset so switching modes changes behaviour without a restart.
  */
-function defaultSystem(model: string, search: boolean): string {
+function systemPrompt(model: string, preset: AgentPreset): string {
   const today = dateStamp(new Date())
   const lines = [
     `你是 coridis 的命令行助手，运行在 ${model} 上。被问到身份或模型时直接照这句回答。`,
@@ -111,27 +133,7 @@ function defaultSystem(model: string, search: boolean): string {
     '输出纯文本，不要使用 Markdown 表格或代码块围栏。',
     `今天是 ${today}。涉及“最近/最新/今天”的问题以这个日期为准，不要为确认日期反复搜索。`,
   ]
-  if (search) {
-    lines.push(
-      '答案依赖最新或外部信息时，先调用 web_search 工具，再基于结果回答。',
-      '不确定的事实先搜索再回答；不要说“还没有公布”或“我无法获取”除非搜索过并确认。',
-      '整个任务最多调用 web_search 两次：第一轮拿候选来源，第二轮只补缺失信息；用满两次后不要再搜索，改为 web_fetch 已有来源或直接回答。',
-      '搜索结果只有标题和摘要；需要正文、榜单或表格时，用 web_fetch 打开具体页面。',
-      '涉及事件、时间线或多方说法时，下结论前必须用 web_fetch 读取至少两个不同域名的来源正文；只读搜索摘要不算交叉验证。',
-      '选源准则：优先原发与权威来源（官方联赛/俱乐部、通讯社、主流媒体的原发报道，优先于门户转载、聚合站和自媒体）；同一事件有多个版本时，引用最早发布或最权威的那个。',
-      '至少用两个独立来源交叉验证后再下结论；只有一个来源时，明确说明“仅单一来源，未交叉验证”。',
-      '时效优先：先看最新报道；涉及“今天/最新”的问题，抓不到当天数据就直说，不要用旧数据冒充。',
-      '不要限定语言或国别：中文源、英文源都可以；用用户提问的语言回答，引用外文来源时保留原标题。',
-      '需要时可以用 site: 语法限定站点，这只是可选手段，不要默认某几个固定网站。',
-      'web_fetch 结果开头的 [HTTP ...] 是抓取状态；标为非 2xx、校验页或空壳时，应换一个来源，不要把它当正文。',
-      '长页面先看摘要判断是否值得读，不要把整页内容都塞进回答。',
-      '回答里用完整 URL 标出引用来源；只引用工具返回过的链接，不要编造；页面拿不到就直说。',
-    )
-    lines.push(
-      '搜索时效：问“今天/刚刚/最新/这轮”这类问题时，给 web_search 传 freshness: "day"；周内用 "week"，月内用 "month"。不传就可能拿到几天前的旧报道。',
-      '结果带日期时先看日期再引用；日期早于用户问的时段，就说“只找到更早的报道”，不要拿旧闻当今天的答案。',
-    )
-  }
+  if (preset.persona.trim() !== '') lines.push(preset.persona.trim())
   return lines.join('\n')
 }
 
@@ -216,23 +218,81 @@ function searchConfigured(): boolean {
 }
 
 /**
- * Bind the web tools to core's registry and executor seam on the same context
- * that owns `ctx.web`. Registration follows the plugin tree, so disposing the
- * context releases both the tools and the executor selection.
+ * Core's registry lives on the fiber that mounts it, and a plain `createScope`
+ * child cannot see a sibling fiber's services. This empty plugin declares the
+ * dependency, so its injected store is inherited by the preset scopes created
+ * below it — the scopes can then register and execute through `ctx.tools`.
  */
-async function mountTools(
-  ctx: Context,
-  tools: readonly ToolDefinition[],
-): Promise<readonly ToolSchema[]> {
-  // ToolsService injects systemPrompt; the CLI does not assemble a prompt yet,
-  // so the service is mounted only to satisfy the registry's provider.
+const ScopeServices = {
+  name: 'coridis.preset-services',
+  inject: ['tools'],
+  apply() {},
+}
+
+/**
+ * One mounted preset. The preset scope owns the tools and the executor; the
+ * agent scope sits below it (`bindScopeParent`), so a later per-agent override
+ * can shadow the preset without editing it.
+ */
+interface ActivePreset {
+  readonly preset: AgentPreset
+  readonly tools: readonly ToolDefinition[]
+  readonly byName: ReadonlyMap<string, ToolDefinition>
+  readonly schemas: readonly ToolSchema[]
+  readonly agentKey?: Agent
+  readonly agent?: ReturnType<typeof createScope>
+  readonly container?: ReturnType<typeof createScope>
+}
+
+/** Mount the services every preset scope needs; returns the injection host. */
+async function mountServices(ctx: Context): Promise<Context> {
+  // ToolsService injects systemPrompt; the CLI does not assemble a prompt, but
+  // the registry still requires the provider to exist.
   await ctx.plugin(SystemPrompt, {})
   await ctx.plugin(ToolsService)
-  for (const tool of tools) {
-    ctx.effect(() => ctx.tools.register(tool), `coridis.tools.register(${tool.name})`)
+  return ctx.plugin(ScopeServices).ctx
+}
+
+/** Compose one preset's allowlist into scopes; no I/O, safe to call per switch. */
+function activatePreset(
+  preset: AgentPreset,
+  available: ReadonlyMap<string, ToolDefinition>,
+  services: Context | undefined,
+): ActivePreset {
+  const tools = preset.tools
+    .map(name => available.get(name))
+    .filter((tool): tool is ToolDefinition => tool !== undefined)
+  const byName = new Map(tools.map(tool => [tool.name, tool]))
+  // Without `ctx.web` there is no registry to bind: the preset still names a
+  // mode, but every tool is unavailable.
+  if (services === undefined) return { preset, tools: [], byName, schemas: [] }
+
+  const containerKey: ScopeKey = {}
+  const container = createScope(services, containerKey)
+  for (const tool of tools) container.ctx.tools.register(tool)
+  // An empty executor still marks the scope as composed, so a stray call fails
+  // as "unknown tool" instead of reaching another preset's executor.
+  container.ctx.tools.setExecutor(new CliToolExecutor(byName))
+
+  // `execute()` types its routing key as `Agent`, but selection only needs the
+  // object identity `scopeChainOf` walks; this CLI loop has no registry Agent.
+  const agentKey = {} as Agent
+  const agent = createScope(services, agentKey, { parent: containerKey })
+  return {
+    preset,
+    tools,
+    byName,
+    schemas: services.tools.schemas(agentKey),
+    agentKey,
+    agent,
+    container,
   }
-  ctx.tools.setExecutor(new CliToolExecutor(new Map(tools.map(tool => [tool.name, tool]))))
-  return ctx.tools.schemas()
+}
+
+/** Release the previous composition before the next one becomes visible. */
+async function disposePreset(active: ActivePreset): Promise<void> {
+  await active.agent?.dispose()
+  await active.container?.dispose()
 }
 
 /** Build the source that streams real completions from an OpenAI-compatible route. */
@@ -240,17 +300,20 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
   const model = options.model ?? DEFAULT_MODEL
   const apiKeyEnv = options.apiKeyEnv ?? DEFAULT_KEY_ENV
   const web = options.web ?? (searchConfigured() ? await createWebContext() : undefined)
-  const tools: ToolDefinition[] = web === undefined
-    ? []
-    : [
+  const available = new Map<string, ToolDefinition>()
+  if (web !== undefined) {
+    for (const tool of [
       // Local presentation keeps the status line's wording here; tool-web keeps
       // owning the model contract.
       withCliPresentation(createWebSearchTool(web, WEB_TOOL_CONFIG)),
       withCliPresentation(createWebFetchTool(web, WEB_TOOL_CONFIG)),
-    ]
-  const toolsByName = new Map(tools.map(tool => [tool.name, tool]))
-  const schemas = web === undefined ? undefined : await mountTools(web, tools)
-  const system = options.system ?? defaultSystem(model, tools.length > 0)
+    ]) {
+      available.set(tool.name, tool)
+    }
+  }
+  const services = web === undefined ? undefined : await mountServices(web)
+  const initial = await resolvePreset(options.preset ?? DEFAULT_PRESET_NAME)
+  let active = activatePreset(initial.preset, available, services)
   const adapter = new OpenAiCompatibleAdapter({
     provider: 'openai-compatible',
     baseURL: options.baseURL ?? DEFAULT_BASE_URL,
@@ -261,8 +324,32 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
 
   return {
     label: model,
-    ...(tools.length === 0 ? {} : { tools: tools.map(tool => tool.name) }),
+    // Absent when there is no web registry at all (no credential); empty when
+    // a composed preset — `chat` — deliberately mounts nothing.
+    get tools(): readonly string[] | undefined {
+      return services === undefined ? undefined : active.tools.map(tool => tool.name)
+    },
+    get preset() {
+      return active.preset.name
+    },
+    async setPreset(name: string): Promise<PresetSwitch> {
+      const resolved = await resolvePreset(name)
+      const next = activatePreset(resolved.preset, available, services)
+      const previous = active
+      active = next
+      await disposePreset(previous)
+      return {
+        name: next.preset.name,
+        tools: next.tools.map(tool => tool.name),
+        ...(resolved.problem === undefined ? {} : { problem: resolved.problem }),
+      }
+    },
     async *stream(messages, signal) {
+      // A preset switch rebuilds `active`; a running turn keeps the composition
+      // it started with, and the view blocks commands while streaming anyway.
+      const current = active
+      const system = options.system ?? systemPrompt(model, current.preset)
+      const schemas = current.schemas
       const history: GenerateOptions['messages'] = messages.map(message => message.role === 'user'
         ? { role: 'user', content: [{ type: 'text', text: message.content }] }
         : createAssistantMessage({
@@ -279,7 +366,9 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
             system,
             signal,
             messages: history,
-            ...(schemas === undefined ? {} : { tools: [...schemas] }),
+            // A preset with no tools (chat) must send no tool declaration at
+            // all, so the model cannot request a call the loop cannot route.
+            ...(schemas.length === 0 ? {} : { tools: [...schemas] }),
           }
 
           let text = ''
@@ -314,10 +403,11 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
 
           // The model can only call tools when the registry exists; bail out
           // rather than dereference a missing context if that ever changes.
-          if (web === undefined) return
+          if (web === undefined || current.agentKey === undefined) return
+          const agentKey = current.agentKey
           for (const call of calls) {
             if (signal.aborted) return
-            const tool = toolsByName.get(call.name)
+            const tool = current.byName.get(call.name)
             yield {
               type: 'tool',
               phase: 'start',
@@ -326,7 +416,7 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
             }
             // One call per batch preserves start/end interleaving in the view;
             // execution still goes through core's executor seam.
-            const batch = await web.tools.execute({ calls: [call], signal })
+            const batch = await web.tools.execute({ calls: [call], signal, agent: agentKey })
             const result = batch.results[0]?.result
             const outcome = result === undefined
               ? failure(`${call.name} failed: executor returned no result`)

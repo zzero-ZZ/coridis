@@ -8,10 +8,11 @@
 import { emitKeypressEvents } from 'node:readline'
 import type { Key } from 'node:readline'
 import { createMockChatSource, crawlPage } from './chat.ts'
-import type { ChatEvent, ChatMessage, ChatSource, ToolOutcome } from './chat.ts'
+import type { ChatEvent, ChatMessage, ChatSource, PresetSwitch, ToolOutcome } from './chat.ts'
 import { CONSOLE_COMMANDS, HELP_EXTRA, commandFailure, runConsoleCommand } from './console.ts'
 import type { ConsoleHost } from './console.ts'
 import { newSessionId, saveSession } from './sessions.ts'
+import type { SessionEventRecord } from './sessions.ts'
 import { renderFrame } from './render.ts'
 import type { Block, Screen, Status, ViewState } from './render.ts'
 import { RESET, t } from './theme.ts'
@@ -93,6 +94,8 @@ class Tui {
   /** Text accumulated between `PASTE_START` and `PASTE_END`, across chunks. */
   private pasteBuffer: string | null = null
   private turns = 0
+  /** Durable view events for this session; `/resume` restores them. */
+  private events: SessionEventRecord[] = []
   /** Set once the transcript changes; merely opening a session must not bump it. */
   private dirty = false
   private cursorOn = true
@@ -656,6 +659,7 @@ class Tui {
         this.blocks.push({ kind: 'notice', text: '对话已清空。' })
         this.scroll = 0
         this.turns = 0
+        this.events = []
         this.sessionId = newSessionId()
         this.startedAt = new Date().toISOString()
         this.dirty = false
@@ -682,20 +686,47 @@ class Tui {
     this.render()
   }
 
+  /**
+   * Apply a preset and record the selection. A switch rebuilds the source's
+   * tool composition immediately; the transcript and turn count are untouched.
+   */
+  private async switchPreset(name: string): Promise<PresetSwitch> {
+    if (this.source.setPreset === undefined) throw new Error('当前对话源不支持预设切换')
+    const applied = await this.source.setPreset(name)
+    this.events.push({
+      type: 'agent-preset/selected',
+      preset: applied.name,
+      at: new Date().toISOString(),
+    })
+    this.dirty = true
+    this.persist()
+    this.render()
+    return applied
+  }
+
   /** The narrow surface console commands are allowed to touch. */
   private host(): ConsoleHost {
     return {
       blocks: this.blocks,
       turns: this.turns,
       label: this.source.label,
-      setTranscript: (blocks, turns, session) => {
+      preset: this.source.preset,
+      switchPreset: name => this.switchPreset(name),
+      setTranscript: async (blocks, turns, session) => {
         this.blocks.length = 0
         this.blocks.push(...blocks)
         this.turns = turns
         this.sessionId = session.id
         this.startedAt = session.startedAt
+        this.events = session.events === undefined ? [] : [...session.events]
+        // Reopen the recorded composition; this is not a user selection, so
+        // it appends no event and leaves the snapshot as stored.
+        if (session.agentPreset !== undefined && this.source.setPreset !== undefined) {
+          await this.source.setPreset(session.agentPreset)
+        }
         this.scroll = 0
         this.lastFrame = null
+        this.dirty = false
       },
       setScroll: value => { this.scroll = value },
       toggleMouse: () => this.toggleMouse(),
@@ -716,6 +747,7 @@ class Tui {
     // A welcome-only or freshly opened conversation has nothing new to store;
     // saving it would clutter the picker and reorder entries by mere viewing.
     if (!this.dirty || this.turns === 0) return
+    const preset = this.source.preset
     void saveSession({
       id: this.sessionId,
       label: this.source.label,
@@ -724,6 +756,10 @@ class Tui {
       updatedAt: new Date().toISOString(),
       turns: this.turns,
       blocks: this.blocks,
+      // Older readers ignore both fields; `/resume` uses them to rebuild the
+      // tool composition without replaying the whole selection history.
+      ...(preset === undefined ? {} : { agentPreset: preset }),
+      ...(this.events.length === 0 ? {} : { events: [...this.events] }),
     }).catch(() => {
       // History is a convenience; a read-only home must not break the chat.
     })

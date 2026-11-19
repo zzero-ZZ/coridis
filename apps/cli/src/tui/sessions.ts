@@ -10,6 +10,13 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Block } from './render.ts'
 
+/** One durable view event, replayed by `/resume`. */
+export interface SessionEventRecord {
+  type: 'agent-preset/selected'
+  preset: string
+  at: string
+}
+
 /** One stored conversation. `blocks` is exactly what the frame renders. */
 export interface SessionRecord {
   id: string
@@ -19,6 +26,10 @@ export interface SessionRecord {
   updatedAt: string
   turns: number
   blocks: Block[]
+  /** Preset active when the snapshot was written; absent on older files. */
+  agentPreset?: string
+  /** Selection history, so a reopened session rebuilds the same composition. */
+  events?: SessionEventRecord[]
 }
 
 /** How many sessions `/sessions` shows. */
