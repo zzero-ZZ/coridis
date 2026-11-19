@@ -41,15 +41,16 @@
 
 ## 待办
 
-1. **PRD 的清洗成表（events.csv、汇总表）**——把多源抓取到的体育事件内容清洗成结构化数据：
+1. **[bug] default 预设只发一个词时不搜索，模型凭记忆编造词义**——用户发“扎啤”时模型没有调用 `web_search`，直接断言“没有专门梗义”，并自行联想“扎心 / 啤酒谐音皮”。根因：人格只要求“答案依赖最新或外部信息时搜索”，模型认为该词的字面义已经足够。修复：在 `DEFAULT_PERSONA` 增加四条规则——单词必搜、一次调用发双查询、分字面/网络两层回答、无证据不得断言“没有梗”或自行联想；仅改 `default`，`news` 不动。
+2. **PRD 的清洗成表（events.csv、汇总表）**——把多源抓取到的体育事件内容清洗成结构化数据：
    - `events.csv`：一行一个事件节点，至少包含事件/球员/俱乐部、发生时间、来源标题、发布方、真实 URL、发布时间、是否原发、交叉验证分组、抓取时间与备注。
    - 汇总表：按事件、球员或俱乐部聚合，给出关键节点数、最早/最权威来源、参与交叉验证的来源数、可信度与“仅单一来源，未交叉验证”标记。
    - 输入来自 `output/<日期>/` 的抓取正文与搜索返回；只登记实际抓取过的 URL，抓不到就标“未获取到”，不得用摘要冒充正文。
-2. **通用 agent-loop 落地**——把 CLI 里的 8 轮工具循环迁到 `@coridis/agent-loop`，并接上 `@coridis/session` 持久化；CLI 只保留界面与交互。
-3. **填充核心空壳**——`@coridis/llm`、`session`、`tools`、`system-prompt`、`agent`、`agent-loop`、`fs`、`fs-local` 与 `tool-fs` 的运行时实现，替换 `notImplemented(...)`。
-4. **Web 能力 P1 / P2**——P1：`web-fetch-deepseek` 与 fetch chain、把原问题作为 `intent` 透传；P2：同 query 短期缓存、按 `rerank_score` 过滤、`authority` 参与排序。
-5. **PRD 验收回归**——按验收标准跑一次多源事件时间线：至少两个独立来源、每节点真实 URL、抓取失败换源、旧闻与“未获取到”如实标注，并记录结果。
-6. **测试补强**——把目前未纳入 `pnpm test` 的离线用例（如 Tavily 映射、Cordis 组合、CLI 鼠标）纳入显式列表；live / 网络用例保留单独入口。
+3. **通用 agent-loop 落地**——把 CLI 里的 8 轮工具循环迁到 `@coridis/agent-loop`，并接上 `@coridis/session` 持久化；CLI 只保留界面与交互。
+4. **填充核心空壳**——`@coridis/llm`、`session`、`tools`、`system-prompt`、`agent`、`agent-loop`、`fs`、`fs-local` 与 `tool-fs` 的运行时实现，替换 `notImplemented(...)`。
+5. **Web 能力 P1 / P2**——P1：`web-fetch-deepseek` 与 fetch chain、把原问题作为 `intent` 透传；P2：同 query 短期缓存、按 `rerank_score` 过滤、`authority` 参与排序。
+6. **PRD 验收回归**——按验收标准跑一次多源事件时间线：至少两个独立来源、每节点真实 URL、抓取失败换源、旧闻与“未获取到”如实标注，并记录结果。
+7. **测试补强**——把目前未纳入 `pnpm test` 的离线用例（如 Tavily 映射、Cordis 组合、CLI 鼠标）纳入显式列表；live / 网络用例保留单独入口。
 
 ## 已知坑
 
