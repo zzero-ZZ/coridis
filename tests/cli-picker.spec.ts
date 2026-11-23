@@ -17,7 +17,10 @@ import type { TuiStreams } from '../apps/cli/src/tui/app.ts'
 import type { ChatSource } from '../apps/cli/src/tui/chat.ts'
 import { renderFrame } from '../apps/cli/src/tui/render.ts'
 import { displayWidth } from '../apps/cli/src/tui/text.ts'
-import { frameLeftPad, headerLabel, headerLabelRange, hitsHeader, pickerIndexAt, pickerView } from '../apps/cli/src/tui/picker.ts'
+import {
+  frameLeftPad, headerHit, headerLabel, headerLabelRange, hitsHeader,
+  hitsNewTopic, newTopicLabel, newTopicLabelRange, pickerIndexAt, pickerView,
+} from '../apps/cli/src/tui/picker.ts'
 import { listSessions, relativeTime, sessionRows, saveSession } from '../apps/cli/src/tui/sessions.ts'
 import type { Block } from '../apps/cli/src/tui/render.ts'
 
@@ -335,7 +338,8 @@ test('opening a session and continuing saves under the same id', async () => {
   await restore()
 })
 
-test('session rows use the newest-first order the picker pages through', () => {  const now = new Date('2026-11-19T12:00:00.000Z')
+test('session rows use the newest-first order the picker pages through', () => {
+  const now = new Date('2026-11-19T12:00:00.000Z')
   const rows = sessionRows([
     { id: 'new', label: 't', profile: 'p', startedAt: '', updatedAt: '2026-11-19T11:00:00.000Z', turns: 2, blocks: sessionBlock('新的') },
     { id: 'old', label: 't', profile: 'p', startedAt: '', updatedAt: '2026-10-01T00:00:00.000Z', turns: 5, blocks: sessionBlock('旧的') },
@@ -365,4 +369,134 @@ test('picker paging clamps selection and resolves the visible page', () => {
   assert.equal(pickerIndexAt(3), 0)
   assert.equal(pickerIndexAt(12), 9)
   assert.equal(pickerIndexAt(13), undefined)
+})
+
+test('the "new topic" label sits a fixed gap right of the session label', () => {
+  for (const cols of [60, 70, 80, 100, 140]) {
+    for (const count of [1, 7, 12, 200]) {
+      const left = frameLeftPad(cols)
+      const sessions = headerLabelRange(count)
+      const fresh = newTopicLabelRange(count)
+      // Same row: both hit, and neither bleeds into the other.
+      assert.equal(hitsHeader(left + sessions.end, 1, count, cols), true)
+      assert.equal(hitsNewTopic(left + fresh.start, 1, count, cols), true)
+      assert.equal(hitsNewTopic(left + sessions.end, 1, count, cols), false)
+      assert.equal(hitsHeader(left + fresh.start, 1, count, cols), false)
+      // The gap between them is dead space.
+      for (let x = sessions.end + 1; x < fresh.start; x++) {
+        assert.equal(headerHit(left + x, 1, count, cols), undefined)
+      }
+      assert.equal(headerHit(left + fresh.start, 1, count, cols), 'new')
+      assert.equal(headerHit(left + sessions.start, 1, count, cols), 'sessions')
+      // A click on any other row is never a header hit.
+      assert.equal(hitsNewTopic(left + fresh.start, 2, count, cols), false)
+    }
+  }
+})
+
+test('the drawn header actually covers both labels', () => {
+  const app = makeTui()
+  const view = app.viewState()
+  const line = plain(renderFrame({ ...view, savedSessions: 12 }, { cols: 80, rows: 24 })[0]!)
+  const cols = 80
+  const left = frameLeftPad(cols)
+  const sessions = headerLabelRange(12)
+  const fresh = newTopicLabelRange(12)
+  // Slice by display cells, not UTF-16 units: the clock glyph is one cell.
+  const draw = (range: { start: number; end: number }): string => {
+    let seen = 0
+    let out = ''
+    for (const ch of line) {
+      const width = displayWidth(ch)
+      const from = seen + 1
+      const to = seen + width
+      if (to >= left + range.start && from <= left + range.end) out += ch
+      seen = to
+    }
+    return out
+  }
+  assert.equal(draw(sessions), headerLabel(12))
+  assert.equal(draw(fresh), newTopicLabel())
+  app.stop()
+})
+
+test('clicking the "new topic" label starts a fresh session and keeps the preset', async () => {
+  const restore = await useHome()
+  let presetCalls = 0
+  const presetSource: ChatSource = {
+    label: 'test-model',
+    preset: 'default',
+    async *stream() {
+      yield { type: 'text' as const, delta: '收到' }
+      yield { type: 'done' as const }
+    },
+    async setPreset(name: string) {
+      presetCalls++
+      return { name, tools: [] }
+    },
+  }
+  const app = makeTui(['旧话题'], presetSource)
+  // Take one turn so the conversation becomes persistable.
+  for (const ch of '旧话题') await press(app, ch)
+  await press(app, '\r')
+  await settle()
+  const oldId = app.currentSessionId
+  const oldPreset = app.viewState().presetName
+  assert.equal(presetCalls, 0, 'the starting preset is not a switch')
+
+  const cols = 70
+  const left = frameLeftPad(cols)
+  const { start } = newTopicLabelRange(0)
+  app.feedInput(`\x1b[<0;${left + start};1M`)
+  await settle()
+
+  assert.equal(app.pickerOpen, false, 'a new topic must not open the picker')
+  assert.equal(app.viewState().screen, 'chat')
+  assert.equal(app.currentSessionId === oldId, false, 'a fresh session id was minted')
+  assert.equal(app.viewState().presetName, oldPreset, 'the preset carries over')
+  assert.equal(presetCalls, 0, 'starting a new topic is not a preset switch')
+  const users = app.viewState().blocks.filter(block => block.kind === 'user')
+  assert.equal(users.length, 0, 'the transcript starts empty')
+  app.stop()
+  await restore()
+})
+
+test('the old conversation survives a new topic and the new one saves separately', async () => {
+  const restore = await useHome()
+  const app = makeTui(['第一段'], answering)
+  for (const ch of '第一段') await press(app, ch)
+  await press(app, '\r')
+  await settle()
+  await settle()
+  const firstId = app.currentSessionId
+
+  app.feedInput('\x1b[<0;3;1M')  // the «会话» label still opens the picker
+  await settle()
+  assert.equal(app.pickerOpen, true)
+  await press(app, '\x1b')
+  await settle()
+
+  // New topic via the keyboard route, then one more turn.
+  await press(app, '\x0e')  // Ctrl+N
+  await settle()
+  for (const ch of '第二段') await press(app, ch)
+  await press(app, '\r')
+  await settle()
+  await settle()
+  const secondId = app.currentSessionId
+  assert.notEqual(secondId, firstId)
+
+  const saved = await listSessions()
+  const first = saved.find(record => record.id === firstId)
+  const second = saved.find(record => record.id === secondId)
+  assert.ok(first !== undefined, 'the first conversation stayed on disk')
+  assert.ok(second !== undefined, 'the second conversation was stored')
+  assert.ok(first.blocks.some(block => block.kind === 'user' && block.text === '第一段'))
+  assert.ok(second.blocks.some(block => block.kind === 'user' && block.text === '第二段'))
+  assert.ok(
+    second.blocks.every(block => block.kind !== 'user' || block.text !== '第一段'),
+    'the new session does not carry the old turns',
+  )
+  app.stop()
+  await restore()
 })

@@ -27,6 +27,14 @@ export function headerLabel(count: number): string {
   return `⏱ 会话(${count})`
 }
 
+/** Gap between the session label and the "new topic" label, in cells. */
+export const NEW_TOPIC_GAP = 2
+
+/** The clickable "start a new topic" header label, as drawn. */
+export function newTopicLabel(): string {
+  return '＋新话题'
+}
+
 /**
  * Columns the header label covers, 1-based and inclusive, relative to the
  * frame's own left edge. `headerBar` draws one leading space before the label,
@@ -38,14 +46,44 @@ export function headerLabelRange(count: number): { start: number; end: number } 
 }
 
 /**
- * Whether a click at absolute terminal cell `x`,`y` landed on the header label.
- * Rows other than the first line never hit: the label is one line tall.
+ * Columns the "new topic" label covers. It sits a fixed gap to the right of the
+ * session label; the session label's width grows with the digit count, so this
+ * range is derived rather than hard-coded.
+ */
+export function newTopicLabelRange(count: number): { start: number; end: number } {
+  const start = headerLabelRange(count).end + 1 + NEW_TOPIC_GAP
+  return { start, end: start + displayWidth(newTopicLabel()) - 1 }
+}
+
+/** Whether `x` lies inside a label's column interval once the frame is centred. */
+function inRange(x: number, cols: number, range: { start: number; end: number }): boolean {
+  const left = frameLeftPad(cols)
+  return x >= left + range.start && x <= left + range.end
+}
+
+/**
+ * Whether a click at absolute terminal cell `x`,`y` landed on the session
+ * label. Rows other than the first line never hit: the label is one line tall.
  */
 export function hitsHeader(x: number, y: number, count: number, cols: number): boolean {
   if (y !== 1) return false
-  const { start, end } = headerLabelRange(count)
-  const left = frameLeftPad(cols)
-  return x >= left + start && x <= left + end
+  return inRange(x, cols, headerLabelRange(count))
+}
+
+/** Whether a click landed on the "new topic" label. Header row only. */
+export function hitsNewTopic(x: number, y: number, count: number, cols: number): boolean {
+  if (y !== 1) return false
+  return inRange(x, cols, newTopicLabelRange(count))
+}
+
+/** What a header-row click on the left chrome selected. */
+export type HeaderHit = 'sessions' | 'new' | undefined
+
+/** Resolve a header click to whichever label it hit, else undefined. */
+export function headerHit(x: number, y: number, count: number, cols: number): HeaderHit {
+  if (hitsNewTopic(x, y, count, cols)) return 'new'
+  if (hitsHeader(x, y, count, cols)) return 'sessions'
+  return undefined
 }
 
 /** First list row's terminal line (1-based): header bar, then the page line. */

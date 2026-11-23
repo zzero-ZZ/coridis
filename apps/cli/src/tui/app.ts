@@ -16,7 +16,7 @@ import type { MouseEvent, MouseFeed } from './mouse.ts'
 import { DEFAULT_PRESET_NAME } from './preset.ts'
 import {
   PAGE_STEP,
-  hitsHeader,
+  headerHit,
   pickerIndexAt,
   pickerView,
 } from './picker.ts'
@@ -49,10 +49,12 @@ export interface TuiStreams {
 const HELP = [
   '/help   显示这份说明',
   '/fetch <url>  直接抓取网页正文（不经过模型，落盘到 output/）',
-  '/clear  清空对话',
+  '/new    开一个新话题（清空对话，换新会话）',
+  '/clear  同 /new，清空对话并换新会话',
   '/exit   退出，Ctrl+C 亦可',
   '',
   '点击顶部「会话」或按 Ctrl+G  选择历史会话',
+  '点击顶部「＋新话题」或按 Ctrl+N  开新话题（保留当前 preset）',
   '↑ ↓ 翻阅输入历史',
   '鼠标滚轮 / PageUp / PageDown  翻看历史（按住 Shift 拖选可复制文本）',
   'Esc 中止正在生成的回复；生成中 Ctrl+C 也是中止',
@@ -289,15 +291,17 @@ export class Tui {
   }
 
   /**
-   * Route one decoded report. Only left-button presses act: the header label
-   * opens the picker, a picker row opens that session, and a click on the
-   * header closes an open picker. Wheel movement is handled by the caller.
+   * Route one decoded report. Only left-button presses act: the «会话» label
+   * opens the picker, «新话题» starts a fresh conversation, a picker row opens
+   * that session, and a click on either header label closes an open picker.
+   * Wheel movement is handled by the caller.
    */
   private onMouseEvent(event: MouseEvent): void {
     if (event.kind !== 'press' || event.button !== 0) return
     const cols = this.output.columns ?? 80
+    const count = this.savedSessions.length
     if (this.screen === 'picker') {
-      if (hitsHeader(event.x, event.y, this.savedSessions.length, cols)) {
+      if (headerHit(event.x, event.y, count, cols) !== undefined) {
         this.closePicker()
         return
       }
@@ -307,8 +311,27 @@ export class Tui {
     }
     if (this.screen !== 'chat') return
     // Text selection belongs to the terminal in the chat view; a click only
-    // ever opens the picker, never a row.
-    if (hitsHeader(event.x, event.y, this.savedSessions.length, cols)) void this.openPicker()
+    // ever opens the picker or starts a new topic, never a row.
+    const hit = headerHit(event.x, event.y, count, cols)
+    if (hit === 'sessions') void this.openPicker()
+    else if (hit === 'new') this.startNewTopic()
+  }
+
+  /**
+   * Start a fresh conversation: a new id, an empty transcript. The preset and
+   * the source's tool composition carry over, so only the topic changes. A
+   * pending reply must not be orphaned into the new session, so a click while
+   * busy is refused the same way the picker refuses to open.
+   */
+  private startNewTopic(): void {
+    if (this.busy) {
+      this.blocks.push({ kind: 'notice', text: '正在生成回复；先按 Esc 中止再开新话题。' })
+      this.render()
+      return
+    }
+    this.runCommand('/new')
+    this.lastFrame = null
+    this.render()
   }
 
   /**
@@ -396,6 +419,12 @@ export class Tui {
     // readline leaves Ctrl+G unbound, so it is the picker's keyboard entry.
     if (key.ctrl && key.name === 'g') {
       void this.openPicker()
+      return
+    }
+    // Ctrl+N mirrors the header's «新话题» for keyboard-only use. It carries
+    // no conflict with readline's history: ↑/↓ are the history bindings here.
+    if (key.ctrl && key.name === 'n') {
+      this.startNewTopic()
       return
     }
 
@@ -842,10 +871,12 @@ export class Tui {
         this.runFetch(text.slice(name.length).trim())
         return
       case '/clear':
+      case '/new':
         // A cleared transcript must not be written over the stored session it
-        // came from: start a fresh id so the next turn saves a new file.
+        // came from: start a fresh id so the next turn saves a new file. The
+        // preset and the tool composition are session-independent and stay.
         this.blocks.length = 0
-        this.blocks.push({ kind: 'notice', text: '对话已清空。' })
+        this.blocks.push({ kind: 'notice', text: '对话已清空，新话题已开始。' })
         this.scroll = 0
         this.turns = 0
         this.events = []

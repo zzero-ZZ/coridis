@@ -13,7 +13,7 @@
 
 import { displayWidth, clipText, takeColumns, wrapText } from './text.ts'
 import { fg, mix, palette, RESET, t } from './theme.ts'
-import { headerLabel } from './picker.ts'
+import { headerLabel, NEW_TOPIC_GAP, newTopicLabel } from './picker.ts'
 
 export type Screen = 'splash' | 'chat' | 'picker'
 
@@ -418,11 +418,14 @@ function headerBar(view: ViewState, width: number): string {
   const clock = new Date()
   const time = `${String(clock.getHours()).padStart(2, '0')}:${String(clock.getMinutes()).padStart(2, '0')}`
   const preset = `preset ${view.presetName}`
+  // Two clickable labels share the left side; together they are the left
+  // block whose width the middle preset is centred against.
+  const leftText = `${label}${' '.repeat(NEW_TOPIC_GAP)}${newTopicLabel()}`
 
   const inner = Math.max(0, width - 4)
-  let plain = ` ${label}`
-  let styled = `${t.statusBg} ${t.goldLight}${label}${RESET}`
-  const left = inner - displayWidth(label) - displayWidth(time)
+  let plain = ` ${leftText}`
+  let styled = `${t.statusBg} ${t.goldLight}${leftText}${RESET}`
+  const left = inner - displayWidth(leftText) - displayWidth(time)
   if (left >= displayWidth(preset) + 2) {
     const before = Math.floor((left - displayWidth(preset)) / 2)
     const after = left - displayWidth(preset) - before

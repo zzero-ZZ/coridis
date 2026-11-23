@@ -28,6 +28,7 @@
 - 工具循环：CLI 直接驱动真实 `ctx.web`，最多 8 轮工具调用，耗尽后追加一次不带工具的收尾请求。
 - 会话：每轮自动存到 `~/.coridis/sessions/<id>.json`，支持 `/sessions`、`/resume`、`/copy`、`/fetch`、`/clear`、`/help`、`/mouse`、`/exit`；`CORIDIS_HOME` / `--home` 可改目录。保留上限从 40 提到 200（`KEPT`）。
 - 会话入口：聊天界面顶部常驻 header bar（`⏱ 会话(N)` · preset · 当前时间）；点击标签或按 Ctrl+G 打开选择器，列表按「标题 + 相对时间」显示（刚刚 / N 小时前 / N 天前 / M月D日），每页 10 条、显示当前页/总页数；↑↓ 或 j/k 移动、Enter 打开、Esc/q 收起、PgUp/PgDn 翻页；选择器内点击某行直接打开、滚轮移动选中行、点击 header 收起。打开会话复用现有 `setTranscript` 路径，`/resume` 与 `/sessions` 序号用法不变。
+- 新话题：顶栏「⏱ 会话(N)」右侧固定 2 格间隔处常驻可点击的「＋新话题」，等价 `/new`（`/clear` 为同义命令），或按 Ctrl+N。开始新话题只换会话 id 并清空对话，保留当前 preset 与工具组合；旧会话已落盘则原样保留，新话题的下一轮另存为新文件。生成中点击会被拒绝并提示先按 Esc 中止。
 - 预设：内置 `default` / `news` / `chat`，每个预设绑定人格、工具白名单与搜索顺序；`/preset` 切换只重建工具组合，不丢对话；`$CORIDIS_HOME/presets/<name>.yml` 可覆盖或新增。
 - TUI 工具循环已接入 core `ToolExecutor`；`news` 人格要求当天时效、两个不同域名正文交叉验证，`default` 允许 4～6 组关键词重试。
 - 修复 TUI 鼠标输入：点击/拖拽报文也标记为已消费，不再漏进输入框；未完成的 SGR 报文残片会跨 chunk 缓冲，只有滚轮改变 `scroll` 并触发重绘。离线用例见 `tests/cli-mouse.spec.ts`。
@@ -40,7 +41,7 @@
 - `docs/websearch.md`：搜索接缝与多后端方案讨论稿，已记录 P0 落地状态。
 - `docs/tui-style.md` 与 TUI 截图；`AGENTS.md` 记录协作、风格与测试约定。
 - 离线测试覆盖 fetch / auth / 搜索链 / DeepSeek / Tavily 映射 / CLI 工具循环 / 预设 / CLI 鼠标 / CLI 会话选择器 / LLM 工具调用；live 测试单独保留。
-- 会话选择器与顶栏的离线用例在 `tests/cli-picker.spec.ts`（header 命中、点击展开、点击第 3 行打开第 3 个会话、Esc 不改动、相对时间四段、短列表不翻页、滚轮移动选中、恢复后同 id 续写），需显式运行。
+- 会话选择器与顶栏的离线用例在 `tests/cli-picker.spec.ts`（header 命中、点击展开、点击第 3 行打开第 3 个会话、Esc 不改动、相对时间四段、短列表不翻页、滚轮移动选中、恢复后同 id 续写、两个顶栏标签命中区间互不重叠、点击「＋新话题」换新 id 且保留 preset、新旧会话分别落盘），需显式运行。
 
 ## 待办
 
