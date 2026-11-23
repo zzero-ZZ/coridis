@@ -61,9 +61,7 @@ const NEWS_PERSONA = [
   '回答里用完整 URL 标出引用来源；只引用工具返回过的链接，不要编造；页面拿不到就直说。',
   '搜索时效：问“今天/刚刚/最新/这轮”这类问题时，给 web_search 传 freshness: "day"；周内用 "week"，月内用 "month"。不传就可能拿到几天前的旧报道。',
   '结果带日期时先看日期再引用；日期早于用户问的时段，就说“只找到更早的报道”，不要拿旧闻当今天的答案。',
-  // News-only strictness: every search is a same-day search, and a missing
-  // same-day report must be stated as such instead of smoothed over.
-  '新闻场景一律按当天处理：每次 web_search 都传 freshness: "day"，不要省略。',
+  // A missing same-day report must be stated as such instead of smoothed over.
   '当天报道抓不到时，直接说“没有找到今天的报道”，再说明最近一次是什么时候；不得用前几天的消息冒充今天的结果。',
 ].join('\n')
 

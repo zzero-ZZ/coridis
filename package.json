@@ -11,7 +11,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "dev": "tsx apps/cli/src/bin.ts",
     "coridis": "tsx apps/cli/src/bin.ts",
-    "test": "./.local/node/bin/node --import tsx --test tests/web-fetch.spec.ts tests/web-fetch-auth.spec.ts tests/web-search-deepseek.spec.ts tests/web-search-chain.spec.ts tests/cli-tool-loop.spec.ts tests/cli-preset.spec.ts tests/cli-auth.spec.ts tests/llm-tool-calls.spec.ts"
+    "test": "./.local/node/bin/node --import tsx --test tests/web-fetch.spec.ts tests/web-fetch-auth.spec.ts tests/web-search-deepseek.spec.ts tests/web-search-chain.spec.ts tests/web-search-tavily.spec.ts tests/cli-tool-loop.spec.ts tests/cli-preset.spec.ts tests/cli-mouse.spec.ts tests/cli-picker.spec.ts tests/cli-auth.spec.ts tests/llm-tool-calls.spec.ts tests/cordis-combo.spec.ts"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "4.0.6-alpha.1",

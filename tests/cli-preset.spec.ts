@@ -158,9 +158,12 @@ test('news and default carry different sourcing rules', async () => {
   const fallback = await loadPreset('default')
   assert.ok(news !== undefined && fallback !== undefined)
 
-  // News keeps the hard two-search cap and adds same-day handling.
+  // News keeps the hard two-search cap and keeps the per-window rule: day for
+  // "today", week/month for wider windows. The old "always day" rule is gone.
   assert.match(news.persona, /最多调用 web_search 两次/)
-  assert.match(news.persona, /每次 web_search 都传 freshness: "day"/)
+  assert.match(news.persona, /freshness: "day"；周内用 "week"，月内用 "month"/)
+  assert.doesNotMatch(news.persona, /一律按当天处理/)
+  assert.match(news.persona, /当天报道抓不到时/)
   // Default drops the cap and accepts community/encyclopedia sources.
   assert.doesNotMatch(fallback.persona, /最多调用 web_search 两次/)
   assert.match(fallback.persona, /社区讨论、百科、视频/)

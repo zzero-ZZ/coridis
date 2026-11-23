@@ -1,6 +1,6 @@
 # 项目状态
 
-> 更新：2026-11-19 · 基线 `0edbe2b`
+> 更新：2026-11-23 · 基线 `53147f2`
 > 用法：开工先读本文件；收工更新后再提交。更细的历史见 `git log`。
 
 ## 已完成
@@ -40,7 +40,7 @@
 - `docs/architecture.md`、`docs/cordis-tutorial.md`、`docs/llm/*`：架构、Cordis 概念与各核心模块最小示例。
 - `docs/websearch.md`：搜索接缝与多后端方案讨论稿，已记录 P0 落地状态。
 - `docs/tui-style.md` 与 TUI 截图；`AGENTS.md` 记录协作、风格与测试约定。
-- 离线测试覆盖 fetch / auth / 搜索链 / DeepSeek / Tavily 映射 / CLI 工具循环 / 预设 / CLI 鼠标 / CLI 会话选择器 / LLM 工具调用；live 测试单独保留。
+- 离线测试覆盖 fetch / auth / 搜索链 / DeepSeek / Tavily 映射 / CLI 工具循环 / 预设 / CLI 鼠标 / CLI 会话选择器 / Cordis 组合 / LLM 工具调用；live 测试单独保留。`pnpm test` 显式列表共 12 个文件、70 项。
 - 会话选择器与顶栏的离线用例在 `tests/cli-picker.spec.ts`（header 命中、点击展开、点击第 3 行打开第 3 个会话、Esc 不改动、相对时间四段、短列表不翻页、滚轮移动选中、恢复后同 id 续写、两个顶栏标签命中区间互不重叠、点击「＋新话题」换新 id 且保留 preset、新旧会话分别落盘），需显式运行。
 
 ## 待办
@@ -53,15 +53,15 @@
 3. **填充核心空壳**——`@coridis/llm`、`session`、`tools`、`system-prompt`、`agent`、`agent-loop`、`fs`、`fs-local` 与 `tool-fs` 的运行时实现，替换 `notImplemented(...)`。
 4. **Web 能力 P1 / P2**——P1：`web-fetch-deepseek` 与 fetch chain、把原问题作为 `intent` 透传；P2：同 query 短期缓存、按 `rerank_score` 过滤、`authority` 参与排序。
 5. **PRD 验收回归**——按验收标准跑一次多源事件时间线：至少两个独立来源、每节点真实 URL、抓取失败换源、旧闻与“未获取到”如实标注，并记录结果。
-6. **测试补强**——把目前未纳入 `pnpm test` 的离线用例（如 Tavily 映射、Cordis 组合、CLI 鼠标）纳入显式列表；live / 网络用例保留单独入口。
+6. **测试补强**——`pnpm test` 已纳入 CLI 鼠标、会话选择器、Tavily 映射与 Cordis 组合共 12 个文件（70 项）；`web-search-live.spec.ts`（需 `TAVILY_API_KEY`）与 `tencent-sports.spec.ts`（真实网络）继续单独跑。
 
 ## 已知坑
 
 - **不要改 `src/core/**`**：这是 vendored 上游核心，类型检查会覆盖它；改动应落在 `packages/**`、`apps/**`、`tests/**`。消费者也不能 import 具体提供者，只能依赖接缝。
-- **测试不自动发现**：`pnpm test` 只跑 `package.json` 里的显式列表；`tests/web-search-live.spec.ts`（需 `TAVILY_API_KEY`）、`tests/tencent-sports.spec.ts`（真实网络）、`tests/web-search-tavily.spec.ts`、`tests/cordis-combo.spec.ts`、`tests/cli-mouse.spec.ts` 目前不在默认列表里，需要单独指定文件。
+- **测试不自动发现**：`pnpm test` 只跑 `package.json` 里的显式列表（当前 12 个文件、70 项）；`tests/web-search-live.spec.ts`（需 `TAVILY_API_KEY`）与 `tests/tencent-sports.spec.ts`（真实网络）不在默认列表，需要单独指定文件。
 - **网络可达性不是程序错误**：ESPN 返回 202 空壳、AP 403、BBC / Reuters / Guardian 超时、懂球帝 567、微博热搜正文由 JS 渲染；遇到这些应换源，不要反复重试同一站点。腾讯对非浏览器 UA 返回 501，抓取时需带浏览器 UA。
 - **没有搜索凭据就没有搜索工具**：至少一把 Tavily 或 DeepSeek key 时 `web_search` / `web_fetch` 才对模型可见；只有 DeepSeek key 时 chain 会跳过 Tavily。
-- **时效语义**：`freshness` 不传就可能拿到旧闻；结果没有 `published_date` 时要谨慎。`news` 预设强制 `day` 且最多搜两次，`default` 允许多次换关键词，两者别混用。
+- **时效语义**：`freshness` 不传就可能拿到旧闻；结果没有 `published_date` 时要谨慎。`news` 预设按时段判断（今天 `day`、周内 `week`、月内 `month`）且最多搜两次，当天抓不到须如实说明，`default` 允许多次换关键词，两者别混用。
 - **CLI 工具循环不是通用主循环**：它住在 CLI 中，上限 8 轮后强制收尾；`@coridis/agent-loop` 仍未实现，别误以为换 profile 就会走它。
 - **profile patch 是整块替换**：按 `id` 替换整个 `config`，不做深合并；优先级为 bundles → `profiles/cli/cordis.patch.yml` → `~/.coridis/cordis.patch.yml` → `--patch <file>`。
 - **本地状态都在 home 目录**：会话、拷贝文本、预设、Cookie 分别在 `~/.coridis/`（或 `CORIDIS_HOME` / `--home`）下；`output/`、`.coridis/`、`.env` 均已 gitignore，注意不要提交凭据或会话内容。

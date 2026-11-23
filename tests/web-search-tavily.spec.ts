@@ -51,7 +51,7 @@ test('drops unusable entries and keeps summaries bounded', () => {
       { title: 'No content', url: 'https://example.com/no-content' },
       { title: 'Empty content', url: 'https://example.com/empty', content: '' },
       { title: 'Raw only', url: 'https://example.com/raw', raw_content: 'ignored' },
-      { title: 'Long', url: 'https://example.com/long', content: 'x'.repeat(300) },
+      { title: 'Long', url: 'https://example.com/long', content: 'x'.repeat(600) },
       null,
       'string',
       42,
@@ -74,7 +74,7 @@ test('drops unusable entries and keeps summaries bounded', () => {
     { title: 'No content', url: 'https://example.com/no-content' },
     { title: 'Empty content', url: 'https://example.com/empty' },
     { title: 'Raw only', url: 'https://example.com/raw' },
-    { title: 'Long', url: 'https://example.com/long', summary: 'x'.repeat(240) },
+    { title: 'Long', url: 'https://example.com/long', summary: 'x'.repeat(400) },
   ])
 })
 
