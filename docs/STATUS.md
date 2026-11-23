@@ -1,6 +1,6 @@
 # 项目状态
 
-> 更新：2026-11-23 · 基线 `53147f2`
+> 更新：2026-11-23 · 基线 `e91fd4f`
 > 用法：开工先读本文件；收工更新后再提交。更细的历史见 `git log`。
 
 ## 已完成
@@ -29,6 +29,7 @@
 - 会话：每轮自动存到 `~/.coridis/sessions/<id>.json`，支持 `/sessions`、`/resume`、`/copy`、`/fetch`、`/clear`、`/help`、`/mouse`、`/exit`；`CORIDIS_HOME` / `--home` 可改目录。保留上限从 40 提到 200（`KEPT`）。
 - 会话入口：聊天界面顶部常驻 header bar（`⏱ 会话(N)` · preset · 当前时间）；点击标签或按 Ctrl+G 打开选择器，列表按「标题 + 相对时间」显示（刚刚 / N 小时前 / N 天前 / M月D日），每页 10 条、显示当前页/总页数；↑↓ 或 j/k 移动、Enter 打开、Esc/q 收起、PgUp/PgDn 翻页；选择器内点击某行直接打开、滚轮移动选中行、点击 header 收起。打开会话复用现有 `setTranscript` 路径，`/resume` 与 `/sessions` 序号用法不变。
 - 新话题：顶栏「⏱ 会话(N)」右侧固定 2 格间隔处常驻可点击的「＋新话题」，等价 `/new`（`/clear` 为同义命令），或按 Ctrl+N。开始新话题只换会话 id 并清空对话，保留当前 preset 与工具组合；旧会话已落盘则原样保留，新话题的下一轮另存为新文件。生成中点击会被拒绝并提示先按 Esc 中止。
+- 启动卡重做：外框、`CORIDIS-AGENT` 字标、`◆ Concise Guide` 副标题与 `PROFILE` / `MODEL` 状态栏保持不变，中间区域的 Available Tools / Available Skills 两栏连同 GETTING_STARTED 一并删除，换成满铺的 LV 风格 Monogram 点阵（`✦✧❖◆◇✤` 六种纹样、四格一拍、只用 whisper/faint/muted/brown/gold/goldLight 六种品牌色）。字标加了扫光：高光带从左向右走过（`SWEEP_INTERVAL_MS` = 100ms，28 步约 2.8s），走完后停留 8 步（0.8s）再重来；静止期间四行字标与上一帧逐字节相同，diff 绘制不写任何字节，所以一帧只重绘 4 行。计时器只在 splash 屏推进，进入聊天后自动空转。
 - 预设：内置 `default` / `news` / `chat`，每个预设绑定人格、工具白名单与搜索顺序；`/preset` 切换只重建工具组合，不丢对话；`$CORIDIS_HOME/presets/<name>.yml` 可覆盖或新增。
 - TUI 工具循环已接入 core `ToolExecutor`；`news` 人格要求当天时效、两个不同域名正文交叉验证，`default` 允许 4～6 组关键词重试。
 - 修复 TUI 鼠标输入：点击/拖拽报文也标记为已消费，不再漏进输入框；未完成的 SGR 报文残片会跨 chunk 缓冲，只有滚轮改变 `scroll` 并触发重绘。离线用例见 `tests/cli-mouse.spec.ts`。

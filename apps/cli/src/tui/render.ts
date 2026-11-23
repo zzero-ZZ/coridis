@@ -1,8 +1,8 @@
 /**
  * Pure frame composition. There are two screens:
  *
- * - `splash`: the launch card — block-letter wordmark, tool/skill index, and
- *   the key to enter.
+ * - `splash`: the launch card — an animated block-letter wordmark over a quiet
+ *   monogram field, and the key to enter.
  * - `chat`: the conversation itself.
  *
  * `renderFrame` turns a whole `ViewState` into exact terminal lines, so the
@@ -62,6 +62,8 @@ export interface ViewState {
   pickerSelected: number
   /** Footer hint for the picker. */
   pickerHint: string
+  /** Launch-card animation tick; advances while the splash is showing. */
+  sweep: number
 }
 
 /** One row of the session picker, already clipped for display. */
@@ -97,32 +99,6 @@ function wrapCached(text: string, width: number): string[] {
   wrapCache.set(key, lines)
   return lines
 }
-
-const TOOLS: readonly (readonly [string, string])[] = [
-  ['agent', 'run, stream, abort'],
-  ['agent-loop', 'start, step, stop'],
-  ['llm', 'complete, stream'],
-  ['session', 'create, append, load'],
-  ['tools', 'register, invoke, gate'],
-  ['system-prompt', 'section, compose'],
-  ['scope', 'with, bind'],
-  ['web', 'search, fetch'],
-  ['fs', 'read, write, list'],
-]
-
-const SKILLS: readonly (readonly [string, string])[] = [
-  ['search', 'web_search, web_fetch'],
-  ['file', 'read_file, write_file'],
-  ['provider', 'deepseek, seed'],
-  ['session', 'resume, trace'],
-  ['cli', 'repl, prompt, dump-config'],
-]
-
-const GETTING_STARTED: readonly (readonly [string, string])[] = [
-  ['coridis', '# interactive'],
-  ['coridis -p "查一下 Cordis"', '# one-shot'],
-  ['coridis --dump-config', '# show plugins'],
-]
 
 /** Block letterforms, four rows tall. Every row is exactly four cells. */
 const FONT: Readonly<Record<string, readonly string[]>> = {
@@ -161,7 +137,8 @@ export function renderFrame(view: ViewState, viewport: Viewport): string[] {
 function splash(view: ViewState, width: number, rows: number): string[] {
   const content = width - 6
   const lines: string[] = [plainTop(width), blankRow(width)]
-  const banner = rows >= 16 ? bannerRows(content) : [letterspacedWordmark(content)]
+  const phase = sweepPhase(view.sweep)
+  const banner = rows >= 16 ? bannerRows(content, phase) : [letterspacedWordmark(content)]
   for (const row of banner) lines.push(frameRow(row, width))
   lines.push(blankRow(width))
   lines.push(frameRow(subtitleRow(content), width))
@@ -169,7 +146,7 @@ function splash(view: ViewState, width: number, rows: number): string[] {
 
   const footer = 3
   const space = Math.max(0, rows - lines.length - footer)
-  for (const row of splashSection(content, space)) lines.push(frameRow(row, width))
+  for (const row of monogramField(content, space)) lines.push(frameRow(row, width))
   while (lines.length < rows - footer) lines.push(blankRow(width))
   lines.push(divider(width))
   lines.push(frameRow(splashStatus(view, content), width))
@@ -177,7 +154,35 @@ function splash(view: ViewState, width: number, rows: number): string[] {
   return lines
 }
 
-function bannerRows(content: number): Row[] {
+/* The wordmark is lit from the left by one soft band of light. The band walks
+ * across in `SWEEP_TICKS` steps (2.8s at `SWEEP_INTERVAL_MS`), leaves the
+ * glyphs alone for `SWEEP_REST` steps (0.8s), and starts again. Composing the
+ * rest frames produces byte-identical rows, so the diffing painter writes
+ * nothing at all while the wordmark is holding still. */
+export const SWEEP_INTERVAL_MS = 100
+const SWEEP_TICKS = 28
+const SWEEP_REST = 8
+/** Start slightly off the left edge and finish slightly past the right one. */
+const SWEEP_FROM = -0.15
+const SWEEP_TO = 1.15
+/** Half-width of the lit band, as a fraction of the wordmark. */
+const SWEEP_HALF = 0.16
+
+/** Position of the travelling highlight, or `null` while the wordmark rests. */
+function sweepPhase(tick: number): number | null {
+  const at = Math.floor(Math.abs(tick)) % (SWEEP_TICKS + SWEEP_REST)
+  if (at >= SWEEP_TICKS) return null
+  return SWEEP_FROM + (at / (SWEEP_TICKS - 1)) * (SWEEP_TO - SWEEP_FROM)
+}
+
+/** Brown at the left end, brand gold in the middle, light gold at the right. */
+function ramp(ratio: number): string {
+  return ratio < 0.5
+    ? mix(palette.brown, palette.gold, ratio * 2)
+    : mix(palette.gold, palette.goldLight, (ratio - 0.5) * 2)
+}
+
+function bannerRows(content: number, phase: number | null): Row[] {
   let gap = 0
   if (content >= 77) gap = 2
   else if (content >= 64) gap = 1
@@ -192,21 +197,34 @@ function bannerRows(content: number): Row[] {
   return words.map(cells => {
     let plain = ''
     let styled = ''
+    let ink = ''
     for (const [index, cell] of cells.entries()) {
       const ratio = cells.length === 1 ? 0 : index / (cells.length - 1)
-      // Old brown at the left, brand gold in the middle, light gold at the end.
-      const color = ratio < 0.5
-        ? mix(palette.brown, palette.gold, ratio * 2)
-        : mix(palette.gold, palette.goldLight, (ratio - 0.5) * 2)
+      // The band is positioned by cell index, and every row has the same cell
+      // count, so the highlight stays a clean vertical bar across all four.
+      const color = litInk(ratio, index / cells.length, phase)
       plain += cell
-      styled += `${fg(color)}${cell}${RESET}`
+      if (color !== ink) {
+        styled += fg(color)
+        ink = color
+      }
+      styled += cell
       if (gap > 0 && index < cells.length - 1) {
         plain += ' '.repeat(gap)
         styled += ' '.repeat(gap)
       }
     }
-    return center({ plain, styled }, content)
+    return center({ plain, styled: styled + RESET }, content)
   })
+}
+
+/** Cell ink: the static ramp, warmed and pushed toward ivory near the band. */
+function litInk(ratio: number, pos: number, phase: number | null): string {
+  if (phase === null) return ramp(ratio)
+  const distance = Math.abs(pos - phase)
+  if (distance >= SWEEP_HALF) return ramp(ratio)
+  const bump = (1 - distance / SWEEP_HALF) ** 2
+  return mix(ramp(Math.min(1, ratio + bump * 0.35)), palette.ivory, bump * 0.75)
 }
 
 function letterspacedWordmark(content: number): Row {
@@ -231,125 +249,53 @@ function subtitleRow(content: number): Row {
   return { plain, styled }
 }
 
-function splashSection(content: number, height: number): Row[] {
-  if (height < 3) return []
-  if (content < 48) return stackedSection(content, height)
+/** Cells between the start of one motif and the next, along a row. */
+const FIELD_STEP = 4
 
-  const monoWidth = content >= 100 ? 20 : 0
-  const monoGap = monoWidth > 0 ? 2 : 0
-  const innerGap = 3
-  const columnWidth = Math.floor((content - monoWidth - monoGap - innerGap) / 2)
-  if (columnWidth < 20) return stackedSection(content, height)
+/** The four-point florals and diamonds a monogram field is built from. */
+const MOTIFS = ['✦', '✧', '❖', '◆', '◇', '✤'] as const
 
-  const tools = columnRows('Available Tools', TOOLS, columnWidth, height, '4 more toolsets…')
-  const skills = columnRows('Available Skills', SKILLS, columnWidth, height, '2 more skillsets…')
-  const blockHeight = Math.max(tools.length, skills.length)
-  const monogram = monoWidth > 0 ? monogramRows(monoWidth, blockHeight) : []
+/** Inks the field draws from; no hue outside the brand set. */
+const FIELD_INKS = [
+  palette.whisper,
+  palette.faint,
+  palette.muted,
+  palette.brown,
+  palette.gold,
+  palette.goldLight,
+] as const
 
+/**
+ * The launch card's middle block: a repeated monogram lattice on the canvas,
+ * four cells to a beat. It carries no text — the point is the texture, and any
+ * list laid over it read as clutter. Motifs are chosen by position, so the same
+ * rows always draw the same field and the diffing painter sees no change.
+ */
+function monogramField(content: number, height: number): Row[] {
   const rows: Row[] = []
-  for (let index = 0; index < blockHeight; index++) {
-    const left = monogram[index] ?? { plain: ' '.repeat(monoWidth), styled: ' '.repeat(monoWidth) }
-    rows.push(combine(left, monoGap, tools[index] ?? blank(columnWidth), innerGap, skills[index] ?? blank(columnWidth), columnWidth))
-  }
-
-  const remaining = height - rows.length
-  if (remaining >= 5) {
-    rows.push(blank(content))
-    rows.push(gettingStartedHeading())
-    const fits = Math.min(GETTING_STARTED.length, remaining - 2)
-    for (let index = 0; index < fits; index++) rows.push(commandRow(GETTING_STARTED[index]!, content))
-  }
-  return rows
-}
-
-function stackedSection(content: number, height: number): Row[] {
-  const rows: Row[] = []
-  const blocks: readonly [string, readonly (readonly [string, string])[], string][] = [
-    ['Available Tools', TOOLS, '4 more toolsets…'],
-    ['Available Skills', SKILLS, '2 more skillsets…'],
-  ]
-  // Below seven rows the second block cannot fit even its heading; spend the
-  // whole budget on the first instead of a three-row stub.
-  const half = height < 7 ? height : Math.floor((height - 1) / 2)
-  for (const [index, [title, entries, more]] of blocks.entries()) {
-    const gap = index > 0 ? 1 : 0
-    const remaining = height - rows.length - gap
-    if (remaining < 3) break
-    if (gap > 0) rows.push(blank(content))
-    const budget = index === 0 ? Math.min(half, remaining) : remaining
-    rows.push(...columnRows(title, entries, content, budget, more))
+  for (let row = 0; row < height; row++) {
+    let plain = ''
+    let styled = ''
+    let ink = ''
+    for (let column = 0; column < content; column++) {
+      if ((column + row) % FIELD_STEP !== 0) {
+        plain += ' '
+        styled += ' '
+        continue
+      }
+      const beat = Math.floor(column / FIELD_STEP)
+      const motif = MOTIFS[(beat + row * 3) % MOTIFS.length]!
+      const color = FIELD_INKS[(beat + row * 5) % FIELD_INKS.length]!
+      plain += motif
+      if (color !== ink) {
+        styled += fg(color)
+        ink = color
+      }
+      styled += motif
+    }
+    rows.push({ plain, styled: styled + RESET })
   }
   return rows
-}
-
-function columnRows(
-  title: string,
-  entries: readonly (readonly [string, string])[],
-  width: number,
-  height: number,
-  more: string,
-): Row[] {
-  const rows: Row[] = [
-    { plain: title, styled: `${t.gold}${title}${RESET}` },
-    { plain: '─'.repeat(width), styled: `${t.line}${'─'.repeat(width)}${RESET}` },
-  ]
-  const limit = Math.max(0, Math.min(entries.length, height - 3))
-  const nameWidth = Math.min(13, Math.max(0, width - 6))
-  const descWidth = Math.max(0, width - nameWidth - 3)
-  for (let index = 0; index < limit; index++) {
-    const [name, description] = entries[index]!
-    const padded = name + ' '.repeat(Math.max(0, nameWidth - displayWidth(name)))
-    const desc = clipText(description, descWidth)
-    rows.push({
-      plain: padded + ' → ' + desc,
-      styled: `${t.ivory}${padded}${t.gold} → ${t.muted}${desc}${RESET}`,
-    })
-  }
-  const label = clipText(`(and ${more}`, width)
-  rows.push({ plain: label, styled: `${t.whisper}${label}${RESET}` })
-  return rows
-}
-
-function monogramRows(width: number, height: number): Row[] {
-  const art = [
-    '    ·    ·',
-    '   ◢◣  ◢◣',
-    '  ◢██◣◢██◣',
-    ' ◢████████◣',
-    ' ◥████████◤',
-    '  ◥██◤◥██◤',
-    '   ◥◤  ◥◤',
-    '    ·    ·',
-  ]
-  const rows: Row[] = []
-  for (const [index, line] of art.entries()) {
-    if (index >= height) break
-    const left = Math.max(0, Math.floor((width - displayWidth(line)) / 2))
-    const color = index < 5 ? t.gold : t.goldLight
-    rows.push({
-      plain: ' '.repeat(left) + line,
-      styled: ' '.repeat(left) + `${color}${line}${RESET}`,
-    })
-  }
-  return rows
-}
-
-function gettingStartedHeading(): Row {
-  const text = 'G E T T I N G   S T A R T E D'
-  return { plain: text, styled: `${t.muted}${text}${RESET}` }
-}
-
-function commandRow(entry: readonly [string, string], content: number): Row {
-  const [command, note] = entry
-  const commandWidth = Math.min(28, content - 4)
-  const shown = clipText(command, commandWidth)
-  const padded = shown + ' '.repeat(Math.max(1, commandWidth - displayWidth(shown)))
-  const noteWidth = Math.max(0, content - 2 - commandWidth)
-  const clippedNote = clipText(note, noteWidth)
-  return {
-    plain: '> ' + padded + clippedNote,
-    styled: `${t.gold}> ${t.ivory}${padded}${t.muted}${clippedNote}${RESET}`,
-  }
 }
 
 function splashStatus(view: ViewState, content: number): Row {
@@ -828,25 +774,5 @@ function center(row: Row, width: number): Row {
   return {
     plain: ' '.repeat(left) + row.plain,
     styled: ' '.repeat(left) + row.styled,
-  }
-}
-
-function combine(
-  left: Row,
-  leftGap: number,
-  first: Row,
-  innerGap: number,
-  second: Row,
-  columnWidth: number,
-): Row {
-  const pad = (row: Row): string =>
-    ' '.repeat(Math.max(0, columnWidth - displayWidth(row.plain)))
-  return {
-    plain: left.plain + ' '.repeat(leftGap)
-      + first.plain + pad(first) + ' '.repeat(innerGap)
-      + second.plain + pad(second),
-    styled: left.styled + ' '.repeat(leftGap)
-      + first.styled + pad(first) + ' '.repeat(innerGap)
-      + second.styled + pad(second),
   }
 }

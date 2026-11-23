@@ -23,7 +23,7 @@ import {
 import type { PickerState } from './picker.ts'
 import { KEPT, listSessions, loadSession, newSessionId, saveSession, sessionRows } from './sessions.ts'
 import type { SessionEventRecord, SessionRow } from './sessions.ts'
-import { renderFrame } from './render.ts'
+import { renderFrame, SWEEP_INTERVAL_MS } from './render.ts'
 import type { Block, PickerRow, Screen, Status, ViewState } from './render.ts'
 import { RESET, t } from './theme.ts'
 
@@ -128,6 +128,8 @@ export class Tui {
   /** Set once the transcript changes; merely opening a session must not bump it. */
   private dirty = false
   private cursorOn = true
+  /** Launch-card animation tick; only advanced while the splash is showing. */
+  private sweep = 0
   private busy = false
   private abortController: AbortController | null = null
 
@@ -135,6 +137,7 @@ export class Tui {
   private lastFrame: string[] | null = null
 
   private blinkTimer: ReturnType<typeof setInterval> | null = null
+  private sweepTimer: ReturnType<typeof setInterval> | null = null
   private spinTimer: ReturnType<typeof setInterval> | null = null
   private promptTimer: ReturnType<typeof setTimeout> | null = null
   private disposed = false
@@ -193,6 +196,14 @@ export class Tui {
       // The launch card has no caret, so redrawing it would only cost bytes.
       if (this.screen === 'chat') this.render()
     }, 560)
+
+    // The wordmark's highlight walks while the launch card is up. Only the four
+    // banner rows differ between frames, so the repaint stays four lines.
+    this.sweepTimer = setInterval(() => {
+      if (this.screen !== 'splash') return
+      this.sweep++
+      this.render()
+    }, SWEEP_INTERVAL_MS)
 
     this.render()
 
@@ -1075,6 +1086,7 @@ export class Tui {
         : `第 ${picker.page + 1} / ${picker.pages} 页 · 共 ${this.savedSessions.length} 个会话`,
       pickerSelected: picker === null ? 0 : picker.selected - picker.first,
       pickerHint: '↑/↓ 或 j/k 选择 · Enter 打开 · PgUp/PgDn 翻页 · Esc/q 收起',
+      sweep: this.sweep,
     }
   }
 
@@ -1111,9 +1123,11 @@ export class Tui {
     this.disposed = true
     this.abortController?.abort()
     if (this.blinkTimer !== null) clearInterval(this.blinkTimer)
+    if (this.sweepTimer !== null) clearInterval(this.sweepTimer)
     if (this.spinTimer !== null) clearInterval(this.spinTimer)
     if (this.promptTimer !== null) clearTimeout(this.promptTimer)
     this.blinkTimer = null
+    this.sweepTimer = null
     this.spinTimer = null
     this.promptTimer = null
     this.input.off('keypress', this.onKey)
