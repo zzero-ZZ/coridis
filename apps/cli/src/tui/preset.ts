@@ -22,7 +22,11 @@ export interface AgentPreset {
   persona: string
   /** Tool names this preset may mount; unknown names are ignored. */
   tools: readonly string[]
-  /** Provider ids tried by `web-search-chain`, nearest useful first. */
+  /**
+   * Provider ids weighting the merged search pool, most trusted first. Every
+   * available backend still answers; this order only breaks ties between
+   * sources of comparable relevance.
+   */
   searchOrder: readonly string[]
 }
 
@@ -37,7 +41,7 @@ export const DEFAULT_PRESET_NAME = 'default'
 
 /** Tools the CLI can mount. A preset naming anything else gets no such tool. */
 const KNOWN_TOOLS = new Set(['web_search', 'web_fetch'])
-/** Providers the chain knows; the order is passed through verbatim. */
+/** Providers the chain knows; the order is passed through verbatim as weighting. */
 const KNOWN_PROVIDERS = new Set(['tavily', 'deepseek', 'google', 'bing'])
 
 /**
@@ -97,14 +101,15 @@ const BUILT_IN: readonly AgentPreset[] = [
     name: DEFAULT_PRESET_NAME,
     persona: DEFAULT_PERSONA,
     tools: ['web_search', 'web_fetch'],
-    // DeepSeek first: Tavily's Chinese UGC recall is weak, so the order that
-    // reads Chinese community pages wins before the news-heavy backend.
+    // Chinese community readers first: their finds lead the merged pool, while
+    // Tavily's news index still contributes its own rows on the same call.
     searchOrder: ['deepseek', 'bing', 'google', 'tavily'],
   },
   {
     name: 'news',
     persona: NEWS_PERSONA,
     tools: ['web_search', 'web_fetch'],
+    // The news index leads; community finds still merge in behind it.
     searchOrder: ['tavily', 'deepseek', 'google', 'bing'],
   },
   {

@@ -17,7 +17,7 @@
 - `ctx.web.fetch`：HTTP 抓取提供者，turndown 转正文，非 2xx 作为结果返回而不是抛错；支持浏览器 UA、超时与 AbortSignal。
 - 按 host 注入登录 Cookie：`coridis auth <host>` 保存用户粘贴的 Cookie，只回传给同一 host。
 - 搜索提供者：Bing HTML、Google HTML、Tavily API、DeepSeek 官方 Search API（复用 `DEEPSEEK_API_KEY`）。
-- `web-search-chain` 按预设顺序降级，并加相关性闸；DeepSeek / Tavily 支持 `freshness`（`day` / `week` / `month` / `year`）。
+- `web-search-chain` 并行查询所有可用后端并合并：去重（同一 URL、同站同路径、同站同标题三类键；`zh.` / `mobile.` / `mzh.` 等镜像按站点归并）、按查询词覆盖率 × 4 + 时效 × 3 + 预设优先级排序、每站最多 3 条以保证来源多样，再截到 `maxResults`。没有相关结果时返回合并后的最佳批次而不是空答案；单后端失败或超过 `deadlineMs`（默认 12s）只被跳过，不影响其它后端。预设的 `searchOrder` 从「尝试顺序」变成「权重」，所有后端仍然都会参与。DeepSeek / Tavily 支持 `freshness`（`day` / `week` / `month` / `year`）。
 - `tool-web`：模型可见的 `web_search` / `web_fetch`，输出带来源站名、`published_date`、抓取状态前缀与失败原因。
 - 抓取正文落盘到 `output/<日期>/<host>-<hash>.md`，同目录 `index.jsonl` 追加索引；失败也会记录原因。
 
@@ -42,7 +42,7 @@
 - `docs/architecture.md`、`docs/cordis-tutorial.md`、`docs/llm/*`：架构、Cordis 概念与各核心模块最小示例。
 - `docs/websearch.md`：搜索接缝与多后端方案讨论稿，已记录 P0 落地状态。
 - `docs/tui-style.md` 与 TUI 截图；`AGENTS.md` 记录协作、风格与测试约定。
-- 离线测试覆盖 fetch / auth / 搜索链 / DeepSeek / Tavily 映射 / CLI 工具循环 / 预设 / CLI 鼠标 / CLI 会话选择器 / Cordis 组合 / LLM 工具调用；live 测试单独保留。`pnpm test` 显式列表共 13 个文件、73 项。
+- 离线测试覆盖 fetch / auth / 搜索链 / DeepSeek / Tavily 映射 / CLI 工具循环 / 预设 / CLI 鼠标 / CLI 会话选择器 / Cordis 组合 / LLM 工具调用；live 测试单独保留。`pnpm test` 显式列表共 13 个文件、78 项。
 - 会话选择器与顶栏的离线用例在 `tests/cli-picker.spec.ts`（header 命中、点击展开、点击第 3 行打开第 3 个会话、Esc 不改动、相对时间四段、短列表不翻页、滚轮移动选中、恢复后同 id 续写、两个顶栏标签命中区间互不重叠、点击「＋新话题」换新 id 且保留 preset、新旧会话分别落盘），需显式运行。
 
 ## 待办
@@ -55,13 +55,14 @@
 3. **填充核心空壳**——`@coridis/llm`、`session`、`tools`、`system-prompt`、`agent`、`agent-loop`、`fs`、`fs-local` 与 `tool-fs` 的运行时实现，替换 `notImplemented(...)`。
 4. **Web 能力 P1 / P2**——P1：`web-fetch-deepseek` 与 fetch chain、把原问题作为 `intent` 透传；P2：同 query 短期缓存、按 `rerank_score` 过滤、`authority` 参与排序。
 5. **PRD 验收回归**——按验收标准跑一次多源事件时间线：至少两个独立来源、每节点真实 URL、抓取失败换源、旧闻与“未获取到”如实标注，并记录结果。
-6. **测试补强**——`pnpm test` 已纳入 CLI 鼠标、会话选择器、Tavily 映射与 Cordis 组合共 13 个文件（73 项）；`web-search-live.spec.ts`（需 `TAVILY_API_KEY`）与 `tencent-sports.spec.ts`（真实网络）继续单独跑。
+6. **测试补强**——`pnpm test` 已纳入 CLI 鼠标、会话选择器、Tavily 映射与 Cordis 组合共 13 个文件（78 项）；`web-search-live.spec.ts`（需 `TAVILY_API_KEY`）与 `tencent-sports.spec.ts`（真实网络）继续单独跑。
 
 ## 已知坑
 
 - **不要改 `src/core/**`**：这是 vendored 上游核心，类型检查会覆盖它；改动应落在 `packages/**`、`apps/**`、`tests/**`。消费者也不能 import 具体提供者，只能依赖接缝。
-- **测试不自动发现**：`pnpm test` 只跑 `package.json` 里的显式列表（当前 13 个文件、73 项）；`tests/web-search-live.spec.ts`（需 `TAVILY_API_KEY`）与 `tests/tencent-sports.spec.ts`（真实网络）不在默认列表，需要单独指定文件。
+- **测试不自动发现**：`pnpm test` 只跑 `package.json` 里的显式列表（当前 13 个文件、78 项）；`tests/web-search-live.spec.ts`（需 `TAVILY_API_KEY`）与 `tests/tencent-sports.spec.ts`（真实网络）不在默认列表，需要单独指定文件。
 - **网络可达性不是程序错误**：ESPN 返回 202 空壳、AP 403、BBC / Reuters / Guardian 超时、懂球帝 567、微博热搜正文由 JS 渲染；遇到这些应换源，不要反复重试同一站点。腾讯对非浏览器 UA 返回 501，抓取时需带浏览器 UA。
+- **搜索是一次多后端并行，不是单后端**：每次 `web_search` 都会同时打 DeepSeek / Tavily API 与 Bing / Google 抓取，耗时约等于最慢的那个（实测 1～7s，`deadlineMs` 12s 封顶）。日志里 `deepseek failed … skipped` 只是该后端这次没答，合并照常进行；要压延迟就调 `deadlineMs` 或从 preset 的 `searchOrder` 里去掉慢的后端（去掉即不再参与）。
 - **没有搜索凭据就没有搜索工具**：至少一把 Tavily 或 DeepSeek key 时 `web_search` / `web_fetch` 才对模型可见；只有 DeepSeek key 时 chain 会跳过 Tavily。
 - **中转站可能吞掉工具调用**：部分网关的 OpenAI 兼容口把 `tool_calls` 压成正文文本（`<tool_call>{...}</tool_call>` 或 `<tool><parameter ...>`），表现为「模型说要搜、界面只显示这坨文本、工具一次没执行」。判断方法：看响应里 `finish_reason` 是不是 `tool_calls`、有没有 `delta.tool_calls`。遇到就设 `CORIDIS_LLM_PROTOCOL=anthropic` 走 `/v1/messages`，那边是原生 `tool_use`，实测稳定。
 - **中转站的 key 不等于官方 key**：把中转 key 配进 `DEEPSEEK_API_KEY` 后，`web-search-deepseek` 会 401，chain 会自动落到 Bing / Tavily；这是预期内的降级，不是崩溃。

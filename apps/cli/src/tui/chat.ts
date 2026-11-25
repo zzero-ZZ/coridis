@@ -169,8 +169,12 @@ export function llmCredentialsPresent(apiKeyEnv: string = DEFAULT_KEY_ENV): bool
  * without tools so the user always gets a written answer.
  */
 const MAX_TOOL_ROUNDS = 8
-/** Matches `tool-web`'s default source cap. */
-const DEFAULT_SEARCH_RESULTS = 8
+/**
+ * Sources kept after the providers are merged. Wider than a single backend's
+ * top eight so both news rows and community rows survive the cut; the model
+ * still only reads the handful it fetches.
+ */
+const DEFAULT_SEARCH_RESULTS = 12
 /** Per-page ceiling handed to the fetch tool; keeps a page from flooding context. */
 const DEFAULT_FETCH_BYTES = 200_000
 
