@@ -111,6 +111,19 @@ export async function loadSession(id: string): Promise<SessionRecord | undefined
   }
 }
 
+/** Session ids are filename stems; anything else is not ours to remove. */
+const SAFE_ID = /^[A-Za-z0-9_-]+$/
+
+/**
+ * Remove one saved conversation by id. A missing file is not an error: the row
+ * the user deleted may already have been pruned between listing and deleting.
+ * @param id - the session id exactly as listed.
+ */
+export async function deleteSession(id: string): Promise<void> {
+  if (!SAFE_ID.test(id)) return
+  await unlink(join(root(), `${id}.json`)).catch(() => {})
+}
+
 /** Drop the oldest files once the directory grows past `KEPT`. */
 async function prune(directory: string): Promise<void> {
   const files = await readdir(directory).catch(() => [] as string[])

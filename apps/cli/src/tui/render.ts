@@ -60,6 +60,8 @@ export interface ViewState {
   pickerTitle: string
   /** Index of the highlighted picker row, relative to the visible page. */
   pickerSelected: number
+  /** Session id awaiting a delete confirmation, drawn in the warning ink. */
+  pickerPendingDelete: string | null
   /** Footer hint for the picker. */
   pickerHint: string
   /** Launch-card animation tick; advances while the splash is showing. */
@@ -68,6 +70,8 @@ export interface ViewState {
 
 /** One row of the session picker, already clipped for display. */
 export interface PickerRow {
+  /** Session id; the view matches it against a pending delete. */
+  id: string
   title: string
   time: string
 }
@@ -406,7 +410,8 @@ function pickerScreen(view: ViewState, width: number, rows: number): string[] {
       lines.push(blankRow(width))
       continue
     }
-    lines.push(frameRow(pickerRow(row, index === view.pickerSelected, content), width))
+    const pending = view.pickerPendingDelete !== null && row.id === view.pickerPendingDelete
+    lines.push(frameRow(pickerRow(row, index === view.pickerSelected, pending, content), width))
   }
 
   lines.push(divider(width))
@@ -414,12 +419,22 @@ function pickerScreen(view: ViewState, width: number, rows: number): string[] {
   return lines
 }
 
-/** One picker list entry: title on the left, relative time flush right. */
-function pickerRow(row: PickerRow, selected: boolean, width: number): Row {
-  const marker = selected ? '▌ ' : '  '
+/**
+ * One picker list entry: title on the left, relative time flush right. A row
+ * awaiting a delete confirmation keeps its highlight but turns red, so the
+ * second `d` is aimed at a visibly different target than the first.
+ */
+function pickerRow(row: PickerRow, selected: boolean, pending: boolean, width: number): Row {
+  const marker = pending ? '✕ ' : selected ? '▌ ' : '  '
   const plainTitle = clipText(row.title, Math.max(1, width - 4 - displayWidth(row.time) - 2))
   const gap = Math.max(1, width - displayWidth(marker) - displayWidth(plainTitle) - displayWidth(row.time))
   const plain = marker + plainTitle + ' '.repeat(gap) + row.time
+  if (pending) {
+    return {
+      plain,
+      styled: `${t.panelBg}${t.red}${marker}${plainTitle}${' '.repeat(gap)}${row.time}${RESET}`,
+    }
+  }
   if (selected) {
     return {
       plain,

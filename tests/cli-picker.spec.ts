@@ -96,11 +96,26 @@ async function press(app: Tui, chunk: string): Promise<void> {
   app.pressKey(str, key)
 }
 
-/** Wait for the picker's async list fetch to land. */
+/**
+ * Wait for the picker's async list fetch to land. Several full-suite workers
+ * share the CPU, so a fixed sleep is a race; give the loop a few turns of its
+ * own before asserting.
+ */
 async function settle(): Promise<void> {
-  await new Promise(resolve => setImmediate(resolve))
-  await new Promise(resolve => setImmediate(resolve))
-  await new Promise(resolve => setTimeout(resolve, 5))
+  for (let round = 0; round < 4; round++) {
+    await new Promise(resolve => setImmediate(resolve))
+    await new Promise(resolve => setTimeout(resolve, 2))
+  }
+}
+
+/** Poll until `check` holds; a helper for state that file I/O completes off-thread. */
+async function waitFor(check: () => boolean | Promise<boolean>, timeoutMs = 2_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (await check()) return
+    await new Promise(resolve => setTimeout(resolve, 2))
+  }
+  assert.fail('timed out waiting for the view to settle')
 }
 
 function sessionBlock(title: string): Block[] {
@@ -238,6 +253,122 @@ test('Esc closes the picker and leaves the conversation and composer untouched',
   await restore()
 })
 
+/** Save three sessions and open the picker on the newest-first list. */
+async function threeSessions(app: Tui): Promise<void> {
+  for (const [id, title, at] of [
+    ['del-a', '最早的一段', '2026-11-17T00:00:00.000Z'],
+    ['del-b', '中间的一段', '2026-11-18T00:00:00.000Z'],
+    ['del-c', '最新的一段', '2026-11-19T00:00:00.000Z'],
+  ] as const) {
+    await saveSession({
+      id, label: 'test', profile: 'cli', startedAt: at, updatedAt: at,
+      turns: 1, blocks: sessionBlock(title),
+    })
+  }
+  const left = frameLeftPad(70)
+  const { start } = headerLabelRange(3)
+  app.feedInput(`\x1b[<0;${left + start};1M`)
+  await waitFor(() => app.pickerOpen && app.viewState().pickerRows.length === 3)
+}
+
+test('d arms the highlighted session and a second d deletes it', async () => {
+  const restore = await useHome()
+  const app = makeTui()
+  await threeSessions(app)
+  assert.equal(app.pickerOpen, true)
+  assert.deepEqual(app.viewState().pickerRows.map(row => row.id), ['del-c', 'del-b', 'del-a'])
+
+  await press(app, '\x1b[B')  // down: highlight the middle session
+  await settle()
+  await press(app, 'd')
+  await waitFor(() => app.viewState().pickerPendingDelete === 'del-b')
+
+  assert.equal(app.pickerOpen, true, 'one press only arms the delete')
+  assert.equal(app.viewState().pickerPendingDelete, 'del-b')
+  assert.match(app.viewState().pickerHint, /再按 d 删除「中间的一段」/)
+  assert.equal((await listSessions()).length, 3)
+
+  await press(app, 'd')
+  await waitFor(async () => (await listSessions()).length === 2)
+
+  const remaining = await listSessions()
+  assert.deepEqual(remaining.map(record => record.id).sort(), ['del-a', 'del-c'])
+  assert.deepEqual(app.viewState().pickerRows.map(row => row.id), ['del-c', 'del-a'])
+  assert.equal(app.viewState().pickerPendingDelete, null)
+  assert.equal(app.pickerOpen, true, 'deleting leaves the picker open for more work')
+  app.stop()
+  await restore()
+})
+
+test('any other key cancels a pending delete', async () => {
+  const restore = await useHome()
+  const app = makeTui()
+  await threeSessions(app)
+
+  await press(app, 'd')
+  await waitFor(() => app.viewState().pickerPendingDelete === 'del-c')
+
+  await press(app, '\x1b[B')  // down
+  await settle()
+
+  assert.equal(app.viewState().pickerPendingDelete, null)
+  assert.equal(app.pickerOpen, true, 'the cancel key still moves the selection')
+  assert.equal((await listSessions()).length, 3)
+  app.stop()
+  await restore()
+})
+
+test('deleting the open session removes its file and starts a new topic', async () => {
+  const restore = await useHome()
+  const app = makeTui(['正在进行的话题'])
+  const openId = app.currentSessionId
+  await saveSession({
+    id: openId, label: 'test', profile: 'cli',
+    startedAt: '2026-11-20T00:00:00.000Z', updatedAt: '2026-11-20T00:00:00.000Z',
+    turns: 1, blocks: sessionBlock('正在进行的话题'),
+  })
+  await settle()
+
+  const left = frameLeftPad(70)
+  const { start } = headerLabelRange(1)
+  app.feedInput(`\x1b[<0;${left + start};1M`)
+  await settle()
+  assert.equal(app.viewState().pickerRows[0]?.id, openId, 'the open session is preselected')
+
+  await press(app, 'd')
+  await waitFor(() => app.viewState().pickerPendingDelete === openId)
+  assert.match(app.viewState().pickerHint, /当前会话，删除后开新话题/)
+  await press(app, 'd')
+  await waitFor(async () => (await listSessions()).length === 0)
+
+  assert.equal((await listSessions()).length, 0)
+  assert.notEqual(app.currentSessionId, openId)
+  const notices = app.viewState().blocks
+    .filter(block => block.kind === 'notice')
+    .map(block => block.kind === 'notice' ? block.text : '')
+  assert.ok(notices.some(text => text.includes('新话题已开始')), notices.join('\n'))
+  app.stop()
+  await restore()
+})
+
+test('clicking the armed row confirms the delete', async () => {
+  const restore = await useHome()
+  const app = makeTui()
+  await threeSessions(app)
+
+  await press(app, 'd')
+  await waitFor(() => app.viewState().pickerPendingDelete === 'del-c')
+
+  // Row 1 of the page is line 3; clicking it is the second press.
+  app.feedInput('\x1b[<0;10;3M')
+  await waitFor(async () => (await listSessions()).length === 2)
+
+  assert.deepEqual((await listSessions()).map(record => record.id).sort(), ['del-a', 'del-b'])
+  assert.equal(app.pickerOpen, true)
+  app.stop()
+  await restore()
+})
+
 test('relative time maps the four bands', () => {
   const now = new Date('2026-11-19T12:00:00.000Z')
   assert.equal(relativeTime('2026-11-19T11:59:30.000Z', now), '刚刚')
@@ -259,7 +390,7 @@ test('a short list shows no paging hint', async () => {
 
   const app = makeTui()
   app.feedInput('\x1b[<0;3;1M')
-  await settle()
+  await waitFor(() => app.pickerOpen && app.viewState().pickerRows.length === 4)
   const view = app.viewState()
   assert.equal(view.pickerRows.length, 4)
   // One page: the title says 1 / 1 and carries no page-turn affordance.
@@ -284,7 +415,7 @@ test('the wheel moves the picker selection instead of scrolling chat', async () 
 
   const app = makeTui()
   app.feedInput('\x1b[<0;3;1M')
-  await settle()
+  await waitFor(() => app.pickerOpen && app.viewState().pickerRows.length === 3)
   assert.equal(app.viewState().pickerSelected, 0)
 
   // Wheel down (button 65) moves three rows; clamped to the last entry.

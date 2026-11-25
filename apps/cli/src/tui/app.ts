@@ -22,7 +22,7 @@ import {
   pickerView,
 } from './picker.ts'
 import type { PickerState } from './picker.ts'
-import { KEPT, listSessions, loadSession, newSessionId, saveSession, sessionRows } from './sessions.ts'
+import { KEPT, deleteSession, listSessions, loadSession, newSessionId, saveSession, sessionRows } from './sessions.ts'
 import type { SessionEventRecord, SessionRow } from './sessions.ts'
 import { renderFrame, SWEEP_INTERVAL_MS } from './render.ts'
 import type { Block, PickerRow, Screen, Status, ViewState } from './render.ts'
@@ -55,6 +55,7 @@ const HELP = [
   '/exit   退出，Ctrl+C 亦可',
   '',
   '点击顶部「会话」或按 Ctrl+G  选择历史会话',
+  '会话列表里按 d 两次删除选中会话（Esc 取消）',
   '点击顶部「＋新话题」或按 Ctrl+N  开新话题（保留当前 preset）',
   '↑ ↓ 翻阅输入历史',
   '鼠标滚轮 / PageUp / PageDown  翻看历史（按住 Shift 拖选可复制文本）',
@@ -133,6 +134,8 @@ export class Tui {
   private savedSessions: SessionRow[] = []
   /** Open picker state; null when the picker is closed. */
   private picker: PickerState | null = null
+  /** Session id awaiting the second `d`; cleared by any other key. */
+  private pendingDelete: string | null = null
   /** Set once the transcript changes; merely opening a session must not bump it. */
   private dirty = false
   private cursorOn = true
@@ -325,7 +328,21 @@ export class Tui {
         return
       }
       const index = pickerIndexAt(event.y)
-      if (index !== undefined) void this.openPickerRow(index)
+      if (index !== undefined) {
+        const view = this.picker === null ? null : pickerView(this.picker)
+        const row = view === null ? undefined : this.savedSessions[view.first + index]
+        // Clicking the armed row is the same second press as `d`; anywhere else
+        // disarms and opens the clicked session.
+        if (row !== undefined && this.pendingDelete !== null && row.id === this.pendingDelete) {
+          void this.performDelete()
+          return
+        }
+        if (this.pendingDelete !== null) {
+          this.pendingDelete = null
+          this.lastFrame = null
+        }
+        void this.openPickerRow(index)
+      }
       return
     }
     if (this.screen !== 'chat') return
@@ -562,6 +579,7 @@ export class Tui {
     this.savedSessions = sessionRows(records)
     const current = this.savedSessions.findIndex(row => row.id === this.sessionId)
     this.picker = { total: this.savedSessions.length, selected: current < 0 ? 0 : current }
+    this.pendingDelete = null
     this.screen = 'picker'
     this.render()
   }
@@ -569,6 +587,7 @@ export class Tui {
   /** Leave the picker without touching the conversation or the composer. */
   private closePicker(): void {
     this.picker = null
+    this.pendingDelete = null
     this.screen = 'chat'
     this.lastFrame = null
     this.render()
@@ -586,12 +605,26 @@ export class Tui {
    * Keys while the picker is open. `q`/`j`/`k` are plain letters here rather
    * than composer input, so the picker reads like a list navigator. Ctrl+G is
    * accepted again as the same entry, which makes it a harmless no-op.
+   *
+   * Deleting takes two presses: `d` arms the highlighted row and turns the
+   * footer into a confirmation, a second `d` removes the file. Any other key
+   * disarms first, so a stray arrow cannot ride along with a half-typed delete.
    */
   private onPickerKey(str: string | undefined, key: Key): void {
     if (this.picker === null) return
     if (key.ctrl && key.name === 'c') {
       this.quit()
       return
+    }
+    const deleting = this.pendingDelete !== null
+    const confirm = str === 'd' || key.name === 'delete'
+    if (deleting && !confirm) {
+      this.pendingDelete = null
+      this.lastFrame = null
+      this.render()
+      // Esc and q ended a half-finished delete; they must not also close the
+      // picker the user is still looking at.
+      if (key.name === 'escape' || str === 'q') return
     }
     switch (key.name) {
       case 'escape':
@@ -618,7 +651,43 @@ export class Tui {
         this.movePicker(this.picker.selected + PAGE_STEP)
         return
     }
+    if (confirm) {
+      if (deleting) void this.performDelete()
+      else this.armDelete()
+      return
+    }
     if (str === 'q') this.closePicker()
+  }
+
+  /** Mark the highlighted row for deletion and ask for the second press. */
+  private armDelete(): void {
+    if (this.picker === null) return
+    const row = this.savedSessions[pickerView(this.picker).selected]
+    if (row === undefined) return
+    this.pendingDelete = row.id
+    this.lastFrame = null
+    this.render()
+  }
+
+  /**
+   * Remove the armed row. Deleting the conversation that is currently open
+   * starts a new topic as well, otherwise the next turn would save the same
+   * transcript back under the id just removed.
+   */
+  private async performDelete(): Promise<void> {
+    const id = this.pendingDelete
+    if (id === null) return
+    this.pendingDelete = null
+    await deleteSession(id)
+    const records = await listSessions(KEPT).catch(() => undefined)
+    if (records !== undefined) this.savedSessions = sessionRows(records)
+    if (this.picker !== null) {
+      const selected = Math.min(this.picker.selected, Math.max(0, this.savedSessions.length - 1))
+      this.picker = { total: this.savedSessions.length, selected }
+    }
+    if (id === this.sessionId) this.runCommand('/new')
+    this.lastFrame = null
+    this.render()
   }
 
   /** Open the row at `index` on the current page, clamped to what is listed. */
@@ -1072,7 +1141,14 @@ export class Tui {
       ? []
       : this.savedSessions
         .slice(picker.first, picker.first + picker.count)
-        .map(row => ({ title: row.title, time: row.time }))
+        .map(row => ({ id: row.id, title: row.title, time: row.time }))
+    const armed = this.pendingDelete === null
+      ? undefined
+      : this.savedSessions.find(row => row.id === this.pendingDelete)
+    const hint = armed === undefined
+      ? '↑/↓ 或 j/k 选择 · Enter 打开 · d 删除 · PgUp/PgDn 翻页 · Esc/q 收起'
+      : `再按 d 删除「${armed.title}」` + (armed.id === this.sessionId ? '（当前会话，删除后开新话题）' : '')
+        + ' · Esc 取消'
     return {
       screen: this.screen,
       blocks: this.blocks,
@@ -1093,7 +1169,8 @@ export class Tui {
         ? ''
         : `第 ${picker.page + 1} / ${picker.pages} 页 · 共 ${this.savedSessions.length} 个会话`,
       pickerSelected: picker === null ? 0 : picker.selected - picker.first,
-      pickerHint: '↑/↓ 或 j/k 选择 · Enter 打开 · PgUp/PgDn 翻页 · Esc/q 收起',
+      pickerPendingDelete: this.pendingDelete,
+      pickerHint: hint,
       sweep: this.sweep,
     }
   }
