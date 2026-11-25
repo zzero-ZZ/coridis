@@ -5,6 +5,7 @@
       "@coridis/util": ["./packages/util/util/src/index.ts"],
       "@coridis/llm-openai": ["./packages/llm/llm-openai/src/index.ts"],
       "@coridis/llm-doubao": ["./packages/llm/llm-doubao/src/index.ts"],
+      "@coridis/llm-anthropic": ["./packages/llm/llm-anthropic/src/index.ts"],
       "@coridis/fs": ["./packages/fs/fs/src/index.ts"],
       "@coridis/fs-local": ["./packages/fs/fs-local/src/index.ts"],
       "@coridis/tool-fs": ["./packages/fs/tool-fs/src/index.ts"],

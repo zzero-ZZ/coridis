@@ -27,6 +27,7 @@
   "dependencies": {
     "@coridis/app-boot": "*",
     "@coridis/base": "*",
+    "@coridis/llm-anthropic": "*",
     "@coridis/llm-openai": "*",
     "@coridis/tool-web": "*",
     "@coridis/util": "*",

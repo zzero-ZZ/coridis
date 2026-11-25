@@ -1,6 +1,6 @@
 # 项目状态
 
-> 更新：2026-11-23 · 基线 `e91fd4f`
+> 更新：2026-11-25 · 基线 `d603c48`
 > 用法：开工先读本文件；收工更新后再提交。更细的历史见 `git log`。
 
 ## 已完成
@@ -31,6 +31,7 @@
 - 新话题：顶栏「⏱ 会话(N)」右侧固定 2 格间隔处常驻可点击的「＋新话题」，等价 `/new`（`/clear` 为同义命令），或按 Ctrl+N。开始新话题只换会话 id 并清空对话，保留当前 preset 与工具组合；旧会话已落盘则原样保留，新话题的下一轮另存为新文件。生成中点击会被拒绝并提示先按 Esc 中止。
 - 启动卡重做：外框、`CORIDIS-AGENT` 字标、`◆ Concise Guide` 副标题与 `PROFILE` / `MODEL` 状态栏保持不变，中间区域的 Available Tools / Available Skills 两栏连同 GETTING_STARTED 一并删除，换成满铺的 LV 风格 Monogram 点阵（`✦✧❖◆◇✤` 六种纹样、四格一拍、只用 whisper/faint/muted/brown/gold/goldLight 六种品牌色）。字标加了扫光：高光带从左向右走过（`SWEEP_INTERVAL_MS` = 100ms，28 步约 2.8s），走完后停留 8 步（0.8s）再重来；静止期间四行字标与上一帧逐字节相同，diff 绘制不写任何字节，所以一帧只重绘 4 行。计时器只在 splash 屏推进，进入聊天后自动空转。
 - 预设：内置 `default` / `news` / `chat`，每个预设绑定人格、工具白名单与搜索顺序；`/preset` 切换只重建工具组合，不丢对话；`$CORIDIS_HOME/presets/<name>.yml` 可覆盖或新增。
+- 双协议模型接入：新增 `@coridis/llm-anthropic`，按 Messages 协议（`/v1/messages` SSE）流式解析 `tool_use`，把 `input_json_delta` 拼回参数、按索引发 `block-start` / `tool-call-delta` / `block-end`，并负责把中性历史投影回线上格式（`system` 提升到顶层、连续的 tool 结果合并成一个 user 轮、`is_error` 透传）。`CORIDIS_LLM_PROTOCOL=anthropic` 时 CLI 走这条路由，默认仍是 OpenAI 兼容口；两条路由共用同一个 `ChatSource` 工具循环。离线用例见 `tests/llm-anthropic.spec.ts`。
 - TUI 工具循环已接入 core `ToolExecutor`；`news` 人格要求当天时效、两个不同域名正文交叉验证，`default` 允许 4～6 组关键词重试。
 - 修复 TUI 鼠标输入：点击/拖拽报文也标记为已消费，不再漏进输入框；未完成的 SGR 报文残片会跨 chunk 缓冲，只有滚轮改变 `scroll` 并触发重绘。离线用例见 `tests/cli-mouse.spec.ts`。
 - 修复 `default` 预设只发一个词不搜索：单词/短语强制先搜，一次 `web_search` 严格发两条查询（网络义查询放第一位，避免被字面义结果挤掉），回答分字面/网络两层，无证据不得断言“没有梗”或自行联想；`news` 人格未改。
@@ -41,7 +42,7 @@
 - `docs/architecture.md`、`docs/cordis-tutorial.md`、`docs/llm/*`：架构、Cordis 概念与各核心模块最小示例。
 - `docs/websearch.md`：搜索接缝与多后端方案讨论稿，已记录 P0 落地状态。
 - `docs/tui-style.md` 与 TUI 截图；`AGENTS.md` 记录协作、风格与测试约定。
-- 离线测试覆盖 fetch / auth / 搜索链 / DeepSeek / Tavily 映射 / CLI 工具循环 / 预设 / CLI 鼠标 / CLI 会话选择器 / Cordis 组合 / LLM 工具调用；live 测试单独保留。`pnpm test` 显式列表共 12 个文件、70 项。
+- 离线测试覆盖 fetch / auth / 搜索链 / DeepSeek / Tavily 映射 / CLI 工具循环 / 预设 / CLI 鼠标 / CLI 会话选择器 / Cordis 组合 / LLM 工具调用；live 测试单独保留。`pnpm test` 显式列表共 13 个文件、73 项。
 - 会话选择器与顶栏的离线用例在 `tests/cli-picker.spec.ts`（header 命中、点击展开、点击第 3 行打开第 3 个会话、Esc 不改动、相对时间四段、短列表不翻页、滚轮移动选中、恢复后同 id 续写、两个顶栏标签命中区间互不重叠、点击「＋新话题」换新 id 且保留 preset、新旧会话分别落盘），需显式运行。
 
 ## 待办
@@ -54,14 +55,16 @@
 3. **填充核心空壳**——`@coridis/llm`、`session`、`tools`、`system-prompt`、`agent`、`agent-loop`、`fs`、`fs-local` 与 `tool-fs` 的运行时实现，替换 `notImplemented(...)`。
 4. **Web 能力 P1 / P2**——P1：`web-fetch-deepseek` 与 fetch chain、把原问题作为 `intent` 透传；P2：同 query 短期缓存、按 `rerank_score` 过滤、`authority` 参与排序。
 5. **PRD 验收回归**——按验收标准跑一次多源事件时间线：至少两个独立来源、每节点真实 URL、抓取失败换源、旧闻与“未获取到”如实标注，并记录结果。
-6. **测试补强**——`pnpm test` 已纳入 CLI 鼠标、会话选择器、Tavily 映射与 Cordis 组合共 12 个文件（70 项）；`web-search-live.spec.ts`（需 `TAVILY_API_KEY`）与 `tencent-sports.spec.ts`（真实网络）继续单独跑。
+6. **测试补强**——`pnpm test` 已纳入 CLI 鼠标、会话选择器、Tavily 映射与 Cordis 组合共 13 个文件（73 项）；`web-search-live.spec.ts`（需 `TAVILY_API_KEY`）与 `tencent-sports.spec.ts`（真实网络）继续单独跑。
 
 ## 已知坑
 
 - **不要改 `src/core/**`**：这是 vendored 上游核心，类型检查会覆盖它；改动应落在 `packages/**`、`apps/**`、`tests/**`。消费者也不能 import 具体提供者，只能依赖接缝。
-- **测试不自动发现**：`pnpm test` 只跑 `package.json` 里的显式列表（当前 12 个文件、70 项）；`tests/web-search-live.spec.ts`（需 `TAVILY_API_KEY`）与 `tests/tencent-sports.spec.ts`（真实网络）不在默认列表，需要单独指定文件。
+- **测试不自动发现**：`pnpm test` 只跑 `package.json` 里的显式列表（当前 13 个文件、73 项）；`tests/web-search-live.spec.ts`（需 `TAVILY_API_KEY`）与 `tests/tencent-sports.spec.ts`（真实网络）不在默认列表，需要单独指定文件。
 - **网络可达性不是程序错误**：ESPN 返回 202 空壳、AP 403、BBC / Reuters / Guardian 超时、懂球帝 567、微博热搜正文由 JS 渲染；遇到这些应换源，不要反复重试同一站点。腾讯对非浏览器 UA 返回 501，抓取时需带浏览器 UA。
 - **没有搜索凭据就没有搜索工具**：至少一把 Tavily 或 DeepSeek key 时 `web_search` / `web_fetch` 才对模型可见；只有 DeepSeek key 时 chain 会跳过 Tavily。
+- **中转站可能吞掉工具调用**：部分网关的 OpenAI 兼容口把 `tool_calls` 压成正文文本（`<tool_call>{...}</tool_call>` 或 `<tool><parameter ...>`），表现为「模型说要搜、界面只显示这坨文本、工具一次没执行」。判断方法：看响应里 `finish_reason` 是不是 `tool_calls`、有没有 `delta.tool_calls`。遇到就设 `CORIDIS_LLM_PROTOCOL=anthropic` 走 `/v1/messages`，那边是原生 `tool_use`，实测稳定。
+- **中转站的 key 不等于官方 key**：把中转 key 配进 `DEEPSEEK_API_KEY` 后，`web-search-deepseek` 会 401，chain 会自动落到 Bing / Tavily；这是预期内的降级，不是崩溃。
 - **时效语义**：`freshness` 不传就可能拿到旧闻；结果没有 `published_date` 时要谨慎。`news` 预设按时段判断（今天 `day`、周内 `week`、月内 `month`）且最多搜两次，当天抓不到须如实说明，`default` 允许多次换关键词，两者别混用。
 - **CLI 工具循环不是通用主循环**：它住在 CLI 中，上限 8 轮后强制收尾；`@coridis/agent-loop` 仍未实现，别误以为换 profile 就会走它。
 - **profile patch 是整块替换**：按 `id` 替换整个 `config`，不做深合并；优先级为 bundles → `profiles/cli/cordis.patch.yml` → `~/.coridis/cordis.patch.yml` → `--patch <file>`。

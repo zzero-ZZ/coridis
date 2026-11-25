@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto'
 import { appendFile, mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Context } from 'cordis'
+import { AnthropicAdapter } from '@coridis/llm-anthropic'
 import { OpenAiCompatibleAdapter } from '@coridis/llm-openai'
 import { createWebFetchTool, createWebSearchTool } from '@coridis/tool-web'
 import type { Config as ToolWebConfig } from '@coridis/tool-web'
@@ -80,9 +81,9 @@ export interface ChatSource {
  * the swap to `ctx.llm.stream()` a one-line change once the loop lands.
  * ------------------------------------------------------------------------- */
 
-/** Knobs for the DeepSeek route; every field has a working default. */
+/** Knobs for the model route; every field has a working default. */
 export interface LlmSourceOptions {
-  /** OpenAI-compatible endpoint root. */
+  /** Endpoint root; the adapter appends its protocol path. */
   baseURL?: string
   /** Model id sent on the wire. */
   model?: string
@@ -90,6 +91,12 @@ export interface LlmSourceOptions {
   apiKeyEnv?: string
   /** Per-request ceiling in milliseconds. */
   timeoutMs?: number
+  /**
+   * Wire protocol the endpoint speaks. `anthropic` posts native Messages
+   * requests, which keep `tool_use` intact on relays whose OpenAI shim flattens
+   * tool calls into text. Defaults to the `CORIDIS_LLM_PROTOCOL` value.
+   */
+  protocol?: LlmProtocol
   /** System prompt prepended to every request, overriding the preset persona. */
   system?: string
   /** Initial agent preset; unknown names fall back to `default`. */
@@ -104,6 +111,17 @@ export interface LlmSourceOptions {
 const DEFAULT_BASE_URL = 'https://api.deepseek.com/v1'
 const DEFAULT_MODEL = 'deepseek-chat'
 const DEFAULT_KEY_ENV = 'DEEPSEEK_API_KEY'
+
+/** Wire dialects the CLI can speak to a model endpoint. */
+export type LlmProtocol = 'openai' | 'anthropic'
+
+/** Upper bound for one reply; Messages requires the field, OpenAI ignores it. */
+const ANTHROPIC_MAX_TOKENS = 8192
+
+/** Read `CORIDIS_LLM_PROTOCOL`, defaulting to the OpenAI-compatible dialect. */
+function defaultProtocol(): LlmProtocol {
+  return process.env.CORIDIS_LLM_PROTOCOL === 'anthropic' ? 'anthropic' : 'openai'
+}
 
 /** Some sites reject non-browser agents outright; the fetch tool reads pages. */
 const BROWSER_USER_AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 '
@@ -361,13 +379,29 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
       }
   const initial = await resolvePreset(options.preset ?? DEFAULT_PRESET_NAME)
   let active = activatePreset(initial.preset, await createStack(initial.preset, shared))
-  const adapter = new OpenAiCompatibleAdapter({
-    provider: 'openai-compatible',
-    baseURL: options.baseURL ?? DEFAULT_BASE_URL,
-    apiKeyEnv,
-    models: [model],
-    timeoutMs: options.timeoutMs ?? 60_000,
-  })
+  const protocol = options.protocol ?? defaultProtocol()
+  const baseURL = options.baseURL ?? DEFAULT_BASE_URL
+  const timeoutMs = options.timeoutMs ?? 60_000
+  // Both adapters expose the same `stream()` contract; the route id follows the
+  // dialect so reply provenance in the transcript matches the wire actually used.
+  const provider = protocol === 'anthropic' ? 'anthropic-messages' : 'openai-compatible'
+  const adapter = protocol === 'anthropic'
+    ? new AnthropicAdapter({
+        provider,
+        baseURL,
+        apiKeyEnv,
+        models: [model],
+        timeoutMs,
+        maxTokens: ANTHROPIC_MAX_TOKENS,
+        apiVersion: '2023-06-01',
+      })
+    : new OpenAiCompatibleAdapter({
+        provider,
+        baseURL,
+        apiKeyEnv,
+        models: [model],
+        timeoutMs,
+      })
 
   return {
     label: model,
@@ -401,14 +435,14 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
         ? { role: 'user', content: [{ type: 'text', text: message.content }] }
         : createAssistantMessage({
           content: [{ type: 'text', text: message.content }],
-          source: { provider: 'openai-compatible', model },
+          source: { provider, model },
         }))
 
       try {
         let exhausted = true
         for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
           const request: GenerateOptions = {
-            provider: 'openai-compatible',
+            provider,
             model,
             system,
             signal,
@@ -445,7 +479,7 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
               ...(text === '' ? [] : [{ type: 'text' as const, text }]),
               ...calls,
             ],
-            source: { provider: 'openai-compatible', model },
+            source: { provider, model },
           }))
 
           // The model can only call tools when the registry exists; bail out
@@ -490,7 +524,7 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
             }],
           })
           const request: GenerateOptions = {
-            provider: 'openai-compatible',
+            provider,
             model,
             system,
             signal,
