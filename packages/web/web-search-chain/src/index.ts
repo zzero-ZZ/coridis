@@ -225,6 +225,16 @@ function pathOf(url: string): string {
 }
 
 /**
+ * One log line, never a paragraph. A backend error carries up to 300 characters
+ * of response body — a 401 dumps the relay's whole JSON — and a message that
+ * long wraps, pushing the rows around it out of the frame.
+ */
+function clipForLog(text: string, limit = 120): string {
+  const flat = text.replace(/\s+/g, ' ').trim()
+  return flat.length <= limit ? flat : `${flat.slice(0, limit)}…`
+}
+
+/**
  * Queries every available child in parallel and merges their batches.
  *
  * Sources are deduplicated by canonical URL, ranked by query-term coverage,
@@ -283,7 +293,8 @@ export class ChainSearchProvider implements WebSearchProvider {
       } catch (error) {
         const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
         this.logger(
-          `[web-search-chain] ${child.id} failed in ${Date.now() - started}ms (${detail}), skipped`,
+          `[web-search-chain] ${child.id} failed in ${Date.now() - started}ms`
+          + ` (${clipForLog(detail)}), skipped`,
         )
         return { rank, id: child.id, sources: [] }
       }
@@ -424,7 +435,9 @@ export function apply(ctx: Context, config: Config): void {
   // Object plugins export `ConfigSchema`, which cordis does not read (it only
   // validates `plugin.Config`), so defaults must be applied here.
   const resolved = ConfigSchema(config ?? {}) as Required<Config>
-  const logger = console.debug
+  // Late-bound on purpose: the CLI redirects `console` while its view owns the
+  // terminal, and a captured reference would keep printing into the frame.
+  const logger = (message: string): void => { console.debug(message) }
   const children: WebSearchProvider[] = []
   for (const id of resolved.order) {
     const factory = FACTORIES[id]

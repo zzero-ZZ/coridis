@@ -11,6 +11,7 @@ import { createMockChatSource, crawlPage } from './chat.ts'
 import type { ChatEvent, ChatMessage, ChatSource, PresetSwitch, ToolOutcome } from './chat.ts'
 import { CONSOLE_COMMANDS, HELP_EXTRA, commandFailure, runConsoleCommand } from './console.ts'
 import type { ConsoleHost } from './console.ts'
+import { redirectConsoleToFile } from './log.ts'
 import { MouseInput } from './mouse.ts'
 import type { MouseEvent, MouseFeed } from './mouse.ts'
 import { DEFAULT_PRESET_NAME } from './preset.ts'
@@ -72,12 +73,19 @@ export function runTui(options: TuiOptions = {}): Promise<void> {
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
     return Promise.reject(new Error('交互界面需要 TTY（stdin/stdout 不是终端）'))
   }
+  // Every plugin that logs while the view owns the screen would otherwise
+  // print into the frame; see `log.ts`. Restored on both exits.
+  const restoreConsole = redirectConsoleToFile()
   return new Promise<void>((resolve, reject) => {
-    const app = new Tui(options, resolve)
+    const app = new Tui(options, () => {
+      restoreConsole()
+      resolve()
+    })
     try {
       app.start()
     } catch (error) {
       app.dispose()
+      restoreConsole()
       reject(error)
     }
   })
