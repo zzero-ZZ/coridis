@@ -8,7 +8,7 @@ vLLM、Ollama 网关都可以复用同一份代码，只需要改 `baseURL`、`p
 ```ts
 import { Context } from 'cordis'
 import LlmRuntime from '@coridis/llm'
-import * as OpenAiProvider from '@coridis/llm-openai'
+import * as OpenAiProvider from '@coridis/llm-adapters/openai'
 
 const ctx = new Context()
 await ctx.plugin(LlmRuntime, {

@@ -1,4 +1,7 @@
 packages:
+  # Single-level entries cover merged packages (packages/llm, later
+  # packages/web); domain dirs still nest their own packages underneath.
+  - 'packages/*'
   - 'packages/*/*'
   - 'apps/*'
 

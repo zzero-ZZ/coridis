@@ -3,13 +3,17 @@
  * speaking the native `/v1/messages` SSE protocol, where tool calls arrive as
  * `tool_use` blocks rather than OpenAI's `tool_calls` deltas. This matters for
  * relays whose OpenAI-compatible shim flattens tool calls into plain text.
- * @module @coridis/llm-anthropic
+ * Lives at the `@coridis/llm-adapters/anthropic` subpath; the plugin face is
+ * the pre-merge `@coridis/llm-anthropic` package unchanged.
+ * @module @coridis/llm-adapters/anthropic
  */
 
 import type { Context } from 'cordis'
 import z from 'schemastery'
 import { LlmAdapter, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, GenerateOptions, StreamChunk, TokenUsage } from '@deepseek-ai/dsh-llm'
+import { ConfigSchema as makeConfigSchema, apply as register, textOf } from './shared.ts'
+import type { Config as BaseConfig } from './shared.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'llm-anthropic'
@@ -17,33 +21,28 @@ export const name = 'llm-anthropic'
 /** Services required by the adapter. */
 export const inject = ['llm']
 
-/** Adapter config. */
-export interface Config {
-  /** Route id this adapter registers under. */
-  provider?: string
-  /** Base URL of the Messages endpoint (the part before `/messages`). */
-  baseURL?: string
-  /** Environment variable holding the API key. */
-  apiKeyEnv?: string
-  /** Models this route advertises. */
-  models?: string[]
-  /** Upper bound for one request, in milliseconds. */
-  timeoutMs?: number
+/** Adapter config: the shared five fields plus the Messages-only extras. */
+export interface Config extends BaseConfig {
   /** `max_tokens` sent when the caller sets none; the wire field is required. */
   maxTokens?: number
   /** Value of the required `anthropic-version` header. */
   apiVersion?: string
 }
 
-export const ConfigSchema = z.object({
-  provider: z.string().default('anthropic-messages'),
-  baseURL: z.string().default('https://api.anthropic.com/v1'),
-  apiKeyEnv: z.string().default('ANTHROPIC_API_KEY'),
-  models: z.array(z.string()).default(['claude-sonnet-5-5']),
-  timeoutMs: z.number().default(120_000),
-  maxTokens: z.number().default(8192),
-  apiVersion: z.string().default('2023-06-01'),
-})
+/** The adapter's config schema with its own endpoint defaults. */
+export const ConfigSchema = makeConfigSchema(
+  {
+    provider: 'anthropic-messages',
+    baseURL: 'https://api.anthropic.com/v1',
+    apiKeyEnv: 'ANTHROPIC_API_KEY',
+    models: ['claude-sonnet-5-5'],
+    timeoutMs: 120_000,
+  },
+  {
+    maxTokens: z.number().default(8192),
+    apiVersion: z.string().default('2023-06-01'),
+  },
+)
 
 /** One content block on the Anthropic wire. */
 type WireContentBlock =
@@ -451,28 +450,17 @@ function parseInput(argumentsText: string): unknown {
   }
 }
 
-/** Join the text blocks of one message; adapters ignore blocks they cannot send. */
-function textOf(content: readonly ContentBlock[]): string {
-  return content
-    .filter((block): block is Extract<ContentBlock, { type: 'text' }> => block.type === 'text')
-    .map(block => block.text)
-    .join('\n')
-}
-
 /**
  * Mount the Messages route on the model runtime.
  * @param ctx - plugin context with `ctx.llm` available.
  * @param config - endpoint and credential configuration.
  */
 export function apply(ctx: Context, config: Config): void {
-  // Object plugins export `ConfigSchema`, which cordis does not read (it only
-  // validates `plugin.Config`), so defaults must be applied here.
-  const resolved = ConfigSchema(config ?? {}) as Required<Config>
-  const adapter = new AnthropicAdapter(resolved)
-  ctx.effect(
-    () => ctx.llm.registerAdapter([resolved.provider], adapter),
-    'llm-anthropic.registerAdapter()',
-  )
+  register(ctx, config, {
+    schema: value => ConfigSchema(value ?? {}) as Config,
+    effectLabel: 'llm-anthropic.registerAdapter()',
+    create: resolved => new AnthropicAdapter(resolved as Required<Config>),
+  })
 }
 
 export default apply

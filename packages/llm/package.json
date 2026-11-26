@@ -1,0 +1,32 @@
+{
+  "name": "@coridis/llm-adapters",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Both model wire dialects in one package: OpenAI chat completions and Anthropic Messages",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./openai": {
+      "types": "./src/openai.ts",
+      "default": "./src/openai.ts"
+    },
+    "./anthropic": {
+      "types": "./src/anthropic.ts",
+      "default": "./src/anthropic.ts"
+    },
+    "./src/*": "./src/*",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@coridis/llm": "*",
+    "schemastery": "^3.18.0"
+  },
+  "peerDependencies": {
+    "cordis": "^4.0.0-rc.12"
+  }
+}

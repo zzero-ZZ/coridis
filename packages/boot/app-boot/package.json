@@ -14,6 +14,11 @@
     "./src/*": "./src/*",
     "./package.json": "./package.json"
   },
+  "coridis": {
+    "bundle": {
+      "patch": "./base/cordis.patch.yml"
+    }
+  },
   "dependencies": {
     "@coridis/util": "*",
     "yaml": "^2.6.0"

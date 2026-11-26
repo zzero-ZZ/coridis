@@ -5,19 +5,18 @@
 
 ## 当前状态：可启动的骨架 + 模型自主搜索
 
-核心接缝（`llm`、`session`、`tools`、`system-prompt`、`agent`、`agent-loop`）是 vendored
-上游 `src/core/**` 的薄壳：直接 `export *` / `export { default }`，不再维护手写骨架。已可用的
-实现集中在**Web 能力与对话链路**：`ctx.web.fetch` 的 HTTP 抓取、`ctx.web.search` 的
-Tavily / DeepSeek 搜索与 chain 降级、`llm-openai` 的流式请求（含工具声明与 `tool_calls` 解析），
-以及 CLI 里的最小工具循环——模型请求 `web_search` / `web_fetch` 时通过真实的 `ctx.web`
-执行、把结果回传、继续生成带链接的回答。`agent` / `agent-loop` 两行已在 profile 中声明但
-禁用：vendored 代码在 tsx 下引用 `FiberState` const enum，加载即报错；CLI 仍自带工具循环。
-类型、接口、事件、配置 schema、包边界与组装方式已经定型。
+核心接缝（`llm`、`session`、`tools`、`system-prompt`）是 vendored 上游 `src/core/**` 的薄壳：
+直接 `export *` / `export { default }`，不再维护手写骨架。已可用的实现集中在**Web 能力与对话链路**：
+`ctx.web.fetch` 的 HTTP 抓取、`ctx.web.search` 的 Tavily 与 Bing / Google 抓取经 chain 合并降级、
+`@coridis/llm-adapters` 的两套流式请求（含工具声明与 `tool_calls` 解析），以及 CLI 里的最小工具循环——
+模型请求 `web_search` / `web_fetch` 时通过真实的 `ctx.web` 执行、把结果回传、继续生成带链接的回答。
+vendored 上游的 `agent` / `agent-loop` 未启用（tsx 下引用 `FiberState` const enum，加载即报错），
+CLI 仍自带工具循环。类型、接口、事件、配置 schema、包边界与组装方式已经定型。
 
 | 能力 | 包 | 状态 |
 | --- | --- | --- |
 | 模型接缝 | `@coridis/llm` | 接口 / 类型 / 事件 ✅，实现 ⛔ |
-| OpenAI 兼容适配器 | `@coridis/llm-openai` | 流式请求 + 工具调用 ✅ |
+| 模型适配器 | `@coridis/llm-adapters`（`/openai` + `/anthropic`） | 流式请求 + 工具调用 ✅ |
 | 会话日志 | `@coridis/session` | 事件模型 ✅，存储实现 ⛔ |
 | 工具注册表 | `@coridis/tools` | 注册 / 事件 ✅，执行实现 ⛔ |
 | 原生批执行器 | `@coridis/tool-executor-native` | 注册逻辑 ✅，执行实现 ⛔ |
@@ -29,7 +28,7 @@ Tavily / DeepSeek 搜索与 chain 降级、`llm-openai` 的流式请求（含工
 | HTTP 抓取提供者 | `@coridis/web-fetch-http` | 抓取实现 ✅ |
 | Tavily 搜索提供者 | `@coridis/web-search-tavily` | 搜索实现 ✅ |
 | `web_search` / `web_fetch` 工具 | `@coridis/tool-web` | 工具声明 ✅，执行实现 ✅ |
-| 组合 bundle | `@coridis/base` | patch 清单 ✅ |
+| 组合 bundle | `@coridis/app-boot`（`base/cordis.patch.yml`） | patch 清单 ✅ |
 | Profile 组装与启动 | `@coridis/app-boot` | 类型 / 层次模型 ✅，实现 ⛔ |
 | CLI | `@coridis/cli` | 入口 ✅，终端界面 ✅，DeepSeek 流式对话 ✅，模型自主搜索 ✅ |
 
@@ -80,15 +79,8 @@ packages/
     llm/                     模型接缝：LlmRuntime、LlmAdapter、llm/stream 事件
     session/                 追加式会话日志：Session、SessionStore、持久事件
     tools/                   工具注册表：ToolDefinition、ToolExecutor、tools/* 事件
-    tool-executor-native/    原生批执行器（按批次并发执行工具调用）
     system-prompt/           系统提示词分节与组装
-    agent/                   Agent 注册表与 agent/* 事件
-    agent-loop/              回合驱动器（turn / step 流程）
-  llm/llm-openai/            OpenAI 兼容模型适配器
-  fs/
-    fs/                      文件系统接缝：FsRuntime、FsProvider、fs/* 事件
-    fs-local/                本地文件提供者
-    tool-fs/                 模型可见的 read 工具
+  llm/                       模型适配器：`/openai`（chat completions）+ `/anthropic`（messages）
   web/
     web/                     Web 接缝：搜索 / 抓取提供者与 WebRuntime
     web-fetch-http/          HTTP 抓取提供者
@@ -97,8 +89,9 @@ packages/
     web-search-bing/         Bing HTML 抓取（chain 兜底）
     web-search-chain/        按 order 降级的组合搜索提供者
     tool-web/                模型可见的 web_search / web_fetch 工具
-  bundle/base/               共享核心的 bundle patch（cordis.patch.yml）
-  boot/app-boot/             profile 组合、补丁分层、启动 Cordis root
+  boot/
+    app-boot/                profile 组合、补丁分层、启动 Cordis root
+    base/cordis.patch.yml    共享核心的 bundle patch
 apps/cli/                    coridis 可执行程序
 examples/                    可运行示例；sample-run/ 是一次真实运行的落盘样例
 docs/architecture.md         架构说明
@@ -128,7 +121,7 @@ flowchart LR
   end
 
   subgraph providers["提供者"]
-    llmOpenai["OpenAI 兼容适配器<br/>@coridis/llm-openai"]
+    llmOpenai["两个协议的模型适配器<br/>@coridis/llm-adapters"]
     fsLocal["本地文件提供者<br/>@coridis/fs-local"]
     fetchHttp["HTTP 抓取提供者<br/>@coridis/web-fetch-http"]
     searchTavily["Tavily 搜索提供者<br/>@coridis/web-search-tavily"]
@@ -195,9 +188,9 @@ flowchart LR
   searchChain -.-> web
 ```
 
-`@coridis/base` 没有运行时代码依赖，只有 `cordis.patch.yml` 装配清单，因此不在这张 import
-图里。启动链路是 `@coridis/cli` → `@coridis/app-boot` → 读取 `@coridis/base` 的补丁行 →
-Cordis 加载各插件，详见 [docs/architecture.md](docs/architecture.md)。
+`@coridis/base` 已并入 `@coridis/app-boot`，没有运行时代码依赖，只有 `base/cordis.patch.yml`
+装配清单，因此不在这张 import 图里。启动链路是 `@coridis/cli` → `@coridis/app-boot` → 读取自家
+bundle 的补丁行 → Cordis 加载各插件，详见 [docs/architecture.md](docs/architecture.md)。
 
 另外，Cordis 的 `inject` 依赖不是 `import`：`tool-fs` 注入 `tools` / `fs` /
 `systemPrompt`，`tool-web` 注入 `tools` / `web` / `systemPrompt`，各提供者注入自己的接缝。

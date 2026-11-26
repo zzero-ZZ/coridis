@@ -159,7 +159,7 @@ bundle 顺序（apps/cli/package.json 的 coridis.profile.bundles）
 ```
 
 - **bundle**：`package.json` 里的 `"coridis": {"bundle": {"patch": "./cordis.patch.yml"}}`
-  声明补丁文件。`@coridis/base` 就是共享核心的 bundle。
+  声明补丁文件。`@coridis/app-boot` 附带的 `base/cordis.patch.yml` 就是共享核心的 bundle。
 - **profile**：应用包里的 `"coridis": {"profile": {"bundles": [...]}}` 声明组合顺序。
 - **patch**：YAML 列表，每项要么 `- insert: [...]` 新增行，要么用 `id` 定位已有行并替换其
   **整个** `config`。不做深合并，避免"以为改了一个字段，其实继承了另一半"的问题。
@@ -193,10 +193,10 @@ bundle 顺序（apps/cli/package.json 的 coridis.profile.bundles）
 | `packages/core/system-prompt` | `packages/core/system-prompt` |
 | （已删；直接用 vendored `src/core/agent`） | `src/core/agent` |
 | （已删；直接用 vendored `src/core/agent-loop`） | `src/core/agent-loop` |
-| `packages/llm/llm-openai` | `packages/llm/llm-openai` |
+| `packages/llm`（合并 openai + anthropic 两个方言） | `packages/llm/llm-{openai,anthropic}` |
 | `packages/fs/{fs,fs-local,tool-fs}` | `packages/fs/{fs,fs-local,tool-fs}` |
 | `packages/web/{web,web-fetch-http,web-search-tavily,web-search-scrape,web-search-chain,tool-web}` | `packages/web/...` |
-| `packages/bundle/base` | `packages/bundle/base` |
+| （已并入 `packages/boot/app-boot`）`base/cordis.patch.yml` | `packages/bundle/base` |
 | `packages/boot/app-boot` | `packages/boot/app-boot` |
 | `apps/cli` | `apps/cli` |
 
@@ -212,10 +212,10 @@ bundle 顺序（apps/cli/package.json 的 coridis.profile.bundles）
 1. 在合适的域下建包，`inject` 只写接缝名；
 2. 声明 `ToolDefinition`（JSON Schema 参数 + `execute`）；
 3. 在 `apply()` 中 `ctx.tools.register(tool)`，并追加一段 `systemPrompt.section()`；
-4. 在 `packages/bundle/base/cordis.patch.yml` 增加一行 `insert`；
+4. 在 `packages/boot/app-boot/base/cordis.patch.yml` 增加一行 `insert`；
 5. 需要配置时加 `ConfigSchema`，并把默认值写进 patch 行。
 
-参考 `packages/fs/tool-fs` 与 `packages/web/tool-web`。
+参考 `packages/web/tool-web`。
 
 ### 替换 Web 搜索提供者
 

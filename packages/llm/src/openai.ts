@@ -1,14 +1,19 @@
 /**
  * OpenAI-compatible chat-completions adapter. Registers one route on `ctx.llm`
  * so any endpoint speaking the same wire protocol (OpenAI, DeepSeek, vLLM,
- * Ollama gateways) works without a second package.
- * @module @coridis/llm-openai
+ * Ollama gateways) works without a second package. Lives at the
+ * `@coridis/llm-adapters/openai` subpath; the plugin face is the pre-merge
+ * `@coridis/llm-openai` package unchanged.
+ * @module @coridis/llm-adapters/openai
  */
 
 import type { Context } from 'cordis'
-import z from 'schemastery'
 import { LlmAdapter, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
+import { ConfigSchema as makeConfigSchema, apply as register, textOf } from './shared.ts'
+import type { Config } from './shared.ts'
+
+export type { Config }
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'llm-openai'
@@ -16,26 +21,13 @@ export const name = 'llm-openai'
 /** Services required by the adapter. */
 export const inject = ['llm']
 
-/** Adapter config. */
-export interface Config {
-  /** Route id this adapter registers under. */
-  provider?: string
-  /** Base URL of the chat-completions endpoint. */
-  baseURL?: string
-  /** Environment variable holding the API key. */
-  apiKeyEnv?: string
-  /** Models this route advertises. */
-  models?: string[]
-  /** Upper bound for one request, in milliseconds. */
-  timeoutMs?: number
-}
-
-export const ConfigSchema = z.object({
-  provider: z.string().default('openai-compatible'),
-  baseURL: z.string().default('https://api.openai.com/v1'),
-  apiKeyEnv: z.string().default('OPENAI_API_KEY'),
-  models: z.array(z.string()).default(['gpt-4o-mini']),
-  timeoutMs: z.number().default(60_000),
+/** The adapter's config schema with its own endpoint defaults. */
+export const ConfigSchema = makeConfigSchema({
+  provider: 'openai-compatible',
+  baseURL: 'https://api.openai.com/v1',
+  apiKeyEnv: 'OPENAI_API_KEY',
+  models: ['gpt-4o-mini'],
+  timeoutMs: 60_000,
 })
 
 /** One tool invocation in the wire format shared by OpenAI and its clones. */
@@ -318,28 +310,17 @@ export class OpenAiCompatibleAdapter extends LlmAdapter {
   }
 }
 
-/** Join the text blocks of one message; adapters ignore blocks they cannot send. */
-function textOf(content: readonly ContentBlock[]): string {
-  return content
-    .filter((block): block is Extract<ContentBlock, { type: 'text' }> => block.type === 'text')
-    .map(block => block.text)
-    .join('\n')
-}
-
 /**
  * Mount the adapter on the model runtime.
  * @param ctx - plugin context with `ctx.llm` available.
  * @param config - endpoint and credential configuration.
  */
 export function apply(ctx: Context, config: Config): void {
-  // Object plugins export `ConfigSchema`, which cordis does not read (it only
-  // validates `plugin.Config`), so defaults must be applied here.
-  const resolved = ConfigSchema(config ?? {}) as Required<Config>
-  const adapter = new OpenAiCompatibleAdapter(resolved)
-  ctx.effect(
-    () => ctx.llm.registerAdapter([resolved.provider], adapter),
-    'llm-openai.registerAdapter()',
-  )
+  register(ctx, config, {
+    schema: value => ConfigSchema(value ?? {}),
+    effectLabel: 'llm-openai.registerAdapter()',
+    create: resolved => new OpenAiCompatibleAdapter(resolved),
+  })
 }
 
 export default apply

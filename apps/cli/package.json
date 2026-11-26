@@ -20,15 +20,13 @@
   "coridis": {
     "profile": {
       "bundles": [
-        "@coridis/base"
+        "@coridis/app-boot"
       ]
     }
   },
   "dependencies": {
     "@coridis/app-boot": "*",
-    "@coridis/base": "*",
-    "@coridis/llm-anthropic": "*",
-    "@coridis/llm-openai": "*",
+    "@coridis/llm-adapters": "*",
     "@coridis/tool-web": "*",
     "@coridis/util": "*",
     "@coridis/web": "*",

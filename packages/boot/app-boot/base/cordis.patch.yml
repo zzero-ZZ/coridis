@@ -1,5 +1,5 @@
-# The coridis-base bundle patch: the shared core of every base-backed profile,
-# applied as ONE insert over the empty profile root. Later bundle patches and
+# The base bundle patch shipped by @coridis/app-boot: the shared core of every
+# base-backed profile, applied as ONE insert over the empty profile root. Later bundle patches and
 # the user's own cordis.patch.yml address these rows by id, with the last write
 # winning per row.
 #
@@ -35,7 +35,7 @@
     # ── providers ────────────────────────────────────────────────────────────
     # Service providers. Swapping one of these swaps the whole capability.
     - id: llm-openai
-      name: '@coridis/llm-openai'
+      name: '@coridis/llm-adapters/openai'
       config:
         provider: openai-compatible
         baseURL: https://api.deepseek.com/v1
