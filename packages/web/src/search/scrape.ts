@@ -2,18 +2,18 @@
  * Keyless HTML search providers for `ctx.web`. Bing and Google both publish
  * their results as server-rendered markup, so one transport serves both; only
  * the URL, headers, and per-provider selectors differ.
- * @module @coridis/web-search-scrape
+ * @module @coridis/web/search/scrape
  */
 
 import type { Context } from 'cordis'
 import z from 'schemastery'
-import { WebError, cleanText, decodeEntities, truncate } from '@coridis/web'
+import { WebError, cleanText, decodeEntities, truncate } from '../index.ts'
 import type {
   WebSearchProvider,
   WebSearchRequest,
   WebSearchResult,
   WebSearchSource,
-} from '@coridis/web'
+} from '../index.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'web-search-scrape'

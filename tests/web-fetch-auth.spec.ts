@@ -16,8 +16,8 @@ import {
   HttpFetchProvider,
   readCookie,
   writeCookie,
-} from '@coridis/web-fetch-http'
-import type { Config } from '@coridis/web-fetch-http'
+} from '@coridis/web/fetch/http'
+import type { Config } from '@coridis/web/fetch/http'
 
 interface Seen {
   cookie?: string

@@ -14,8 +14,8 @@ import { join } from 'node:path'
 import test, { after, before } from 'node:test'
 import { Context } from 'cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import { createWebFetchTool, createWebSearchTool } from '@coridis/tool-web'
-import type { Config as ToolWebConfig } from '@coridis/tool-web'
+import { createWebFetchTool, createWebSearchTool } from '@coridis/web/tools'
+import type { Config as ToolWebConfig } from '@coridis/web/tools'
 import WebRuntime from '@coridis/web'
 import type {
   WebFetchProvider,

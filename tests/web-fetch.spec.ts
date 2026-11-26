@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { Context } from 'cordis'
 import WebRuntime from '@coridis/web'
-import * as HttpFetchPlugin from '@coridis/web-fetch-http'
+import * as HttpFetchPlugin from '@coridis/web/fetch/http'
 import TurndownService from 'turndown'
 
 // node --test runs each file in a child process and drops extra CLI args. To

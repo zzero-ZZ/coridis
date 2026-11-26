@@ -1,19 +1,19 @@
 /**
  * Tavily search provider for `ctx.web`. One API key, one batched query call;
  * credentials resolve from the environment at request time.
- * @module @coridis/web-search-tavily
+ * @module @coridis/web/search/tavily
  */
 
 import type { Context } from 'cordis'
 import z from 'schemastery'
-import { WebError, cleanText, truncate } from '@coridis/web'
+import { WebError, cleanText, truncate } from '../index.ts'
 import type {
   FreshnessWindow,
   WebSearchProvider,
   WebSearchRequest,
   WebSearchResult,
   WebSearchSource,
-} from '@coridis/web'
+} from '../index.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'web-search-tavily'

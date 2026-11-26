@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Context } from 'cordis'
 import WebRuntime from '@coridis/web'
-import * as TavilyPlugin from '@coridis/web-search-tavily'
+import * as TavilyPlugin from '@coridis/web/search/tavily'
 import { loadDotEnv } from '../../apps/cli/src/env.ts'
 
 loadDotEnv()

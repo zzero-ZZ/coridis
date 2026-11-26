@@ -14,7 +14,7 @@ import { join } from 'node:path'
 import { stdin, stdout } from 'node:process'
 import { createInterface } from 'node:readline/promises'
 import { Writable } from 'node:stream'
-import { readCookie, writeCookie } from '@coridis/web-fetch-http'
+import { readCookie, writeCookie } from '@coridis/web/fetch/http'
 
 const AUTH_USAGE = `用法: coridis auth <host> [--home <dir>]
 

@@ -1,16 +1,16 @@
 /**
- * Model-facing `web_search` and `web_fetch` tools over `ctx.web`. This package
+ * Model-facing `web_search` and `web_fetch` tools over `ctx.web`. This module
  * owns schemas, validation, output formatting, and prompt guidance; providers
  * live behind the seam.
- * @module @coridis/tool-web
+ * @module @coridis/web/tools
  */
 
 import type { Context } from 'cordis'
 import z from 'schemastery'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
-import { htmlToText, truncate } from '@coridis/web'
-import type { FreshnessWindow, WebFetchResult } from '@coridis/web'
+import { htmlToText, truncate } from './index.ts'
+import type { FreshnessWindow, WebFetchResult } from './index.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'tool-web'

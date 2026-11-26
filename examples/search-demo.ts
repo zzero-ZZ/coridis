@@ -5,11 +5,11 @@
 
 import { Context } from 'cordis'
 import WebRuntime from '@coridis/web'
-import * as BingPlugin from '@coridis/web-search-bing'
+import * as ScrapePlugin from '@coridis/web/search/scrape'
 
 const ctx = new Context()
 await ctx.plugin(WebRuntime, { searchProvider: 'bing' })
-await ctx.plugin(BingPlugin, {})
+await ctx.plugin(ScrapePlugin, { provider: 'bing' })
 
 const started = performance.now()
 const result = await ctx.web.search({ queries: ['Cordis 插件框架'], maxResults: 5 })

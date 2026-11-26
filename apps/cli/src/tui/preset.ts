@@ -23,9 +23,9 @@ export interface AgentPreset {
   /** Tool names this preset may mount; unknown names are ignored. */
   tools: readonly string[]
   /**
-   * Provider ids weighting the merged search pool, most trusted first. Every
-   * available backend still answers; this order only breaks ties between
-   * sources of comparable relevance.
+   * Provider ids the fallback chain tries first to last. The first backend
+   * that comes back non-empty wins; later entries are only consulted when
+   * earlier ones fail or return nothing.
    */
   searchOrder: readonly string[]
 }
@@ -41,7 +41,7 @@ export const DEFAULT_PRESET_NAME = 'default'
 
 /** Tools the CLI can mount. A preset naming anything else gets no such tool. */
 const KNOWN_TOOLS = new Set(['web_search', 'web_fetch'])
-/** Providers the chain knows; the order is passed through verbatim as weighting. */
+/** Providers the chain knows; the order is passed through as the try order. */
 const KNOWN_PROVIDERS = new Set(['tavily', 'google', 'bing'])
 
 /**
@@ -101,15 +101,15 @@ const BUILT_IN: readonly AgentPreset[] = [
     name: DEFAULT_PRESET_NAME,
     persona: DEFAULT_PERSONA,
     tools: ['web_search', 'web_fetch'],
-    // Chinese community readers first: their finds lead the merged pool, while
-    // Tavily's news index still contributes its own rows on the same call.
+    // Chinese community readers first: Bing answers most cultural questions
+    // on the first try, so the keyed index only runs when scraping fails.
     searchOrder: ['bing', 'google', 'tavily'],
   },
   {
     name: 'news',
     persona: NEWS_PERSONA,
     tools: ['web_search', 'web_fetch'],
-    // The news index leads; community finds still merge in behind it.
+    // The news index leads; scraped community pages only back it up on miss.
     searchOrder: ['tavily', 'google', 'bing'],
   },
   {

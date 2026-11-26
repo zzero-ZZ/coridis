@@ -59,42 +59,15 @@ importers:
       '@coridis/app-boot':
         specifier: '*'
         version: link:../../packages/boot/app-boot
-      '@coridis/base':
+      '@coridis/llm-adapters':
         specifier: '*'
-        version: link:../../packages/bundle/base
-      '@coridis/llm-anthropic':
-        specifier: '*'
-        version: link:../../packages/llm/llm-anthropic
-      '@coridis/llm-openai':
-        specifier: '*'
-        version: link:../../packages/llm/llm-openai
-      '@coridis/tool-web':
-        specifier: '*'
-        version: link:../../packages/web/tool-web
+        version: link:../../packages/llm
       '@coridis/util':
         specifier: '*'
         version: link:../../packages/util/util
       '@coridis/web':
         specifier: '*'
-        version: link:../../packages/web/web
-      '@coridis/web-fetch-http':
-        specifier: '*'
-        version: link:../../packages/web/web-fetch-http
-      '@coridis/web-search-bing':
-        specifier: '*'
-        version: link:../../packages/web/web-search-bing
-      '@coridis/web-search-chain':
-        specifier: '*'
-        version: link:../../packages/web/web-search-chain
-      '@coridis/web-search-deepseek':
-        specifier: '*'
-        version: link:../../packages/web/web-search-deepseek
-      '@coridis/web-search-google':
-        specifier: '*'
-        version: link:../../packages/web/web-search-google
-      '@coridis/web-search-tavily':
-        specifier: '*'
-        version: link:../../packages/web/web-search-tavily
+        version: link:../../packages/web
       cordis:
         specifier: npm:@deepseek-ai/cordis@4.0.6-alpha.1
         version: '@deepseek-ai/cordis@4.0.6-alpha.1'
@@ -113,117 +86,6 @@ importers:
       yaml:
         specifier: ^2.6.0
         version: 2.9.1
-
-  packages/bundle/base:
-    dependencies:
-      '@coridis/agent':
-        specifier: '*'
-        version: link:../../core/agent
-      '@coridis/agent-loop':
-        specifier: '*'
-        version: link:../../core/agent-loop
-      '@coridis/fs':
-        specifier: '*'
-        version: link:../../fs/fs
-      '@coridis/fs-local':
-        specifier: '*'
-        version: link:../../fs/fs-local
-      '@coridis/llm':
-        specifier: '*'
-        version: link:../../core/llm
-      '@coridis/llm-doubao':
-        specifier: '*'
-        version: link:../../llm/llm-doubao
-      '@coridis/llm-openai':
-        specifier: '*'
-        version: link:../../llm/llm-openai
-      '@coridis/session':
-        specifier: '*'
-        version: link:../../core/session
-      '@coridis/system-prompt':
-        specifier: '*'
-        version: link:../../core/system-prompt
-      '@coridis/tool-executor-native':
-        specifier: '*'
-        version: link:../../core/tool-executor-native
-      '@coridis/tool-fs':
-        specifier: '*'
-        version: link:../../fs/tool-fs
-      '@coridis/tool-web':
-        specifier: '*'
-        version: link:../../web/tool-web
-      '@coridis/tools':
-        specifier: '*'
-        version: link:../../core/tools
-      '@coridis/web':
-        specifier: '*'
-        version: link:../../web/web
-      '@coridis/web-fetch-http':
-        specifier: '*'
-        version: link:../../web/web-fetch-http
-      '@coridis/web-search-bing':
-        specifier: '*'
-        version: link:../../web/web-search-bing
-      '@coridis/web-search-chain':
-        specifier: '*'
-        version: link:../../web/web-search-chain
-      '@coridis/web-search-deepseek':
-        specifier: '*'
-        version: link:../../web/web-search-deepseek
-      '@coridis/web-search-google':
-        specifier: '*'
-        version: link:../../web/web-search-google
-      '@coridis/web-search-tavily':
-        specifier: '*'
-        version: link:../../web/web-search-tavily
-      cordis:
-        specifier: npm:@deepseek-ai/cordis@4.0.6-alpha.1
-        version: '@deepseek-ai/cordis@4.0.6-alpha.1'
-
-  packages/core/agent:
-    dependencies:
-      '@coridis/llm':
-        specifier: '*'
-        version: link:../llm
-      '@coridis/session':
-        specifier: '*'
-        version: link:../session
-      '@coridis/util':
-        specifier: '*'
-        version: link:../../util/util
-      cordis:
-        specifier: npm:@deepseek-ai/cordis@4.0.6-alpha.1
-        version: '@deepseek-ai/cordis@4.0.6-alpha.1'
-      schemastery:
-        specifier: npm:@deepseek-ai/schemastery@3.18.6-alpha.1
-        version: '@deepseek-ai/schemastery@3.18.6-alpha.1'
-
-  packages/core/agent-loop:
-    dependencies:
-      '@coridis/agent':
-        specifier: '*'
-        version: link:../agent
-      '@coridis/llm':
-        specifier: '*'
-        version: link:../llm
-      '@coridis/session':
-        specifier: '*'
-        version: link:../session
-      '@coridis/system-prompt':
-        specifier: '*'
-        version: link:../system-prompt
-      '@coridis/tools':
-        specifier: '*'
-        version: link:../tools
-      '@coridis/util':
-        specifier: '*'
-        version: link:../../util/util
-      cordis:
-        specifier: npm:@deepseek-ai/cordis@4.0.6-alpha.1
-        version: '@deepseek-ai/cordis@4.0.6-alpha.1'
-      schemastery:
-        specifier: npm:@deepseek-ai/schemastery@3.18.6-alpha.1
-        version: '@deepseek-ai/schemastery@3.18.6-alpha.1'
 
   packages/core/llm:
     dependencies:
@@ -273,35 +135,8 @@ importers:
         specifier: npm:@deepseek-ai/schemastery@3.18.6-alpha.1
         version: '@deepseek-ai/schemastery@3.18.6-alpha.1'
 
-  packages/core/tool-executor-native:
-    dependencies:
-      '@coridis/agent':
-        specifier: '*'
-        version: link:../agent
-      '@coridis/llm':
-        specifier: '*'
-        version: link:../llm
-      '@coridis/session':
-        specifier: '*'
-        version: link:../session
-      '@coridis/tools':
-        specifier: '*'
-        version: link:../tools
-      '@coridis/util':
-        specifier: '*'
-        version: link:../../util/util
-      cordis:
-        specifier: npm:@deepseek-ai/cordis@4.0.6-alpha.1
-        version: '@deepseek-ai/cordis@4.0.6-alpha.1'
-      schemastery:
-        specifier: npm:@deepseek-ai/schemastery@3.18.6-alpha.1
-        version: '@deepseek-ai/schemastery@3.18.6-alpha.1'
-
   packages/core/tools:
     dependencies:
-      '@coridis/agent':
-        specifier: '*'
-        version: link:../agent
       '@coridis/llm':
         specifier: '*'
         version: link:../llm
@@ -318,86 +153,11 @@ importers:
         specifier: npm:@deepseek-ai/schemastery@3.18.6-alpha.1
         version: '@deepseek-ai/schemastery@3.18.6-alpha.1'
 
-  packages/fs/fs:
-    dependencies:
-      '@coridis/util':
-        specifier: '*'
-        version: link:../../util/util
-      cordis:
-        specifier: npm:@deepseek-ai/cordis@4.0.6-alpha.1
-        version: '@deepseek-ai/cordis@4.0.6-alpha.1'
-      schemastery:
-        specifier: npm:@deepseek-ai/schemastery@3.18.6-alpha.1
-        version: '@deepseek-ai/schemastery@3.18.6-alpha.1'
-
-  packages/fs/fs-local:
-    dependencies:
-      '@coridis/fs':
-        specifier: '*'
-        version: link:../fs
-      '@coridis/util':
-        specifier: '*'
-        version: link:../../util/util
-      cordis:
-        specifier: npm:@deepseek-ai/cordis@4.0.6-alpha.1
-        version: '@deepseek-ai/cordis@4.0.6-alpha.1'
-      schemastery:
-        specifier: npm:@deepseek-ai/schemastery@3.18.6-alpha.1
-        version: '@deepseek-ai/schemastery@3.18.6-alpha.1'
-
-  packages/fs/tool-fs:
-    dependencies:
-      '@coridis/fs':
-        specifier: '*'
-        version: link:../fs
-      '@coridis/system-prompt':
-        specifier: '*'
-        version: link:../../core/system-prompt
-      '@coridis/tools':
-        specifier: '*'
-        version: link:../../core/tools
-      '@coridis/util':
-        specifier: '*'
-        version: link:../../util/util
-      cordis:
-        specifier: npm:@deepseek-ai/cordis@4.0.6-alpha.1
-        version: '@deepseek-ai/cordis@4.0.6-alpha.1'
-      schemastery:
-        specifier: npm:@deepseek-ai/schemastery@3.18.6-alpha.1
-        version: '@deepseek-ai/schemastery@3.18.6-alpha.1'
-
-  packages/llm/llm-anthropic:
+  packages/llm:
     dependencies:
       '@coridis/llm':
         specifier: '*'
-        version: link:../../core/llm
-      cordis:
-        specifier: npm:@deepseek-ai/cordis@4.0.6-alpha.1
-        version: '@deepseek-ai/cordis@4.0.6-alpha.1'
-      schemastery:
-        specifier: npm:@deepseek-ai/schemastery@3.18.6-alpha.1
-        version: '@deepseek-ai/schemastery@3.18.6-alpha.1'
-
-  packages/llm/llm-doubao:
-    dependencies:
-      '@coridis/llm-openai':
-        specifier: '*'
-        version: link:../llm-openai
-      cordis:
-        specifier: npm:@deepseek-ai/cordis@4.0.6-alpha.1
-        version: '@deepseek-ai/cordis@4.0.6-alpha.1'
-      schemastery:
-        specifier: npm:@deepseek-ai/schemastery@3.18.6-alpha.1
-        version: '@deepseek-ai/schemastery@3.18.6-alpha.1'
-
-  packages/llm/llm-openai:
-    dependencies:
-      '@coridis/llm':
-        specifier: '*'
-        version: link:../../core/llm
-      '@coridis/util':
-        specifier: '*'
-        version: link:../../util/util
+        version: link:../core/llm
       cordis:
         specifier: npm:@deepseek-ai/cordis@4.0.6-alpha.1
         version: '@deepseek-ai/cordis@4.0.6-alpha.1'
@@ -407,134 +167,17 @@ importers:
 
   packages/util/util: {}
 
-  packages/web/tool-web:
+  packages/web:
     dependencies:
       '@coridis/system-prompt':
         specifier: '*'
-        version: link:../../core/system-prompt
+        version: link:../core/system-prompt
       '@coridis/tools':
         specifier: '*'
-        version: link:../../core/tools
+        version: link:../core/tools
       '@coridis/util':
         specifier: '*'
-        version: link:../../util/util
-      '@coridis/web':
-        specifier: '*'
-        version: link:../web
-      cordis:
-        specifier: npm:@deepseek-ai/cordis@4.0.6-alpha.1
-        version: '@deepseek-ai/cordis@4.0.6-alpha.1'
-      schemastery:
-        specifier: npm:@deepseek-ai/schemastery@3.18.6-alpha.1
-        version: '@deepseek-ai/schemastery@3.18.6-alpha.1'
-
-  packages/web/web:
-    dependencies:
-      '@coridis/util':
-        specifier: '*'
-        version: link:../../util/util
-      cordis:
-        specifier: npm:@deepseek-ai/cordis@4.0.6-alpha.1
-        version: '@deepseek-ai/cordis@4.0.6-alpha.1'
-      schemastery:
-        specifier: npm:@deepseek-ai/schemastery@3.18.6-alpha.1
-        version: '@deepseek-ai/schemastery@3.18.6-alpha.1'
-
-  packages/web/web-fetch-http:
-    dependencies:
-      '@coridis/util':
-        specifier: '*'
-        version: link:../../util/util
-      '@coridis/web':
-        specifier: '*'
-        version: link:../web
-      cordis:
-        specifier: npm:@deepseek-ai/cordis@4.0.6-alpha.1
-        version: '@deepseek-ai/cordis@4.0.6-alpha.1'
-      schemastery:
-        specifier: npm:@deepseek-ai/schemastery@3.18.6-alpha.1
-        version: '@deepseek-ai/schemastery@3.18.6-alpha.1'
-
-  packages/web/web-search-bing:
-    dependencies:
-      '@coridis/util':
-        specifier: '*'
-        version: link:../../util/util
-      '@coridis/web':
-        specifier: '*'
-        version: link:../web
-      cordis:
-        specifier: npm:@deepseek-ai/cordis@4.0.6-alpha.1
-        version: '@deepseek-ai/cordis@4.0.6-alpha.1'
-      schemastery:
-        specifier: npm:@deepseek-ai/schemastery@3.18.6-alpha.1
-        version: '@deepseek-ai/schemastery@3.18.6-alpha.1'
-
-  packages/web/web-search-chain:
-    dependencies:
-      '@coridis/util':
-        specifier: '*'
-        version: link:../../util/util
-      '@coridis/web':
-        specifier: '*'
-        version: link:../web
-      '@coridis/web-search-bing':
-        specifier: '*'
-        version: link:../web-search-bing
-      '@coridis/web-search-deepseek':
-        specifier: '*'
-        version: link:../web-search-deepseek
-      '@coridis/web-search-google':
-        specifier: '*'
-        version: link:../web-search-google
-      '@coridis/web-search-tavily':
-        specifier: '*'
-        version: link:../web-search-tavily
-      cordis:
-        specifier: npm:@deepseek-ai/cordis@4.0.6-alpha.1
-        version: '@deepseek-ai/cordis@4.0.6-alpha.1'
-      schemastery:
-        specifier: npm:@deepseek-ai/schemastery@3.18.6-alpha.1
-        version: '@deepseek-ai/schemastery@3.18.6-alpha.1'
-
-  packages/web/web-search-deepseek:
-    dependencies:
-      '@coridis/util':
-        specifier: '*'
-        version: link:../../util/util
-      '@coridis/web':
-        specifier: '*'
-        version: link:../web
-      cordis:
-        specifier: npm:@deepseek-ai/cordis@4.0.6-alpha.1
-        version: '@deepseek-ai/cordis@4.0.6-alpha.1'
-      schemastery:
-        specifier: npm:@deepseek-ai/schemastery@3.18.6-alpha.1
-        version: '@deepseek-ai/schemastery@3.18.6-alpha.1'
-
-  packages/web/web-search-google:
-    dependencies:
-      '@coridis/util':
-        specifier: '*'
-        version: link:../../util/util
-      '@coridis/web':
-        specifier: '*'
-        version: link:../web
-      cordis:
-        specifier: npm:@deepseek-ai/cordis@4.0.6-alpha.1
-        version: '@deepseek-ai/cordis@4.0.6-alpha.1'
-      schemastery:
-        specifier: npm:@deepseek-ai/schemastery@3.18.6-alpha.1
-        version: '@deepseek-ai/schemastery@3.18.6-alpha.1'
-
-  packages/web/web-search-tavily:
-    dependencies:
-      '@coridis/util':
-        specifier: '*'
-        version: link:../../util/util
-      '@coridis/web':
-        specifier: '*'
-        version: link:../web
+        version: link:../util/util
       cordis:
         specifier: npm:@deepseek-ai/cordis@4.0.6-alpha.1
         version: '@deepseek-ai/cordis@4.0.6-alpha.1'

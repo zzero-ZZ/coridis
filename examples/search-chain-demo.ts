@@ -7,9 +7,8 @@
 
 import { Context } from 'cordis'
 import WebRuntime from '@coridis/web'
-import * as GooglePlugin from '@coridis/web-search-google'
-import * as BingPlugin from '@coridis/web-search-bing'
-import * as ChainPlugin from '@coridis/web-search-chain'
+import * as ScrapePlugin from '@coridis/web/search/scrape'
+import * as ChainPlugin from '@coridis/web/search/fallback'
 
 const ctx = new Context()
 await ctx.plugin(WebRuntime, { searchProvider: 'chain' })
@@ -33,8 +32,8 @@ if (process.argv[2] === 'all-failed') {
     console.log('error message:', failure.message)
   }
 } else {
-  await ctx.plugin(GooglePlugin, {})
-  await ctx.plugin(BingPlugin, {})
+  await ctx.plugin(ScrapePlugin, { provider: 'google' })
+  await ctx.plugin(ScrapePlugin, { provider: 'bing' })
   await ctx.plugin(ChainPlugin, {
     order: ['google', 'bing'],
     providers: { google: { timeoutMs: 5000 }, bing: { timeoutMs: 8000 } },

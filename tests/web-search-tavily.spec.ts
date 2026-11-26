@@ -11,8 +11,8 @@ import {
   ConfigSchema,
   TavilySearchProvider,
   mapTavilyResults,
-} from '@coridis/web-search-tavily'
-import type { Config } from '@coridis/web-search-tavily'
+} from '@coridis/web/search/tavily'
+import type { Config } from '@coridis/web/search/tavily'
 
 const KEY_ENV = 'CORIDIS_TEST_TAVILY_KEY'
 

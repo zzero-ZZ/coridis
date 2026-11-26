@@ -2,12 +2,12 @@
  * Plain HTTP(S) fetch provider for `ctx.web`. URL syntax and scheme are
  * validated, but SSRF/destination checks and connection pinning are not yet
  * implemented, so this provider is not safe for untrusted model output.
- * @module @coridis/web-fetch-http
+ * @module @coridis/web/fetch/http
  */
 
 import type { Context } from 'cordis'
 import z from 'schemastery'
-import { WebError, type WebFetchProvider, type WebFetchRequest, type WebFetchResult } from '@coridis/web'
+import { WebError, type WebFetchProvider, type WebFetchRequest, type WebFetchResult } from '../index.ts'
 import { readCookie } from './auth.ts'
 
 export { readCookie, writeCookie } from './auth.ts'

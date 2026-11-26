@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { Context } from 'cordis'
 import WebRuntime from '@coridis/web'
-import * as HttpFetchPlugin from '@coridis/web-fetch-http'
+import * as HttpFetchPlugin from '@coridis/web/fetch/http'
 import TurndownService from 'turndown'
 
 // A static Tencent News sports article. Tencent returns 501 to non-browser

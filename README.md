@@ -7,7 +7,7 @@
 
 核心接缝（`llm`、`session`、`tools`、`system-prompt`）是 vendored 上游 `src/core/**` 的薄壳：
 直接 `export *` / `export { default }`，不再维护手写骨架。已可用的实现集中在**Web 能力与对话链路**：
-`ctx.web.fetch` 的 HTTP 抓取、`ctx.web.search` 的 Tavily 与 Bing / Google 抓取经 chain 合并降级、
+`ctx.web.fetch` 的 HTTP 抓取、`ctx.web.search` 的 Tavily 与 Bing / Google 抓取按 order 顺序降级、
 `@coridis/llm-adapters` 的两套流式请求（含工具声明与 `tool_calls` 解析），以及 CLI 里的最小工具循环——
 模型请求 `web_search` / `web_fetch` 时通过真实的 `ctx.web` 执行、把结果回传、继续生成带链接的回答。
 vendored 上游的 `agent` / `agent-loop` 未启用（tsx 下引用 `FiberState` const enum，加载即报错），
@@ -25,9 +25,7 @@ CLI 仍自带工具循环。类型、接口、事件、配置 schema、包边界
 | 本地文件提供者 | `@coridis/fs-local` | 注册逻辑 ✅，读取实现 ⛔ |
 | `read` 工具 | `@coridis/tool-fs` | 工具声明 ✅，执行实现 ⛔ |
 | Web 接缝 | `@coridis/web` | 搜索接口 / fetch 选路 ✅，`searchReady` ⛔ |
-| HTTP 抓取提供者 | `@coridis/web-fetch-http` | 抓取实现 ✅ |
-| Tavily 搜索提供者 | `@coridis/web-search-tavily` | 搜索实现 ✅ |
-| `web_search` / `web_fetch` 工具 | `@coridis/tool-web` | 工具声明 ✅，执行实现 ✅ |
+| Web 能力实现 | `@coridis/web`（`/fetch/http`、`/search/{tavily,scrape,fallback}`、`/tools` 子路径） | 抓取 + 三后端搜索 + 降级链 + web 工具 ✅ |
 | 组合 bundle | `@coridis/app-boot`（`base/cordis.patch.yml`） | patch 清单 ✅ |
 | Profile 组装与启动 | `@coridis/app-boot` | 类型 / 层次模型 ✅，实现 ⛔ |
 | CLI | `@coridis/cli` | 入口 ✅，终端界面 ✅，DeepSeek 流式对话 ✅，模型自主搜索 ✅ |
@@ -55,10 +53,10 @@ coridis --dump-config             # 只看组合后的插件行
 `--home <dir>` 可改存放位置（`/copy` 的 txt 也在同一目录下）。
 
 界面直接通过 OpenAI 兼容适配器连接 DeepSeek；没有凭据时回退到模拟源。CLI 启动时
-装配一个真实的 Cordis 上下文：`ctx.web` 挂上 `web-search-chain`
-（Tavily → DeepSeek → Google → Bing）与 `web-fetch-http`，模型按需调用
-`web_search` / `web_fetch`。至少有一把搜索凭据时这两个工具才对模型可见；
-只有 DeepSeek key 时链会跳过 Tavily 直接走 DeepSeek。这条循环目前住在 CLI 里：
+装配一个真实的 Cordis 上下文：`ctx.web` 挂上 `web/search/fallback` 降级链
+（按 preset 的 `searchOrder` 依次尝试 Tavily → Google → Bing，首个非空批次胜出）与
+`web/fetch/http`，模型按需调用 `web_search` / `web_fetch`。至少有一把搜索凭据时这两个工具才对模型可见；
+只有 DeepSeek key 时链会跳过 Tavily 直接走 Bing / Google 抓取。这条循环目前住在 CLI 里：
 最多 8 轮工具调用，耗尽后追加一次不带工具的收尾请求，保证用户拿到完整回答；
 Esc 可随时中止（signal 一路传到搜索与抓取），坏参数或提供者失败
 会作为工具错误回传给模型而不是中断对话。每次 `web_fetch` 的正文会写入
@@ -82,13 +80,15 @@ packages/
     system-prompt/           系统提示词分节与组装
   llm/                       模型适配器：`/openai`（chat completions）+ `/anthropic`（messages）
   web/
-    web/                     Web 接缝：搜索 / 抓取提供者与 WebRuntime
-    web-fetch-http/          HTTP 抓取提供者
-    web-search-tavily/       Tavily 搜索提供者
-    web-search-google/       Google HTML 抓取（chain 兜底）
-    web-search-bing/         Bing HTML 抓取（chain 兜底）
-    web-search-chain/        按 order 降级的组合搜索提供者
-    tool-web/                模型可见的 web_search / web_fetch 工具
+    src/
+      index.ts                Web 接缝（单行挂载下面全部子路径）
+      text.ts                 文本清理（cleanText / htmlToText）
+      fetch/http.ts           HTTP 抓取提供者
+      fetch/auth.ts           按 host 的登录 Cookie 白名单
+      search/tavily.ts        Tavily 搜索提供者
+      search/scrape.ts        Bing / Google HTML 抓取
+      search/fallback.ts      按 order 降级的搜索链
+      tools.ts                模型可见的 web_search / web_fetch 工具
   boot/
     app-boot/                profile 组合、补丁分层、启动 Cordis root
     base/cordis.patch.yml    共享核心的 bundle patch
@@ -123,16 +123,11 @@ flowchart LR
   subgraph providers["提供者"]
     llmOpenai["两个协议的模型适配器<br/>@coridis/llm-adapters"]
     fsLocal["本地文件提供者<br/>@coridis/fs-local"]
-    fetchHttp["HTTP 抓取提供者<br/>@coridis/web-fetch-http"]
-    searchTavily["Tavily 搜索提供者<br/>@coridis/web-search-tavily"]
-    searchGoogle["Google 搜索提供者<br/>@coridis/web-search-google"]
-    searchBing["Bing 搜索提供者<br/>@coridis/web-search-bing"]
-    searchChain["搜索链<br/>@coridis/web-search-chain"]
+    webStack["Web 能力实现<br/>@coridis/web：fetch/http · search/tavily · search/scrape · search/fallback · tools"]
   end
 
   subgraph consumers["消费者 / 执行"]
     toolFs["read 工具<br/>@coridis/tool-fs"]
-    toolWeb["web 工具<br/>@coridis/tool-web"]
     executor["原生工具执行器<br/>@coridis/tool-executor-native"]
   end
 
@@ -153,23 +148,15 @@ flowchart LR
   llmOpenai ==> llm
   fsLocal ==> util
   toolFs ==> util
-  toolWeb ==> util
-  fetchHttp ==> util
-  fetchHttp ==> web
-  searchTavily ==> util
-  searchChain ==> util
-  searchChain ==> searchTavily
-  searchChain ==> searchGoogle
-  searchChain ==> searchBing
+  webStack ==> util
+  webStack ==> web
   appBoot ==> util
   cli ==> util
   cli ==> appBoot
   cli ==> llm
   cli ==> llmOpenai
-  cli ==> toolWeb
   cli ==> web
-  cli ==> fetchHttp
-  cli ==> searchChain
+  cli ==> webStack
 
   %% 仅类型导入
   session -.-> llm
@@ -179,13 +166,8 @@ flowchart LR
   fsLocal -.-> fs
   toolFs -.-> tools
   toolFs -.-> systemPrompt
-  toolWeb -.-> tools
-  toolWeb -.-> web
-  toolWeb -.-> systemPrompt
-  searchTavily -.-> web
-  searchGoogle -.-> web
-  searchBing -.-> web
-  searchChain -.-> web
+  webStack -.-> tools
+  webStack -.-> systemPrompt
 ```
 
 `@coridis/base` 已并入 `@coridis/app-boot`，没有运行时代码依赖，只有 `base/cordis.patch.yml`
@@ -193,7 +175,7 @@ flowchart LR
 bundle 的补丁行 → Cordis 加载各插件，详见 [docs/architecture.md](docs/architecture.md)。
 
 另外，Cordis 的 `inject` 依赖不是 `import`：`tool-fs` 注入 `tools` / `fs` /
-`systemPrompt`，`tool-web` 注入 `tools` / `web` / `systemPrompt`，各提供者注入自己的接缝。
+`systemPrompt`，`web/tools` 注入 `tools` / `web` / `systemPrompt`，各提供者注入自己的接缝。
 启动顺序由这些声明决定，而不是由 import 图决定。
 
 ## 架构要点

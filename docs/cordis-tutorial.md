@@ -79,7 +79,7 @@ export default CrawlService
 ```ts
 import { Context } from 'cordis'
 import WebRuntime from '@coridis/web'
-import * as HttpFetchPlugin from '@coridis/web-fetch-http'
+import * as HttpFetchPlugin from '@coridis/web/fetch/http'
 import CrawlService from './crawl-service.ts'
 
 const ctx = new Context()

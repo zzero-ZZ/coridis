@@ -10,6 +10,11 @@
 > **P0 状态（2026-11-16）**：接缝可选字段、官方 DeepSeek 搜索 provider、chain 工厂表、
 > bundle 装配与离线测试均已落地；provider 又于 2026-11-26 模块减法删除（老师池无该端点、官方不认池内 key）。
 > `web-fetch-deepseek` 与 `intent` 透传仍属 P1。
+>
+> **2026-11-26 再更新**：六个 web 包（接缝、fetch-http、tavily、scrape、chain、tool-web）
+> 已合并成单包 `@coridis/web` 的子路径（`/fetch/http`、`/search/tavily`、`/search/scrape`、
+> `/search/fallback`、`/tools`）；chain 由"并行合并 + 打分"换成"按 order 顺序降级、首个非空批次胜出，
+> 但 `id → factory` 表仍保留。下文以单包视角重新解读（`packages/web/<包>` → `packages/web/src/<子路径>`）。
 
 ---
 

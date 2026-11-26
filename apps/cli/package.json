@@ -27,13 +27,8 @@
   "dependencies": {
     "@coridis/app-boot": "*",
     "@coridis/llm-adapters": "*",
-    "@coridis/tool-web": "*",
     "@coridis/util": "*",
     "@coridis/web": "*",
-    "@coridis/web-fetch-http": "*",
-    "@coridis/web-search-chain": "*",
-    "@coridis/web-search-scrape": "*",
-    "@coridis/web-search-tavily": "*",
     "schemastery": "^3.18.0"
   },
   "peerDependencies": {

@@ -1,13 +1,23 @@
 /**
  * The web access seam (`ctx.web`): provider registries for search and fetch plus
  * order-independent selection at call time. Tools depend on this interface;
- * each provider is a separate plugin.
+ * each provider lives in a subpath of this package.
+ *
+ * The seam module doubles as the single `web` row of the base bundle patch:
+ * its `apply` mounts the whole stack — runtime, http fetch, the three search
+ * providers, the chain, and the model-facing tools — with the exact defaults
+ * the pre-merge bundle patch declared as six rows under one `insert`.
  * @module @coridis/web
  */
 
 import { Service, type Context } from 'cordis'
 import z from 'schemastery'
 import { HarnessError } from '@coridis/util'
+import * as HttpFetchModule from './fetch/http.ts'
+import * as TavilyModule from './search/tavily.ts'
+import * as ScrapeModule from './search/scrape.ts'
+import * as ChainModule from './search/fallback.ts'
+import * as ToolWebModule from './tools.ts'
 
 export * from './text.ts'
 
@@ -231,3 +241,30 @@ export class WebRuntime extends Service {
 }
 
 export default WebRuntime
+
+/** Plugin name the loader reports for the seam row. */
+export const name = 'web'
+
+/**
+ * Mount the complete web stack. The configs below are the deleted
+ * `web-fetch-http` / `web-search-*` / `tool-web` rows' values from the base
+ * bundle patch, moved into code so a profile needs only the seam row; the row
+ * config itself (`searchProvider` / `fetchProvider`) still selects providers
+ * at call time. Sub-mounts run sequentially, as the pre-merge loader did.
+ */
+export async function apply(ctx: Context, config: Config): Promise<void> {
+  await ctx.plugin(WebRuntime, config)
+  await ctx.plugin(HttpFetchModule, { timeoutMs: 30_000, maxBytes: 1_000_000 })
+  await ctx.plugin(TavilyModule, { apiKeyEnv: 'TAVILY_API_KEY', timeoutMs: 30_000 })
+  await ctx.plugin(ScrapeModule, { provider: 'bing', timeoutMs: 8_000 })
+  await ctx.plugin(ScrapeModule, { provider: 'google', timeoutMs: 5_000 })
+  await ctx.plugin(ChainModule, {
+    order: ['tavily', 'google', 'bing'],
+    providers: {
+      tavily: { timeoutMs: 30_000 },
+      google: { timeoutMs: 5_000 },
+      bing: { timeoutMs: 8_000 },
+    },
+  })
+  await ctx.plugin(ToolWebModule, { search: true, fetch: true, searchMaxResults: 8, fetchMaxBytes: 200_000 })
+}

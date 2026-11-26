@@ -6,8 +6,8 @@ coridis 的目标不是"一个功能齐全的 agent"，而是**一副可以不�
 
 除 Web 链路（搜索 / 抓取）与 CLI 里的模型驱动工具循环外，当前实现体仍为
 `notImplemented(...)`。本文描述的是**已经定型的设计**，不是已完成的行为；Web 链路的
-实际行为见 `@coridis/web`、`@coridis/web-fetch-http`、`@coridis/web-search-*` 与
-`@coridis/tool-web`。
+实际行为见 `@coridis/web` 单包（子路径 `/fetch/http`、`/search/tavily`、`/search/scrape`、
+`/search/fallback`、`/tools`）。
 
 ---
 
@@ -42,8 +42,8 @@ export default apply
 | 层 | 例子 | 职责 |
 | --- | --- | --- |
 | 服务定义 | `@coridis/web` → `WebRuntime extends Service` | 持有 `ctx.web`，维护提供者表，按规则选路 |
-| 服务提供者 | `@coridis/web-fetch-http`、`@coridis/web-search-tavily`、`@coridis/web-search-scrape`、`@coridis/web-search-chain` | 实现某个 `WebFetchProvider` / `WebSearchProvider`；chain 按 order 组合其他搜索提供者 |
-| 消费者 | `@coridis/tool-web` | 只调用 `ctx.web.fetch()` / `ctx.web.search()` |
+| 服务提供者 | `@coridis/web/fetch/http`、`@coridis/web/search/{tavily,scrape,fallback}` | 实现某个 `WebFetchProvider` / `WebSearchProvider`；fallback 链按 order 顺序降级，首个非空批次胜出 |
+| 消费者 | `@coridis/web/tools` | 只调用 `ctx.web.fetch()` / `ctx.web.search()` |
 
 现有接缝：
 
@@ -167,12 +167,14 @@ bundle 顺序（apps/cli/package.json 的 coridis.profile.bundles）
   都会让启动直接报错，不会被静默忽略。文件里只支持 `${CORIDIS_HOME}` 与 `${CWD}`
   两个占位符，在读入后做字符串替换；不再执行 `!!js`。
 
-每个插件行有稳定的 `id`（例如 `web-search-tavily`）。替换提供者时，用户只改这一行：
+每个插件行有稳定的 `id`。`web` 行内置了整条 web 栈（fetch、三个搜索后端、降级链与
+web 工具），改接缝选路仍是改这一行 `config`：
 
 ```yaml
-- id: web-search-tavily
+- id: web
   config:
-    apiKeyEnv: MY_TAVILY_KEY
+    searchProvider: tavily
+    fetchProvider: http
 ```
 
 `app-boot` 对外只暴露 `compose()`（纯组合）与 `launch()`（组合 + 启动），
@@ -195,7 +197,7 @@ bundle 顺序（apps/cli/package.json 的 coridis.profile.bundles）
 | （已删；直接用 vendored `src/core/agent-loop`） | `src/core/agent-loop` |
 | `packages/llm`（合并 openai + anthropic 两个方言） | `packages/llm/llm-{openai,anthropic}` |
 | `packages/fs/{fs,fs-local,tool-fs}` | `packages/fs/{fs,fs-local,tool-fs}` |
-| `packages/web/{web,web-fetch-http,web-search-tavily,web-search-scrape,web-search-chain,tool-web}` | `packages/web/...` |
+| `packages/web`（`src/fetch/http`、`src/search/{tavily,scrape,fallback}`、`src/tools`） | `packages/web/...` |
 | （已并入 `packages/boot/app-boot`）`base/cordis.patch.yml` | `packages/bundle/base` |
 | `packages/boot/app-boot` | `packages/boot/app-boot` |
 | `apps/cli` | `apps/cli` |
@@ -209,19 +211,18 @@ bundle 顺序（apps/cli/package.json 的 coridis.profile.bundles）
 
 ### 新增一个模型可见工具
 
-1. 在合适的域下建包，`inject` 只写接缝名；
+1. 在合适的域下建模块，`inject` 只写接缝名；
 2. 声明 `ToolDefinition`（JSON Schema 参数 + `execute`）；
 3. 在 `apply()` 中 `ctx.tools.register(tool)`，并追加一段 `systemPrompt.section()`；
 4. 在 `packages/boot/app-boot/base/cordis.patch.yml` 增加一行 `insert`；
 5. 需要配置时加 `ConfigSchema`，并把默认值写进 patch 行。
 
-参考 `packages/web/tool-web`。
+参考 `packages/web/src/tools.ts`。
 
 ### 替换 Web 搜索提供者
 
-新建包实现 `WebSearchProvider`，在 `apply()` 里 `ctx.web.registerSearchProvider(provider)`，
-然后在 patch 里把 `web` 行的 `searchProvider` 指向新 `id`，并把旧提供者行设为
-`disabled: true`。`tool-web` 一行都不用改。
+新建模块实现 `WebSearchProvider`，把它挂进 `web` 行的 `apply`（或 fallback 链的
+`id → factory` 表），再把 `web` 行的 `searchProvider` 指向新 id。`web/tools` 一行都不用改。
 
 ### 替换工具执行器
 

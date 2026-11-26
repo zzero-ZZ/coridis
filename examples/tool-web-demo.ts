@@ -7,15 +7,15 @@
 
 import { Context } from 'cordis'
 import WebRuntime from '@coridis/web'
-import * as WebFetchHttpPlugin from '@coridis/web-fetch-http'
-import * as BingPlugin from '@coridis/web-search-bing'
-import * as ToolWeb from '@coridis/tool-web'
+import * as WebFetchHttpPlugin from '@coridis/web/fetch/http'
+import * as ScrapePlugin from '@coridis/web/search/scrape'
+import * as ToolWeb from '@coridis/web/tools'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 
 const ctx = new Context()
 await ctx.plugin(WebRuntime, { searchProvider: 'bing', fetchProvider: 'http' })
 await ctx.plugin(WebFetchHttpPlugin, {})
-await ctx.plugin(BingPlugin, {})
+await ctx.plugin(ScrapePlugin, { provider: 'bing' })
 
 const config = ToolWeb.ConfigSchema({}) as Required<ToolWeb.Config>
 const searchTool = ToolWeb.createWebSearchTool(ctx, config)

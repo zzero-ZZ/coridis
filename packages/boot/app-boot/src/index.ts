@@ -1,16 +1,8 @@
 /**
- * Profile composer and process launcher.
- *
- * A profile is a named composition: an ordered list of bundles plus the user's
- * patch. A bundle is a package whose manifest declares
- * `coridis.bundle.patch`; that YAML file lists the rows the bundle contributes.
- * Layers apply in this order, each replacing whole rows by `id`:
- *
- * 1. bundle patches, in profile order
- * 2. `~/.coridis/cordis.patch.yml` (or `--home`)
- *
- * The composed row list is handed to the Cordis root as a plain plugin list;
- * this package owns no capability of its own.
+ * Profile composer and process launcher: bundles (packages declaring
+ * `coridis.bundle.patch`) are read in profile order, then the user's
+ * `~/.coridis/cordis.patch.yml` (`--home`); every layer replaces whole rows by
+ * `id`. The composed list boots as a plain plugin list.
  * @module @coridis/app-boot
  */
 
@@ -28,87 +20,67 @@ export const BUNDLE_FIELD = 'coridis.bundle'
 /** Manifest field naming a profile's bundle list. */
 export const PROFILE_FIELD = 'coridis.profile'
 
-/** The `coridis.profile` manifest block of an application or profile package. */
+/** The `coridis.profile` manifest block of a profile package. */
 export interface ProfileManifest {
-  /** Bundle package names, applied in order. */
-  bundles: readonly string[]
-  /** Optional profile-level patch, relative to the package root. */
-  patch?: string
+  bundles: readonly string[] // bundle package names, applied in order
+  patch?: string             // declared but unread; composition reports it
 }
 
 /** The `coridis.bundle` manifest block of a bundle package. */
 export interface BundleManifest {
-  /** Patch file, relative to the package root. */
-  patch: string
+  patch: string // patch file, relative to the package root
 }
 
 /** One plugin row after composition. */
 export interface ComposedRow {
-  /** Stable row identity, addressed by patches. */
-  id: string
-  /** Plugin package name. */
-  name: string
-  /** Whole-row config handed to the plugin. */
-  config?: JsonValue
-  /** When true the row stays declared but is not loaded. */
-  disabled?: boolean
-  /** Layer that produced the current version of this row. */
-  source: string
+  id: string               // stable identity, addressed by patches
+  name: string             // plugin package name
+  config?: JsonValue       // whole-row config handed to the plugin
+  disabled?: boolean       // declared but not loaded
+  source: string           // layer that produced this version
 }
 
-/** One patch operation. Operations apply in file order. */
+/** One patch operation; operations apply in file order. */
 export interface PatchOperation {
-  /** Insert rows that were not declared before. */
-  insert?: ReadonlyArray<Omit<ComposedRow, 'source'>>
-  /** Target row id for a replacement. */
-  id?: string
-  /** Replacement config for the targeted row; replaces, never merges. */
-  config?: JsonValue
-  /** Replacement disabled flag for the targeted row. */
-  disabled?: boolean
+  insert?: ReadonlyArray<Omit<ComposedRow, 'source'>> // rows not declared before
+  id?: string         // target row for a replacement
+  config?: JsonValue  // replacement config; replaces, never merges
+  disabled?: boolean  // replacement disabled flag
 }
 
 /** One applied patch file. */
 export interface PatchLayer {
-  /** Path or package name the layer came from. */
-  source: string
-  /** Ordered operations from the file. */
-  operations: readonly PatchOperation[]
+  source: string                            // path or package name
+  operations: readonly PatchOperation[]     // operations, in file order
+}
+
+/** The layers a composition reads, in application order. */
+export interface PatchLayers {
+  bundle: PatchLayer // bundle patches, in profile order
+  user?: PatchLayer  // the home patch, when one exists
 }
 
 /** Inputs shared by composition and boot. */
 export interface ComposeOptions {
-  /** Profile name, resolved from `profiles/<name>` or the launching package. */
-  profile: string
-  /** Overrides the coridis home directory (defaults to `~/.coridis`). */
-  home?: string
-  /** Rejected until overlay patches return; kept so the CLI can report it. */
-  overlay?: string
-  /** Directory used to resolve relative paths and the working directory. */
-  cwd?: string
+  profile: string  // profile name; resolved from profiles/<name> or the launcher
+  home?: string    // overrides ~/.coridis
+  overlay?: string // rejected until overlays return; kept so the CLI can report it
+  cwd?: string     // resolves relative paths and the working directory
 }
 
 /** Boot options. */
 export interface BootOptions extends ComposeOptions {
-  /** Print the composed row list instead of loading plugins. */
-  dumpConfig?: boolean
+  dumpConfig?: boolean // print the composed rows instead of loading plugins
 }
 
 /** Result of a composition, before the Cordis root exists. */
 export interface ComposeResult {
-  /** Profile that was composed. */
-  profile: string
-  /** Applied layers in application order. */
-  layers: readonly PatchLayer[]
-  /** Final row list, in declaration order. */
-  rows: readonly ComposedRow[]
+  profile: string               // profile that was composed
+  layers: PatchLayers           // bundles first, then the user patch
+  rows: readonly ComposedRow[]  // final row list, in declaration order
 }
 
-/**
- * Resolve, compose, and boot. This is the only entry point the CLI needs.
- * @param options - profile selection and overlay inputs.
- * @returns the live Cordis root, or `undefined` when dumping config.
- */
+/** Resolve, compose, and boot — the only entry point the CLI needs. */
 export async function launch(options: BootOptions): Promise<Context | undefined> {
   const composed = await compose(options)
   if (options.dumpConfig === true) {
@@ -118,22 +90,14 @@ export async function launch(options: BootOptions): Promise<Context | undefined>
   return await bootRows(composed.rows)
 }
 
-/**
- * Load a composed row list into a fresh Cordis root. Disabled rows stay
- * declared but are not imported; every other row is loaded by package name.
- * The root is disposed when a row fails, so a half-booted profile cannot leak.
- * @param rows - the final row list from {@link compose}.
- * @returns the live Cordis root.
- */
+/** Load composed rows into a Cordis root; a failed row disposes the root. */
 export async function bootRows(rows: readonly ComposedRow[]): Promise<Context> {
   const ctx = new Context()
   try {
     for (const row of rows) {
       if (row.disabled === true) continue
       const module = await import(row.name) as Record<string, unknown>
-      // Object plugins export both `apply` and `default`; the namespace carries
-      // `name`/`inject`, which a bare `apply` function would lose. Service
-      // plugins export only the class as `default`.
+      // The namespace keeps `name`/`inject`; services export only the class.
       const plugin = typeof module['apply'] === 'function' ? module : module['default'] ?? module
       await ctx.plugin(plugin as never, row.config as never)
     }
@@ -144,66 +108,41 @@ export async function bootRows(rows: readonly ComposedRow[]): Promise<Context> {
   }
 }
 
-/**
- * Compose a profile without loading it. Used by `launch()` and by
- * `--dump-config`; keeping them on one path guarantees what is dumped is what
- * would boot.
- * @param options - profile selection and overlay inputs.
- * @returns the composed layers and rows.
- */
+/** Compose without loading; shared by launch and `--dump-config`. */
 export async function compose(options: ComposeOptions): Promise<ComposeResult> {
   const cwd = options.cwd ?? process.cwd()
   const root = await findWorkspaceRoot(cwd)
   const home = options.home ?? join(homedir(), '.coridis')
   const variables = { home, cwd }
-
   const profileDir = join(root, 'apps', options.profile)
-  const profile = readProfileBlock(await readManifest(profileDir), profileDir)
+  const profile = await readBlock('profile', profileDir) as ProfileManifest
 
-  if (options.overlay !== undefined) {
-    throw unsupportedLayer('--patch', '--patch is not supported; use $CORIDIS_HOME/cordis.patch.yml')
-  }
+  if (options.overlay !== undefined) throw new HarnessError('patch layer "--patch" is not read: --patch is not supported; use $CORIDIS_HOME/cordis.patch.yml', 'BOOT_PATCH_UNSUPPORTED')
 
-  const layers: PatchLayer[] = []
+  // Bundles resolve from the profile package, not necessarily the root.
+  const operations: PatchOperation[] = []
   for (const bundle of profile.bundles) {
-    // Bundles are dependencies of the profile package, so resolve from there:
-    // pnpm links them into its node_modules, not necessarily the root's.
     const dir = await resolvePackageDir(bundle, profileDir)
-    const block = readBundleBlock(await readManifest(dir), bundle)
-    layers.push(await readLayer(resolve(dir, block.patch), bundle, variables))
+    const block = await readBlock('bundle', dir) as BundleManifest
+    operations.push(...(await readLayer(resolve(dir, block.patch), bundle, variables)).operations)
   }
+  const bundleLayer: PatchLayer = { source: profile.bundles.join(' → '), operations }
 
-  if (profile.patch !== undefined) {
-    throw unsupportedLayer(
-      `apps/${options.profile}/${profile.patch}`,
-      'profile package patches are not supported; use $CORIDIS_HOME/cordis.patch.yml',
-    )
-  }
+  if (profile.patch !== undefined) throw new HarnessError(`patch layer "apps/${options.profile}/${profile.patch}" is not read: profile package patches are not supported; use $CORIDIS_HOME/cordis.patch.yml`, 'BOOT_PATCH_UNSUPPORTED')
 
   const profilePatch = join(root, 'profiles', options.profile, 'cordis.patch.yml')
-  if (await isFile(profilePatch)) {
-    throw unsupportedLayer(
-      `profiles/${options.profile}`,
-      `profile patch files are not read; edit ${join(home, 'cordis.patch.yml')} instead`,
-    )
-  }
+  if (await isFile(profilePatch)) throw new HarnessError(`patch layer "profiles/${options.profile}" is not read: profile patch files are not read; edit ${join(home, 'cordis.patch.yml')} instead`, 'BOOT_PATCH_UNSUPPORTED')
 
   const homePatch = join(home, 'cordis.patch.yml')
-  if (await isFile(homePatch)) layers.push(await readLayer(homePatch, homePatch, variables))
-
-  return { profile: options.profile, layers, rows: applyLayers(layers) }
+  const userLayer = await isFile(homePatch) ? await readLayer(homePatch, homePatch, variables) : undefined
+  return {
+    profile: options.profile,
+    layers: userLayer === undefined ? { bundle: bundleLayer } : { bundle: bundleLayer, user: userLayer },
+    rows: applyLayers(bundleLayer, userLayer),
+  }
 }
 
-/** Reject a layer that this build no longer reads instead of ignoring it. */
-function unsupportedLayer(source: string, reason: string): HarnessError {
-  return new HarnessError(`patch layer "${source}" is not read: ${reason}`, 'BOOT_PATCH_UNSUPPORTED')
-}
-
-/**
- * Load a manifest from a package directory.
- * @param packageDir - absolute package root.
- * @returns the parsed `package.json`.
- */
+/** Load a manifest from a package directory. */
 export async function readManifest(packageDir: string): Promise<Record<string, unknown>> {
   const file = join(packageDir, 'package.json')
   const manifest = await readJson<Record<string, unknown>>(file)
@@ -213,45 +152,26 @@ export async function readManifest(packageDir: string): Promise<Record<string, u
   return manifest
 }
 
-/**
- * Apply already-parsed layers to a row list. Pure, so composition can be
- * tested without touching the filesystem.
- * @param layers - ordered patch layers.
- * @returns the final row list.
- */
-export function applyLayers(layers: readonly PatchLayer[]): readonly ComposedRow[] {
+/** Apply the two layers to a row list; pure, so it is testable without I/O. */
+export function applyLayers(bundle: PatchLayer, user?: PatchLayer): readonly ComposedRow[] {
   const rows: ComposedRow[] = []
   const positions = new Map<string, number>()
+  const layers = user === undefined ? [bundle] : [bundle, user]
 
   for (const layer of layers) {
     for (const operation of layer.operations) {
       if (operation.insert !== undefined) {
         for (const row of operation.insert) {
-          if (positions.has(row.id)) {
-            throw new HarnessError(
-              `row "${row.id}" is already declared (${layer.source})`,
-              'BOOT_ROW_DUPLICATE',
-            )
-          }
+          if (positions.has(row.id)) throw new HarnessError(`row "${row.id}" is already declared (${layer.source})`, 'BOOT_ROW_DUPLICATE')
           positions.set(row.id, rows.length)
           rows.push({ ...row, source: layer.source })
         }
         continue
       }
 
-      if (operation.id === undefined) {
-        throw new HarnessError(
-          `patch operation has neither "insert" nor "id" (${layer.source})`,
-          'BOOT_PATCH_INVALID',
-        )
-      }
+      if (operation.id === undefined) throw new HarnessError(`patch operation has neither "insert" nor "id" (${layer.source})`, 'BOOT_PATCH_INVALID')
       const at = positions.get(operation.id)
-      if (at === undefined) {
-        throw new HarnessError(
-          `patch targets unknown row "${operation.id}" (${layer.source})`,
-          'BOOT_ROW_UNKNOWN',
-        )
-      }
+      if (at === undefined) throw new HarnessError(`patch targets unknown row "${operation.id}" (${layer.source})`, 'BOOT_ROW_UNKNOWN')
 
       // A patch replaces the whole row state it names; nothing is merged.
       const current = rows[at]!
@@ -267,20 +187,14 @@ export function applyLayers(layers: readonly PatchLayer[]): readonly ComposedRow
   return rows
 }
 
-/**
- * Render a composition as the text `--dump-config` prints. Kept next to
- * composition so the dump cannot drift from what would boot.
- * @param result - the composed profile.
- * @returns the printable listing, ending in a newline.
- */
+/** Render a composition as the text `--dump-config` prints. */
 export function formatComposition(result: ComposeResult): string {
+  const layers = [result.layers.bundle, ...(result.layers.user === undefined ? [] : [result.layers.user])]
   const idWidth = Math.max(2, ...result.rows.map(row => row.id.length))
   const nameWidth = Math.max(6, ...result.rows.map(row => row.name.length))
   const columns = process.stdout.columns ?? 100
-  const lines = [
-    `profile ${result.profile} · ${result.rows.length} rows · ${result.layers.length} layers`,
-  ]
-  for (const layer of result.layers) lines.push(`  layer  ${layer.source}`)
+  const lines = [`profile ${result.profile} · ${result.rows.length} rows · ${layers.length} layers`]
+  for (const layer of layers) lines.push(`  layer  ${layer.source}`)
   lines.push('')
 
   for (const row of result.rows) {
@@ -296,8 +210,7 @@ export function formatComposition(result: ComposeResult): string {
       lines.push(single.trimEnd())
       continue
     }
-    // Too wide for this terminal: hang the config under the row instead of
-    // letting the shell hard-wrap it mid-token.
+    // Too wide: hang the config under the row instead of hard-wrapping it.
     lines.push(head.trimEnd())
     const indent = ' '.repeat(idWidth + 4)
     const room = Math.max(20, columns - indent.length - flag.length)
@@ -306,44 +219,25 @@ export function formatComposition(result: ComposeResult): string {
   return `${lines.join('\n')}\n`
 }
 
-/** Truncate to `width` characters, marking the cut with an ellipsis. */
 function clipText(text: string, width: number): string {
-  if (text.length <= width) return text
-  return `${text.slice(0, Math.max(1, width - 1))}…`
+  return text.length <= width ? text : `${text.slice(0, Math.max(1, width - 1))}…`
 }
 
-/** Compact, length-capped config text for the dump. */
 function compactJson(value: JsonValue): string {
   let text: string
-  try {
-    text = JSON.stringify(value) ?? String(value)
-  } catch {
-    text = String(value)
-  }
+  try { text = JSON.stringify(value) ?? String(value) } catch { text = String(value) }
   return text.length > 200 ? `${text.slice(0, 199)}…` : text
 }
 
-/** Variables substituted into patch files after they are read. */
-interface PatchVariables {
-  /** Absolute coridis home directory. */
-  readonly home: string
-  /** Absolute working directory. */
-  readonly cwd: string
-}
-
-/** Read and parse one patch file into a layer. */
-async function readLayer(path: string, source: string, variables: PatchVariables): Promise<PatchLayer> {
+async function readLayer(path: string, source: string, variables: { home: string; cwd: string }): Promise<PatchLayer> {
   let text: string
   try {
     text = await readFile(path, 'utf8')
   } catch (cause) {
     throw new HarnessError(`cannot read patch: ${path}`, 'BOOT_PATCH_MISSING', { cause })
   }
-  // Only these two values are runtime-dependent. Plain string replacement
-  // keeps the file YAML rather than evaluating it.
-  text = text
-    .split('${CORIDIS_HOME}').join(variables.home)
-    .split('${CWD}').join(variables.cwd)
+  // Only these two values are runtime-dependent; plain replacement keeps the file YAML rather than evaluating it.
+  text = text.split('${CORIDIS_HOME}').join(variables.home).split('${CWD}').join(variables.cwd)
 
   let parsed: unknown
   try {
@@ -353,51 +247,32 @@ async function readLayer(path: string, source: string, variables: PatchVariables
   }
 
   if (parsed === null || parsed === undefined) return { source, operations: [] }
-  if (!Array.isArray(parsed)) {
-    throw new HarnessError(`patch must be a list of operations: ${path}`, 'BOOT_PATCH_INVALID')
-  }
+  if (!Array.isArray(parsed)) throw new HarnessError(`patch must be a list of operations: ${path}`, 'BOOT_PATCH_INVALID')
   return { source, operations: parsed as PatchOperation[] }
 }
 
-/** Validate and narrow the `coridis.profile` block. */
-function readProfileBlock(manifest: Record<string, unknown>, dir: string): ProfileManifest {
-  const block = readBlock(manifest, 'profile')
-  if (block === undefined) {
-    throw new HarnessError(`no ${PROFILE_FIELD} in ${join(dir, 'package.json')}`, 'BOOT_PROFILE_MISSING')
-  }
-  const bundles = block['bundles']
-  if (!Array.isArray(bundles) || bundles.length === 0) {
-    throw new HarnessError(`${PROFILE_FIELD}.bundles must be a non-empty list (${dir})`, 'BOOT_PROFILE_INVALID')
-  }
-  const patch = block['patch']
-  return {
-    bundles: bundles.map(String),
-    ...(typeof patch === 'string' ? { patch } : {}),
-  }
-}
+/** Read and narrow one `coridis.<field>` block from `<dir>/package.json`. */
+async function readBlock(field: 'profile' | 'bundle', dir: string): Promise<ProfileManifest | BundleManifest> {
+  const root = (await readManifest(dir))['coridis']
+  const block = root !== null && typeof root === 'object'
+    ? (root as Record<string, unknown>)[field]
+    : undefined
+  const key = field === 'profile' ? PROFILE_FIELD : BUNDLE_FIELD
+  const code = field === 'profile' ? 'BOOT_PROFILE_MISSING' : 'BOOT_BUNDLE_INVALID'
+  if (block === null || typeof block !== 'object') throw new HarnessError(`no ${key} in ${join(dir, 'package.json')}`, code)
+  const narrowed = block as Record<string, unknown>
 
-/** Validate and narrow the `coridis.bundle` block. */
-function readBundleBlock(manifest: Record<string, unknown>, name: string): BundleManifest {
-  const block = readBlock(manifest, 'bundle')
-  const patch = block?.['patch']
-  if (typeof patch !== 'string' || patch === '') {
-    throw new HarnessError(`no ${BUNDLE_FIELD}.patch in ${name}`, 'BOOT_BUNDLE_INVALID')
+  if (field === 'profile') {
+    const bundles = narrowed['bundles']
+    if (!Array.isArray(bundles) || bundles.length === 0) throw new HarnessError(`${PROFILE_FIELD}.bundles must be a non-empty list (${dir})`, 'BOOT_PROFILE_INVALID')
+    const patch = narrowed['patch']
+    return { bundles: bundles.map(String), ...(typeof patch === 'string' ? { patch } : {}) }
   }
+  const patch = narrowed['patch']
+  if (typeof patch !== 'string' || patch === '') throw new HarnessError(`no ${BUNDLE_FIELD}.patch in ${dir}`, 'BOOT_BUNDLE_INVALID')
   return { patch }
 }
 
-/** Pull one named block out of the `coridis` manifest field. */
-function readBlock(
-  manifest: Record<string, unknown>,
-  key: 'profile' | 'bundle',
-): Record<string, unknown> | undefined {
-  const root = manifest['coridis']
-  if (root === null || typeof root !== 'object') return undefined
-  const block = (root as Record<string, unknown>)[key]
-  return block !== null && typeof block === 'object' ? (block as Record<string, unknown>) : undefined
-}
-
-/** Walk up from `start` to the directory holding the workspace file. */
 async function findWorkspaceRoot(start: string): Promise<string> {
   let dir = resolve(start)
   for (;;) {
@@ -408,7 +283,6 @@ async function findWorkspaceRoot(start: string): Promise<string> {
   }
 }
 
-/** Locate an installed package by walking the `node_modules` chain. */
 async function resolvePackageDir(name: string, from: string): Promise<string> {
   let dir = resolve(from)
   for (;;) {
@@ -421,11 +295,6 @@ async function resolvePackageDir(name: string, from: string): Promise<string> {
   throw new HarnessError(`cannot resolve bundle package "${name}"`, 'BOOT_BUNDLE_MISSING')
 }
 
-/** True when the path exists and is a regular file. */
 async function isFile(path: string): Promise<boolean> {
-  try {
-    return (await stat(path)).isFile()
-  } catch {
-    return false
-  }
+  try { return (await stat(path)).isFile() } catch { return false }
 }

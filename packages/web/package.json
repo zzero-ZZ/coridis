@@ -1,5 +1,5 @@
 {
-  "name": "@coridis/tool-web",
+  "name": "@coridis/web",
   "version": "0.0.1",
   "private": true,
   "type": "module",
@@ -17,10 +17,10 @@
     "@coridis/system-prompt": "*",
     "@coridis/tools": "*",
     "@coridis/util": "*",
-    "@coridis/web": "*",
     "schemastery": "^3.18.0"
   },
   "peerDependencies": {
     "cordis": "^4.0.0-rc.12"
-  }
+  },
+  "description": "Web seam, http fetch, search providers, fallback chain, and the model-facing web tools"
 }

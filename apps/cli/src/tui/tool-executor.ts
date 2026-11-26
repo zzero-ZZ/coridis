@@ -143,7 +143,7 @@ export function toolResultDetail(
 }
 
 /**
- * Local presentation for the web tools. `@coridis/tool-web` stays untouched:
+ * Local presentation for the web tools. `@coridis/web/tools` stays untouched:
  * its specs describe the model contract, while the terminal's short status
  * wording lives here, next to the view that renders it.
  */
