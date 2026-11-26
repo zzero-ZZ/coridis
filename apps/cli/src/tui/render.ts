@@ -111,7 +111,6 @@ export interface ChatLayout {
   contentRight: number
 }
 
-const MAX_WIDTH = 118
 const SPINNER = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
 
 /* Wrapping is pure, and only the tail of a streaming reply changes between
@@ -146,11 +145,14 @@ const FONT: Readonly<Record<string, readonly string[]>> = {
 }
 const WORDMARK = 'CORIDIS-AGENT'
 
-/** Clamp the requested viewport and derive the centred frame width. */
+/** Clamp the requested viewport and derive the centered frame width. */
 function frameMetrics(viewport: Viewport): { cols: number; rows: number; width: number; leftPad: number } {
   const cols = Math.max(20, viewport.cols || 80)
   const rows = Math.max(10, viewport.rows || 24)
-  const width = Math.min(Math.max(18, cols - 2), MAX_WIDTH)
+  // The frame follows the terminal: one blank cell on each side, no fixed
+  // width cap. A wide terminal gets a wide conversation box instead of a
+  // narrow card floating in the middle.
+  const width = Math.max(18, cols - 2)
   const leftPad = Math.max(0, Math.floor((cols - width) / 2))
   return { cols, rows, width, leftPad }
 }
@@ -787,7 +789,7 @@ function chatStatus(view: ViewState, width: number): string {
   ]
   const selected = view.selection != null && !selectionIsEmpty(view.selection)
   const hint = selected
-    ? 'Ctrl+C/右键 复制 · Esc 取消'
+    ? 'Ctrl+C 复制 · Esc 取消'
     : view.clipboardNotice != null && view.clipboardNotice !== ''
       ? view.clipboardNotice
       : view.status.kind === 'idle'

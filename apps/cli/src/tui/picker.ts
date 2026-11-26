@@ -10,13 +10,14 @@ import { clipText, displayWidth } from './text.ts'
 /** Rows per page; also the public constant the tests assert against. */
 export const PAGE_SIZE = 10
 
-/** Widest content box the frame draws, matching `render.ts`. */
-export const FRAME_MAX_WIDTH = 118
-
-/** Frame width for a terminal width, derived exactly the way `render.ts` does. */
+/**
+ * Frame width for a terminal width, derived exactly the way `render.ts` does.
+ * The frame leaves one cell of margin per side and otherwise follows the
+ * terminal, so wide windows are not capped at a fixed card width.
+ */
 export function frameWidth(cols: number): number {
   const clamped = Math.max(20, cols || 80)
-  return Math.min(Math.max(18, clamped - 2), FRAME_MAX_WIDTH)
+  return Math.max(18, clamped - 2)
 }
 
 /**

@@ -1,8 +1,9 @@
 /**
- * Frame geometry at narrow terminal sizes. Every screen must stay inside the
+ * Frame geometry across terminal sizes. Every screen must stay inside the
  * terminal: a line wider than `cols` wraps and corrupts the alternate screen,
  * which is exactly what happened to the launch card's subtitle once the
- * header learned to drop labels.
+ * header learned to drop labels. Wide terminals, conversely, must not be
+ * stuck with a narrow fixed-width card.
  */
 
 import assert from 'node:assert/strict'
@@ -25,6 +26,29 @@ const source: ChatSource = {
 function plain(line: string): string {
   return line.replace(/\x1b\[[0-9;]*m/g, '')
 }
+
+test('wide frames follow the terminal instead of a fixed width cap', () => {
+  const input = new PassThrough() as unknown as NodeJS.ReadStream
+  const sink = new PassThrough()
+  Object.assign(sink, { columns: 80, rows: 24 })
+  const app = new Tui(
+    { source, profile: 'cli', prompt: 'go' },
+    () => {},
+    { input, output: sink as unknown as NodeJS.WriteStream },
+  )
+  const view = app.viewState()
+
+  for (const cols of [140, 200]) {
+    const frame = renderFrame(view, { cols, rows: 30 })
+    const header = displayWidth(plain(frame[0]!))
+    // One margin cell, then a frame nearly as wide as the terminal; the old
+    // 118-cell card left most of a wide terminal empty.
+    assert.ok(header >= cols - 2, `${cols}-column terminal uses ${header} cells`)
+    assert.ok(header <= cols)
+    for (const line of frame) assert.ok(displayWidth(plain(line)) <= cols)
+  }
+  app.stop()
+})
 
 test('launch, chat, and picker frames fit narrow terminals', () => {
   const input = new PassThrough() as unknown as NodeJS.ReadStream

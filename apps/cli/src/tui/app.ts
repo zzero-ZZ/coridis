@@ -61,7 +61,7 @@ const HELP = [
   '会话列表里按 d 两次删除选中会话（Esc 取消）',
   '点击顶部「＋新话题」或按 Ctrl+N  开新话题（保留当前 preset）',
   '↑ ↓ 翻阅输入历史',
-  '左键拖选对话文本，Ctrl+C 或右键复制；拖到上下边界会继续滚动',
+  '左键拖选对话文本，Ctrl+C 复制；拖到上下边界会继续滚动',
   '滚轮 / PageUp / PageDown  翻看历史；拖选中滚轮可继续扩大选区',
   'Esc 取消选区或中止正在生成的回复；生成中 Ctrl+C 也是中止',
 ].join('\n')
@@ -336,8 +336,9 @@ export class Tui {
   /**
    * Route one decoded report. Left presses act on the chrome (session label,
    * new topic) or start a transcript selection; drags move the selection's
-   * focus and auto-scroll at the edges; releases end the drag; a right press
-   * copies the selection. Wheel movement is handled by the caller.
+   * focus and auto-scroll at the edges; releases end the drag. Wheel movement
+   * is handled by the caller. Right-clicks are consumed but otherwise left to
+   * the terminal: copying is Ctrl+C only.
    */
   private onMouseEvent(event: MouseEvent): void {
     const cols = this.output.columns ?? 80
@@ -382,10 +383,6 @@ export class Tui {
         else this.render()
         return
       }
-      // Button 2 is the right button. With mouse tracking on the terminal does
-      // not get to draw its own menu, so the app provides the useful action:
-      // copy whatever is selected.
-      if (event.button === 2 && this.selection !== null) void this.copySelection()
       return
     }
 

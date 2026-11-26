@@ -80,7 +80,7 @@ export async function runConsoleCommand(
       return await copy(rest[0], host)
     case '/mouse':
       return host.toggleMouse()
-        ? '滚轮翻历史已开启；左键拖选由界面接管，Ctrl+C 或右键复制。'
+        ? '滚轮翻历史已开启；左键拖选由界面接管，Ctrl+C 复制。'
         : '滚轮上报已关闭：可以像普通终端一样拖选复制，翻历史改用 PageUp / PageDown。'
     case '/sessions':
       return formatSessions(await listSessions())
@@ -167,5 +167,4 @@ async function copy(argument: string | undefined, host: ConsoleHost): Promise<st
     return `${what}共 ${text.length} 字，终端剪贴板放不下，已存成文件：${path}`
   }
   return `${what}已复制（${text.length} 字）。同时也存了一份：${path}\n`
-    + '没有收到剪贴板内容时，试试 Ctrl+C 复制选区，或输入 /mouse 关掉鼠标上报后用终端原生拖选。'
-}
+    + '没有收到剪贴板内容时，试试 Ctrl+C 复制选区，或输入 /mouse 关掉鼠标上报后用终端原生拖选。'}

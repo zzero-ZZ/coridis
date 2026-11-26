@@ -175,20 +175,25 @@ test('a left-button drag selects the transcript and Ctrl+C copies it', async () 
   }
 })
 
-test('right-click copies the current selection', async () => {
+test('right-click neither copies nor clears the selection', async () => {
   const previous = process.env.CORIDIS_HOME
   const home = await mkdtemp(join(tmpdir(), 'coridis-selection-'))
   process.env.CORIDIS_HOME = home
   try {
     const { app, output } = makeApp([{ kind: 'assistant', text: 'hello world', streaming: false }])
     await selectBody(app, 2, 7)
+    const before = app.viewState().selection
+    assert.notEqual(before, null)
+
     const layout = chatLayout({ cols: 70, rows: 24 })
     const y = layout.historyTop + 1
     app.feedInput(`\x1b[<2;${layout.contentLeft + 7};${y}M`)
+    // Give a wrongly wired copy enough time to write its OSC 52 sequence.
+    await new Promise(resolve => setTimeout(resolve, 20))
 
-    await waitFor(() => decodeOsc52(output()) === 'hello')
-    assert.equal(decodeOsc52(output()), 'hello')
-    assert.equal(app.viewState().selection, null)
+    assert.equal(decodeOsc52(output()), null, 'right-click must not copy')
+    assert.deepEqual(app.viewState().selection, before, 'the selection stays put')
+    assert.equal(app.viewState().clipboardNotice, null)
     app.stop()
   } finally {
     if (previous === undefined) delete process.env.CORIDIS_HOME
