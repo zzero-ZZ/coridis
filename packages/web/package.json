@@ -14,8 +14,7 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
-    "@coridis/system-prompt": "*",
-    "@coridis/tools": "*",
+    "@coridis/core": "*",
     "@coridis/util": "*",
     "schemastery": "^3.18.0"
   },

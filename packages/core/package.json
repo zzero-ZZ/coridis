@@ -1,0 +1,38 @@
+{
+  "name": "@coridis/core",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Core seams and preset resolution under one package",
+  "exports": {
+    "./llm": {
+      "types": "./llm/index.ts",
+      "default": "./llm/index.ts"
+    },
+    "./session": {
+      "types": "./session/index.ts",
+      "default": "./session/index.ts"
+    },
+    "./system-prompt": {
+      "types": "./system-prompt/index.ts",
+      "default": "./system-prompt/index.ts"
+    },
+    "./tools": {
+      "types": "./tools/index.ts",
+      "default": "./tools/index.ts"
+    },
+    "./preset": {
+      "types": "./preset/index.ts",
+      "default": "./preset/index.ts"
+    },
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@coridis/util": "*",
+    "schemastery": "^3.18.0",
+    "yaml": "^2.6.0"
+  },
+  "peerDependencies": {
+    "cordis": "^4.0.0-rc.12"
+  }
+}

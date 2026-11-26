@@ -11,16 +11,16 @@
     # ── seams ────────────────────────────────────────────────────────────────
     # Service definitions. Each owns a ctx.<key> and never imports a provider.
     - id: llm
-      name: '@coridis/llm'
+      name: '@coridis/core/llm'
 
     - id: session
-      name: '@coridis/session'
+      name: '@coridis/core/session'
 
     - id: tools
-      name: '@coridis/tools'
+      name: '@coridis/core/tools'
 
     - id: system-prompt
-      name: '@coridis/system-prompt'
+      name: '@coridis/core/system-prompt'
       config:
         personaPrefix: >-
           You are a helpful agent. Use the available tools when they can

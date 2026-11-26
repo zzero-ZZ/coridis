@@ -24,7 +24,7 @@ import {
   switchPreset,
 } from '../boot.ts'
 import type { ActivePreset, PresetStack } from '../boot.ts'
-import type { AgentPreset } from './preset.ts'
+import type { AgentPreset } from '@coridis/core/preset'
 import { clipText } from './text.ts'
 import {
   CliToolExecutor,

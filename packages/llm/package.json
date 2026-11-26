@@ -23,7 +23,7 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
-    "@coridis/llm": "*",
+    "@coridis/core": "*",
     "schemastery": "^3.18.0"
   },
   "peerDependencies": {

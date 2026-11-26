@@ -7,7 +7,7 @@
  * Built-ins cover the three modes the CLI ships (`default`, `news`, `chat`).
  * A file in `$CORIDIS_HOME/presets/<name>.yml` overrides a built-in of the same
  * name and adds new ones; anything unreadable falls back to `default`.
- * @module @coridis/cli/tui/preset
+ * @module @coridis/core/preset
  */
 
 import { readdir, readFile } from 'node:fs/promises'

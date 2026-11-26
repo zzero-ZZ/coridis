@@ -26,7 +26,7 @@ import { createLlmChatSource } from '../apps/cli/src/tui/chat.ts'
 import type { ChatEvent, ChatSource } from '../apps/cli/src/tui/chat.ts'
 import { runConsoleCommand } from '../apps/cli/src/tui/console.ts'
 import type { ConsoleHost, RestoredSession } from '../apps/cli/src/tui/console.ts'
-import { listPresets, loadPreset } from '../apps/cli/src/tui/preset.ts'
+import { listPresets, loadPreset } from '@coridis/core/preset'
 import { saveSession } from '../apps/cli/src/tui/sessions.ts'
 
 const KEY_ENV = 'CORIDIS_TEST_PRESET_KEY'

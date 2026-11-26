@@ -11,7 +11,7 @@
 import type { Block } from './render.ts'
 import type { PresetSwitch } from './chat.ts'
 import { deliverCopy } from './clipboard.ts'
-import { listPresets } from './preset.ts'
+import { listPresets } from '@coridis/core/preset'
 import { formatSessions, listSessions, loadSession } from './sessions.ts'
 import type { SessionEventRecord } from './sessions.ts'
 

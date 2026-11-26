@@ -25,7 +25,7 @@ import type { ConsoleHost } from './console.ts'
 import { redirectConsoleToFile } from './log.ts'
 import { MouseInput } from './mouse.ts'
 import type { MouseEvent, MouseFeed } from './mouse.ts'
-import { DEFAULT_PRESET_NAME } from './preset.ts'
+import { DEFAULT_PRESET_NAME } from '@coridis/core/preset'
 import {
   PAGE_STEP,
   headerHit,

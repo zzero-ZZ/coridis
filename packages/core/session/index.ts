@@ -1,7 +1,7 @@
 /**
  * Session seam: the vendored upstream event log, re-exported under the
- * `@coridis/session` name. No local implementation lives here.
- * @module @coridis/session
+ * `@coridis/core/session` name. No local implementation lives here.
+ * @module @coridis/core/session
  */
 
 export * from '@deepseek-ai/dsh-session'

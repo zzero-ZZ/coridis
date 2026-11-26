@@ -3,10 +3,11 @@
   "compilerOptions": {
     "paths": {
       "@coridis/util": ["./packages/util/util/src/index.ts"],
-      "@coridis/llm": ["./packages/core/llm/src/index.ts"],
-      "@coridis/session": ["./packages/core/session/src/index.ts"],
-      "@coridis/system-prompt": ["./packages/core/system-prompt/src/index.ts"],
-      "@coridis/tools": ["./packages/core/tools/src/index.ts"],
+      "@coridis/core/llm": ["./packages/core/llm/index.ts"],
+      "@coridis/core/session": ["./packages/core/session/index.ts"],
+      "@coridis/core/system-prompt": ["./packages/core/system-prompt/index.ts"],
+      "@coridis/core/tools": ["./packages/core/tools/index.ts"],
+      "@coridis/core/preset": ["./packages/core/preset/index.ts"],
       "@coridis/llm-adapters": ["./packages/llm/src/index.ts"],
       "@coridis/llm-adapters/*": ["./packages/llm/src/*.ts"],
       "@coridis/web": ["./packages/web/src/index.ts"],
@@ -42,5 +43,10 @@
       "@deepseek-ai/dsh-util-values/*": ["./src/core/util-values/*.ts"]
     }
   },
-  "include": ["packages/**/src/**/*.ts", "apps/**/src/**/*.ts", "src/core/**/*.ts"]
+  "include": [
+    "packages/**/src/**/*.ts",
+    "packages/core/*/index.ts",
+    "apps/**/src/**/*.ts",
+    "src/core/**/*.ts"
+  ]
 }
