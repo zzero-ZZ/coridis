@@ -23,7 +23,7 @@
 ## 硬性约束
 
 - `src/core/**` 是 vendored 的上游核心，**未经明确要求不要修改**。改动落在 `packages/**`、`apps/**`、`tests/**` 或 `docs/**`。
-- 消费者只依赖接缝包（`@coridis/llm`、`@coridis/fs`、`@coridis/web` 等），不 import 具体提供者。
+- 消费者只依赖接缝包（`@coridis/core/llm`、`@coridis/web` 等），不 import 具体提供者。
 - 未实现的函数保持 `throw notImplemented(...)`，不要用静默 stub 掩盖缺口。
 
 ## 沟通

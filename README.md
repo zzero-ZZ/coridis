@@ -6,26 +6,22 @@
 ## 当前状态：可启动的骨架 + 模型自主搜索
 
 核心接缝（`llm`、`session`、`tools`、`system-prompt`）是 vendored 上游 `src/core/**` 的薄壳：
-直接 `export *` / `export { default }`，不再维护手写骨架。已可用的实现集中在**Web 能力与对话链路**：
+直接 `export *` / `export { default }`，现在统一挂在 `@coridis/core` 的子路径下（另有 `/preset`），
+不再维护手写骨架。已可用的实现集中在**Web 能力与对话链路**：
 `ctx.web.fetch` 的 HTTP 抓取、`ctx.web.search` 的 DeepSeek / Tavily / Serper 与 Bing / Google 抓取按 order 顺序降级、
-`@coridis/llm-adapters` 的两套流式请求（含工具声明与 `tool_calls` 解析），以及 CLI 里的最小工具循环——
+`@coridis/providers` 的两套流式请求（含工具声明与 `tool_calls` 解析），以及 CLI 里的最小工具循环——
 模型请求 `web_search` / `web_fetch` 时通过真实的 `ctx.web` 执行、把结果回传、继续生成带链接的回答。
 vendored 上游的 `agent` / `agent-loop` 未启用（tsx 下引用 `FiberState` const enum，加载即报错），
 CLI 仍自带工具循环。类型、接口、事件、配置 schema、包边界与组装方式已经定型。
 
 | 能力 | 包 | 状态 |
 | --- | --- | --- |
-| 模型接缝 | `@coridis/llm` | 接口 / 类型 / 事件 ✅，实现 ⛔ |
-| 模型适配器 | `@coridis/llm-adapters`（`/openai` + `/anthropic`） | 流式请求 + 工具调用 ✅ |
-| 会话日志 | `@coridis/session` | 事件模型 ✅，存储实现 ⛔ |
-| 工具注册表 | `@coridis/tools` | 注册 / 事件 ✅，执行实现 ⛔ |
-| 原生批执行器 | `@coridis/tool-executor-native` | 注册逻辑 ✅，执行实现 ⛔ |
-| 系统提示词 | `@coridis/system-prompt` | 分节与渲染接口 ✅，实现 ⛔ |
-| 文件读接缝 | `@coridis/fs` | 接口 ✅，实现 ⛔ |
-| 本地文件提供者 | `@coridis/fs-local` | 注册逻辑 ✅，读取实现 ⛔ |
-| `read` 工具 | `@coridis/tool-fs` | 工具声明 ✅，执行实现 ⛔ |
+| 基础类型 | `@coridis/util` | 品牌类型、JSON 类型、HarnessError ✅ |
+| 核心接缝 | `@coridis/core`（`/llm`、`/session`、`/system-prompt`、`/tools`） | 接口 / 类型 / 事件 ✅，实现 ⛔ |
+| 预设 | `@coridis/core/preset` | 内置 preset + 用户 YAML 覆盖 ✅ |
+| 模型适配器 | `@coridis/providers`（`/openai` + `/anthropic`） | 流式请求 + 工具调用 ✅ |
 | Web 接缝 | `@coridis/web` | 搜索接口 / fetch 选路 ✅，`searchReady` ⛔ |
-| Web 能力实现 | `@coridis/web`（`/fetch/http`、`/search/{deepseek,tavily,serper,scrape,fallback}`、`/tools` 子路径） | 抓取 + 五后端搜索 + 降级链 + web 工具 ✅ |
+| Web 能力实现 | `@coridis/web`（`/fetch/*`、`/search/*`、`/tools` 子路径） | 抓取 + 五后端搜索 + 降级链 + web 工具 ✅ |
 | 组合 bundle | `@coridis/app-boot`（`base/cordis.patch.yml`） | patch 清单 ✅ |
 | Profile 组装与启动 | `@coridis/app-boot` | 类型 / 层次模型 ✅，实现 ⛔ |
 | CLI | `@coridis/cli` | 入口 ✅，终端界面 ✅，DeepSeek 流式对话 ✅，模型自主搜索 ✅ |
@@ -81,24 +77,29 @@ vendored 上游的通用 agent / agent-loop 未启用，CLI 自带 8 轮工具�
 ```
 packages/
   util/util/                 品牌类型、JSON 类型、HarnessError、notImplemented
-  core/
-    llm/                     模型接缝：LlmRuntime、LlmAdapter、llm/stream 事件
-    session/                 追加式会话日志：Session、SessionStore、持久事件
-    tools/                   工具注册表：ToolDefinition、ToolExecutor、tools/* 事件
-    system-prompt/           系统提示词分节与组装
-  llm/                       模型适配器：`/openai`（chat completions）+ `/anthropic`（messages）
-  web/
-    src/
-      index.ts                Web 接缝（单行挂载下面全部子路径）
-      text.ts                 文本清理（cleanText / htmlToText）
-      fetch/http.ts           HTTP 抓取提供者
-      fetch/auth.ts           按 host 的登录 Cookie 白名单
-      search/deepseek.ts      DeepSeek 搜索提供者（官方 /v1/tools/search）
-      search/tavily.ts        Tavily 搜索提供者
-      search/serper.ts        Serper（Google 结果 JSON API）搜索提供者
-      search/scrape.ts        Bing / Google HTML 抓取
-      search/fallback.ts      按 order 降级的搜索链
-      tools.ts                模型可见的 web_search / web_fetch 工具
+  core/                      @coridis/core：接缝与 preset 的多入口包
+    llm/index.ts             模型接缝：LlmRuntime、LlmAdapter、llm/stream 事件
+    session/index.ts         追加式会话日志：Session、SessionStore、持久事件
+    tools/index.ts           工具注册表：ToolDefinition、ToolExecutor、tools/* 事件
+    system-prompt/index.ts   系统提示词分节与组装
+    preset/index.ts          preset 解析、内置人格与用户 YAML 覆盖
+  plugins/
+    providers/               @coridis/providers：`/openai` + `/anthropic` 两个方言
+      src/index.ts           汇总导出
+      src/openai.ts          chat completions 适配器
+      src/anthropic.ts       Messages 适配器
+      src/shared.ts          两个方言共享的注册与配置
+    web/                     @coridis/web：接缝 + 抓取 + 搜索 + 工具
+      src/index.ts           Web 接缝（单行挂载下面全部子路径）
+      src/text.ts            文本清理（cleanText / htmlToText）
+      src/web-fetch/http.ts  HTTP 抓取提供者
+      src/web-fetch/auth.ts  按 host 的登录 Cookie 白名单
+      src/web-search/deepseek.ts  DeepSeek 搜索提供者（官方 /v1/tools/search）
+      src/web-search/tavily.ts    Tavily 搜索提供者
+      src/web-search/serper.ts    Serper（Google 结果 JSON API）搜索提供者
+      src/web-search/scrape.ts    Bing / Google HTML 抓取
+      src/web-search/fallback.ts  按 order 降级的搜索链
+      src/tools.ts           模型可见的 web_search / web_fetch 工具
   boot/
     app-boot/                profile 组合、补丁分层、启动 Cordis root
     base/cordis.patch.yml    共享核心的 bundle patch
@@ -111,8 +112,7 @@ docs/websearch.md            搜索接缝与多后端接入方案（讨论稿）
 
 ## 内部依赖图
 
-下图按包的实际 `import` 关系绘制。箭头 `A → B` 表示 A 依赖 B；**实线**是运行时导入，
-**虚线**是仅类型导入。每个包目前只有一个 `src/index.ts`，所以这张包图同时就是文件依赖图。
+下图按包的实际 `import` 关系绘制。箭头 `A → B` 表示 A 依赖 B；实线是运行时导入。
 `cordis`、`schemastery`、Node 内置模块等外部依赖没有画入。
 
 ```mermaid
@@ -121,24 +121,13 @@ flowchart LR
     util["基础工具<br/>@coridis/util"]
   end
 
-  subgraph seams["接缝 / 服务定义"]
-    llm["模型接缝<br/>@coridis/llm"]
-    session["会话日志<br/>@coridis/session"]
-    tools["工具注册表<br/>@coridis/tools"]
-    systemPrompt["系统提示词<br/>@coridis/system-prompt"]
-    fs["文件系统接缝<br/>@coridis/fs"]
-    web["Web 接缝<br/>@coridis/web"]
+  subgraph core["核心接缝"]
+    corePkg["核心接缝 + 预设<br/>@coridis/core<br/>/llm · /session · /system-prompt · /tools · /preset"]
   end
 
   subgraph providers["提供者"]
-    llmOpenai["两个协议的模型适配器<br/>@coridis/llm-adapters"]
-    fsLocal["本地文件提供者<br/>@coridis/fs-local"]
-    webStack["Web 能力实现<br/>@coridis/web：fetch/http · search/deepseek · search/tavily · search/serper · search/scrape · search/fallback · tools"]
-  end
-
-  subgraph consumers["消费者 / 执行"]
-    toolFs["read 工具<br/>@coridis/tool-fs"]
-    executor["原生工具执行器<br/>@coridis/tool-executor-native"]
+    modelProviders["两个协议的模型适配器<br/>@coridis/providers"]
+    webStack["Web 接缝与能力实现<br/>@coridis/web<br/>web-fetch · web-search · tools"]
   end
 
   subgraph boot["启动"]
@@ -147,46 +136,21 @@ flowchart LR
   end
 
   %% 运行时导入
-  llm ==> util
-  session ==> util
-  tools ==> util
-  systemPrompt ==> util
-  fs ==> util
-  web ==> util
-  executor ==> util
-  llmOpenai ==> util
-  llmOpenai ==> llm
-  fsLocal ==> util
-  toolFs ==> util
   webStack ==> util
-  webStack ==> web
   appBoot ==> util
   cli ==> util
   cli ==> appBoot
-  cli ==> llm
-  cli ==> llmOpenai
-  cli ==> web
+  cli ==> corePkg
+  cli ==> modelProviders
   cli ==> webStack
-
-  %% 仅类型导入
-  session -.-> llm
-  tools -.-> llm
-  systemPrompt -.-> llm
-  executor -.-> tools
-  fsLocal -.-> fs
-  toolFs -.-> tools
-  toolFs -.-> systemPrompt
-  webStack -.-> tools
-  webStack -.-> systemPrompt
 ```
 
 `@coridis/base` 已并入 `@coridis/app-boot`，没有运行时代码依赖，只有 `base/cordis.patch.yml`
 装配清单，因此不在这张 import 图里。启动链路是 `@coridis/cli` → `@coridis/app-boot` → 读取自家
 bundle 的补丁行 → Cordis 加载各插件，详见 [docs/architecture.md](docs/architecture.md)。
 
-另外，Cordis 的 `inject` 依赖不是 `import`：`tool-fs` 注入 `tools` / `fs` /
-`systemPrompt`，`web/tools` 注入 `tools` / `web` / `systemPrompt`，各提供者注入自己的接缝。
-启动顺序由这些声明决定，而不是由 import 图决定。
+另外，Cordis 的 `inject` 依赖不是 `import`：`web/tools` 注入 `tools` / `web` /
+`systemPrompt`，各提供者注入自己的接缝。启动顺序由这些声明决定，而不是由 import 图决定。
 
 ## 架构要点
 

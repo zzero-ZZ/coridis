@@ -8,7 +8,7 @@
 
 ```ts
 import { Context } from 'cordis'
-import ToolRegistry from '@coridis/tools'
+import ToolRegistry from '@coridis/core/tools'
 import * as NativeExecutor from '@coridis/tool-executor-native'
 
 const ctx = new Context()

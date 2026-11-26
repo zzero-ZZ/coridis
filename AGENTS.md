@@ -22,7 +22,7 @@ coridis 是参考 deepseek-harness 架构风格、基于 Cordis 插件体系的�
 
 - 一切都是 Cordis 插件：`name` / `inject` / `Config` + `ConfigSchema` / `apply(ctx, config)`。
 - 注册即副作用，统一放进 `ctx.effect()`。
-- 消费者只依赖接缝包（`@coridis/llm`、`@coridis/fs`、`@coridis/web` 等），不 import 具体提供者。
+- 消费者只依赖接缝包（`@coridis/core/llm`、`@coridis/web` 等），不 import 具体提供者。
 - 未实现的函数统一 `throw notImplemented('...')`，信息里带上足以定位的参数。
 - ESM + NodeNext（`target: ES2024`）；相对导入带 `.ts` 扩展名；严格模式；类型导入用 `import type`。
 

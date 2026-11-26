@@ -15,7 +15,7 @@
 > 已合并成单包 `@coridis/web` 的子路径（`/fetch/http`、`/search/tavily`、`/search/scrape`、
 > `/search/fallback`、`/tools`）；chain 由"并行合并 + 打分"换成"按 order 顺序降级、首个非空且相关的
 > 批次胜出（相关性闸只是词面布尔判断），但 `id → factory` 表仍保留。下文以单包视角重新解读
-> （`packages/web/<包>` → `packages/web/src/<子路径>`）。
+> （`packages/web/<包>` → `packages/plugins/web/src/<子路径>`）。
 >
 > **2026-11-26 补记**：Serper 与官方 DeepSeek 搜索已重新接入（`src/search/serper.ts`、
 > `src/search/deepseek.ts`），默认顺序改为 `deepseek → tavily → serper → google → bing`。
@@ -254,7 +254,7 @@ DeepSeek 的 `need_content: true` 能在搜索结果里直接带回正文，看�
 
 Serper 已经按这套流程落地，可当作样例：
 
-1. 新增 `packages/web/src/search/<name>.ts`：实现接缝的 `WebSearchProvider`，请求与响应映射都放在这里
+1. 新增 `packages/plugins/web/src/web-search/<name>.ts`：实现接缝的 `WebSearchProvider`，请求与响应映射都放在这里
 2. `src/search/fallback.ts` 的 `FACTORIES` 表加一行
 3. `apps/cli/src/tui/preset.ts` 的 `KNOWN_PROVIDERS` 与内置 preset 的 `searchOrder` 加 id
 4. `.env.example` 加 key 变量（如 `SERPER_API_KEY`）；`available()` 缺 key 时返回 false，chain 自动跳过

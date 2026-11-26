@@ -59,6 +59,9 @@ importers:
       '@coridis/app-boot':
         specifier: '*'
         version: link:../../packages/boot/app-boot
+      '@coridis/core':
+        specifier: '*'
+        version: link:../../packages/core
       '@coridis/providers':
         specifier: '*'
         version: link:../../packages/plugins/providers
@@ -98,9 +101,6 @@ importers:
       schemastery:
         specifier: npm:@deepseek-ai/schemastery@3.18.6-alpha.1
         version: '@deepseek-ai/schemastery@3.18.6-alpha.1'
-      yaml:
-        specifier: ^2.6.0
-        version: 2.9.1
 
   packages/plugins/providers:
     dependencies:

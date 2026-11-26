@@ -7,10 +7,11 @@
 ### 工程骨架
 
 - Cordis 插件骨架：`name` / `inject` / `Config` + `ConfigSchema` / `apply(ctx, config)`，注册副作用统一进 `ctx.effect()`。
-- 从 deepseek-harness vendor `src/core/**`，并纳入类型检查；`packages/core/*` 是薄壳（`export *` + `export { default }`），不再维护手写骨架。
+- 从 deepseek-harness vendor `src/core/**`，并纳入类型检查；`packages/core/*/index.ts` 是薄壳（`export *` + `export { default }`），不再维护手写骨架。
 - 使用 pnpm + 仓库内 `.local/` Node 工具链；测试用 `node:test` + `node:assert/strict`，存放于 `tests/*.spec.ts`。
 - 包边界、profile / bundle / patch 组装模型与 `--dump-config` 已定型。
 - 模块减法三轮（`f6c8180` 删 deepseek/agent 接缝、`bc9741e` 合 llm 双协议与 base bundle、`4319981` 合 web 六包并压缩 app-boot 到 299 行）：workspace 19 → 9 个包（core×4、llm、util、web、boot、cli）；bundle patch 从 12 行收为 6 行（web 行内置整套 web 栈）。
+- 包收敛（2026-11-26）：workspace 9 → 6 个包。四个 core 薄壳合并为 `@coridis/core`（`/llm`、`/session`、`/system-prompt`、`/tools`），preset 从 CLI 迁入 `/preset`；`@coridis/llm-adapters` 改名 `@coridis/providers`，与 `@coridis/web` 一起放进 `packages/plugins/`；web 内部 `src/fetch` / `src/search` 改名为 `src/web-fetch` / `src/web-search`，公开子路径 `/fetch/*`、`/search/*`、`/tools` 保持不变。`src/core/**` 与 4 段 `Context` 增广未动。
 
 ### Web 抓取与搜索
 
@@ -34,7 +35,7 @@
 - 新话题：顶栏「⏱ 会话(N)」右侧固定 2 格间隔处常驻可点击的「＋新话题」，等价 `/new`（`/clear` 为同义命令），或按 Ctrl+N。开始新话题只换会话 id 并清空对话，保留当前 preset 与工具组合；旧会话已落盘则原样保留，新话题的下一轮另存为新文件。生成中点击会被拒绝并提示先按 Esc 中止。
 - 启动卡重做：外框、`CORIDIS-AGENT` 字标、`◆ Concise Guide` 副标题与 `PROFILE` / `MODEL` 状态栏保持不变，中间区域的 Available Tools / Available Skills 两栏连同 GETTING_STARTED 一并删除，换成满铺的 LV 风格 Monogram 点阵（`✦✧❖◆◇✤` 六种纹样、四格一拍、只用 whisper/faint/muted/brown/gold/goldLight 六种品牌色）。字标加了扫光：高光带从左向右走过（`SWEEP_INTERVAL_MS` = 100ms，28 步约 2.8s），走完后停留 8 步（0.8s）再重来；静止期间四行字标与上一帧逐字节相同，diff 绘制不写任何字节，所以一帧只重绘 4 行。计时器只在 splash 屏推进，进入聊天后自动空转。
 - 预设：内置 `default` / `news` / `chat`，每个预设绑定人格、工具白名单与搜索顺序；`/preset` 切换只重建工具组合，不丢对话；`$CORIDIS_HOME/presets/<name>.yml` 可覆盖或新增。
-- 双协议模型接入：`llm-openai` 与 `llm-anthropic` 合并为 `@coridis/llm-adapters`（子路径 `/openai` 与 `/anthropic`），按 Messages 协议（`/v1/messages` SSE）流式解析 `tool_use`，把 `input_json_delta` 拼回参数、按索引发 `block-start` / `tool-call-delta` / `block-end`，并负责把中性历史投影回线上格式（`system` 提升到顶层、连续的 tool 结果合并成一个 user 轮、`is_error` 透传）。`CORIDIS_LLM_PROTOCOL=anthropic` 时 CLI 走这条路由，默认仍是 OpenAI 兼容口；两条路由共用同一个 `ChatSource` 工具循环。离线用例见 `tests/llm-anthropic.spec.ts`。
+- 双协议模型接入：`llm-openai` 与 `llm-anthropic` 合并为 `@coridis/providers`（子路径 `/openai` 与 `/anthropic`），按 Messages 协议（`/v1/messages` SSE）流式解析 `tool_use`，把 `input_json_delta` 拼回参数、按索引发 `block-start` / `tool-call-delta` / `block-end`，并负责把中性历史投影回线上格式（`system` 提升到顶层、连续的 tool 结果合并成一个 user 轮、`is_error` 透传）。`CORIDIS_LLM_PROTOCOL=anthropic` 时 CLI 走这条路由，默认仍是 OpenAI 兼容口；两条路由共用同一个 `ChatSource` 工具循环。离线用例见 `tests/llm-anthropic.spec.ts`。
 - TUI 工具循环已接入 core `ToolExecutor`；`news` 人格要求当天时效、两个不同域名正文交叉验证，`default` 允许 4～6 组关键词重试。
 - 修复 TUI 鼠标输入：点击/拖拽报文也标记为已消费，不再漏进输入框；未完成的鼠标报文残片会跨 chunk 缓冲，只有滚轮改变 `scroll` 并触发重绘。除 SGR（`?1006`）外也识别终端回退的 X10 报文（`ESC [ M` + 3 字节）——不支持 `?1006` 的终端会把点击/滚轮字节漏进输入框显示成乱码。离线用例见 `tests/cli-mouse.spec.ts`。
 - 修复 `default` 预设只发一个词不搜索：单词/短语强制先搜，一次 `web_search` 严格发两条查询（网络义查询放第一位，避免被字面义结果挤掉），回答分字面/网络两层，无证据不得断言“没有梗”或自行联想；`news` 人格未改。
@@ -55,7 +56,7 @@
    - `events.csv`：一行一个事件节点，至少包含事件/球员/俱乐部、发生时间、来源标题、发布方、真实 URL、发布时间、是否原发、交叉验证分组、抓取时间与备注。
    - 汇总表：按事件、球员或俱乐部聚合，给出关键节点数、最早/最权威来源、参与交叉验证的来源数、可信度与“仅单一来源，未交叉验证”标记。
    - 输入来自 `output/<日期>/` 的抓取正文与搜索返回；只登记实际抓取过的 URL，抓不到就标“未获取到”，不得用摘要冒充正文。
-2. **接回 vendored agent / agent-loop**——`src/core/agent{,loop}` 的代码在 tsx 下引用 `FiberState` const enum，加载即 `SyntaxError`，所以上游主循环未启用、CLI 自带循环；接回后把 CLI 的 8 轮工具循环迁过去，并接上 `@coridis/session` 持久化，CLI 只保留界面与交互。
+2. **接回 vendored agent / agent-loop**——`src/core/agent{,loop}` 的代码在 tsx 下引用 `FiberState` const enum，加载即 `SyntaxError`，所以上游主循环未启用、CLI 自带循环；接回后把 CLI 的 8 轮工具循环迁过去，并接上 `@coridis/core/session` 持久化，CLI 只保留界面与交互。
 3. **Web 能力 P1 / P2**——P1：`web-fetch-deepseek` 与 fetch chain、把原问题作为 `intent` 透传；P2：同 query 短期缓存、按 `rerank_score` 过滤、`authority` 参与排序。
 4. **PRD 验收回归**——按验收标准跑一次多源事件时间线：至少两个独立来源、每节点真实 URL、抓取失败换源、旧闻与“未获取到”如实标注，并记录结果。
 5. **测试补强**——`pnpm test` 改为通配 `tests/*.spec.ts`，共 19 个文件（105 项），`tencent-sports.spec.ts` 已纳入；需要真实网络与 `TAVILY_API_KEY` 的 `web-search-live.spec.ts` 移到 `tests/live/`，由 `pnpm run test:live` 单独跑。
@@ -63,6 +64,7 @@
 ## 已知坑
 
 - **不要改 `src/core/**`**：这是 vendored 上游核心，类型检查会覆盖它；改动应落在 `packages/**`、`apps/**`、`tests/**`。消费者也不能 import 具体提供者，只能依赖接缝。
+- **核心接缝收在一个包里**：消费者用 `@coridis/core/{llm,session,system-prompt,tools,preset}`，模型适配器用 `@coridis/providers/{openai,anthropic}`。package.json 的 dependencies 只能写包名（`@coridis/core`、`@coridis/providers`），不能写子路径——pnpm 会把 `@coridis/core/llm` 当成非法依赖名拒绝安装。
 - **测试靠通配发现、live 单独跑**：`pnpm test` 跑 `tests/*.spec.ts`（当前 19 个文件、105 项，含需要真实网络的 `tencent-sports.spec.ts`）；`tests/live/web-search-live.spec.ts` 需要真实网络与 `TAVILY_API_KEY`，用 `pnpm run test:live` 单独执行。
 - **网络可达性不是程序错误**：ESPN 返回 202 空壳、AP 403、BBC / Reuters / Guardian 超时、懂球帝 567、微博热搜正文由 JS 渲染；遇到这些应换源，不要反复重试同一站点。腾讯对非浏览器 UA 返回 501，抓取时需带浏览器 UA。
 - **搜索是一次多后端降级，不是赛马**：每次 `web_search` 按 preset 的 `searchOrder` 依次尝试后端（默认 DeepSeek → Tavily → Serper → Google → Bing），首个「非空且相关」批次胜出、不再查询后续后端，耗时等于第一个成功者。非空但不含任何查询词（离题）的后端会被 `off-topic … trying next` 跳过继续换下一家——这正是「问网络热梗答得不着边」的修复：不能因为 bing 返回了非空页面就短路，后面的 keyed 后端必须有机会出场；全部后端都离题时才返回命中词最多的 best-effort。日志里 `tavily failed … trying next` 只是该后端这次没答，链会自动换下一家；要换首选就调 preset 的 `searchOrder`。

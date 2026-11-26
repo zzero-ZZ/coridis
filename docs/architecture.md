@@ -30,8 +30,8 @@ export default apply
    类型名冲突），`static Config = ConfigSchema` 用于 `Service` 子类。
 2. **注册即可回收**。任何 `register*` / `section()` / 事件监听都包在 `ctx.effect()` 里，
    插件卸载时自动撤销，不需要手写 teardown。
-3. **不 import 提供者**。消费者只能 import 接缝包（`@coridis/fs`、`@coridis/web`、
-   `@coridis/llm` 等），提供者只能 import 接缝包提供的类型。包与包之间没有横向依赖。
+3. **不 import 提供者**。消费者只能 import 接缝包（`@coridis/core/llm`、`@coridis/web`
+   等），提供者只能 import 接缝包提供的类型。包与包之间没有横向依赖。
 
 ---
 
@@ -66,7 +66,7 @@ export default apply
 
 ### 持久会话事件（append-only）
 
-定义在 `@coridis/session` 的 `SessionEventMap`：
+定义在 `@coridis/core/session` 的 `SessionEventMap`：
 
 ```
 session/created  turn/start  turn/end  step/start  step/end
@@ -188,16 +188,11 @@ web 工具），改接缝选路仍是改这一行 `config`：
 
 | coridis | dsh 对应目录 |
 | --- | --- |
-| `packages/core/llm` | `packages/core/llm` |
-| `packages/core/session` | `packages/core/session` |
-| `packages/core/tools` | `packages/core/tools` |
-| `packages/core/tool-executor-native` | `packages/core/tool-executor-native` |
-| `packages/core/system-prompt` | `packages/core/system-prompt` |
+| `packages/core`（`/llm`、`/session`、`/tools`、`/system-prompt`、`/preset`） | `packages/core/{llm,session,tools,system-prompt}` |
 | （已删；直接用 vendored `src/core/agent`） | `src/core/agent` |
 | （已删；直接用 vendored `src/core/agent-loop`） | `src/core/agent-loop` |
-| `packages/llm`（合并 openai + anthropic 两个方言） | `packages/llm/llm-{openai,anthropic}` |
-| `packages/fs/{fs,fs-local,tool-fs}` | `packages/fs/{fs,fs-local,tool-fs}` |
-| `packages/web`（`src/fetch/http`、`src/search/{deepseek,tavily,serper,scrape,fallback}`、`src/tools`） | `packages/web/...` |
+| `packages/plugins/providers`（合并 openai + anthropic 两个方言） | `packages/llm/llm-{openai,anthropic}` |
+| `packages/plugins/web`（`src/web-fetch/http`、`src/web-search/{deepseek,tavily,serper,scrape,fallback}`、`src/tools`） | `packages/web/...` |
 | （已并入 `packages/boot/app-boot`）`base/cordis.patch.yml` | `packages/bundle/base` |
 | `packages/boot/app-boot` | `packages/boot/app-boot` |
 | `apps/cli` | `apps/cli` |
@@ -217,7 +212,7 @@ web 工具），改接缝选路仍是改这一行 `config`：
 4. 在 `packages/boot/app-boot/base/cordis.patch.yml` 增加一行 `insert`；
 5. 需要配置时加 `ConfigSchema`，并把默认值写进 patch 行。
 
-参考 `packages/web/src/tools.ts`。
+参考 `packages/plugins/web/src/tools.ts`。
 
 ### 替换 Web 搜索提供者
 

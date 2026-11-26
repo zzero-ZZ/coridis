@@ -7,7 +7,7 @@
 
 ```ts
 import { Context } from 'cordis'
-import SystemPromptRuntime from '@coridis/system-prompt'
+import SystemPromptRuntime from '@coridis/core/system-prompt'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 
 const ctx = new Context()

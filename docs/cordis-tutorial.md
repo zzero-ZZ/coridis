@@ -185,8 +185,8 @@ await ctx.plugin(CrawlLoop, {
 
 | 示例概念 | 项目中的位置 |
 | --- | --- |
-| 接缝服务 | `packages/web/web/src/index.ts` 的 `WebRuntime` / `ctx.web` |
-| 具体提供者插件 | `packages/web/web-fetch-http/src/index.ts` 的 `apply()` + `ctx.effect()` |
+| 接缝服务 | `packages/plugins/web/src/index.ts` 的 `WebRuntime` / `ctx.web` |
+| 具体提供者插件 | `packages/plugins/web/src/web-fetch/http.ts` 的 `apply()` + `ctx.effect()` |
 | 插件组合测试 | `tests/cordis-combo.spec.ts`、`tests/web-fetch.spec.ts` |
 | 配置声明 | `ConfigSchema` + `static Config` |
 

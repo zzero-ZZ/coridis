@@ -7,7 +7,7 @@
 
 ```ts
 import { Context } from 'cordis'
-import ToolRegistry, { type ToolDefinition } from '@coridis/tools'
+import ToolRegistry, { type ToolDefinition } from '@coridis/core/tools'
 
 const echo: ToolDefinition = {
   name: 'echo',

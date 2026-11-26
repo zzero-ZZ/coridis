@@ -5,7 +5,7 @@
  * `hostname` has no file here never receives a Cookie header. The `host` field
  * repeats the name so a renamed or copied file cannot lend its cookie to a
  * different site.
- * @module @coridis/web-fetch-http/auth
+ * @module @coridis/web/fetch/auth
  */
 
 import { chmod, mkdir, writeFile } from 'node:fs/promises'

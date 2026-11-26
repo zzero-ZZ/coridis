@@ -8,7 +8,7 @@
 
 ```ts
 import { Context } from 'cordis'
-import SessionStore from '@coridis/session'
+import SessionStore from '@coridis/core/session'
 
 const ctx = new Context()
 await ctx.plugin(SessionStore, { root: '' })

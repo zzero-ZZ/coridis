@@ -26,6 +26,7 @@
   },
   "dependencies": {
     "@coridis/app-boot": "*",
+    "@coridis/core": "*",
     "@coridis/providers": "*",
     "@coridis/util": "*",
     "@coridis/web": "*",
