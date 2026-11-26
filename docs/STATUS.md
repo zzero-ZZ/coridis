@@ -12,6 +12,7 @@
 - 包边界、profile / bundle / patch 组装模型与 `--dump-config` 已定型。
 - 模块减法三轮（`f6c8180` 删 deepseek/agent 接缝、`bc9741e` 合 llm 双协议与 base bundle、`4319981` 合 web 六包并压缩 app-boot 到 299 行）：workspace 19 → 9 个包（core×4、llm、util、web、boot、cli）；bundle patch 从 12 行收为 6 行（web 行内置整套 web 栈）。
 - 包收敛（2026-11-26）：workspace 9 → 6 个包。四个 core 薄壳合并为 `@coridis/core`（`/llm`、`/session`、`/system-prompt`、`/tools`），preset 从 CLI 迁入 `/preset`；`@coridis/llm-adapters` 改名 `@coridis/providers`，与 `@coridis/web` 一起放进 `packages/plugins/`；web 内部 `src/fetch` / `src/search` 改名为 `src/web-fetch` / `src/web-search`，公开子路径 `/fetch/*`、`/search/*`、`/tools` 保持不变。`src/core/**` 与 4 段 `Context` 增广未动。
+- 接缝与目录对齐（2026-11-26）：新增 `@coridis/core/scope` 接缝，`apps/**` 与 `packages/plugins/**` 的生产代码不再直接 import vendored `@deepseek-ai/dsh-*`（`dsh-agent`、`dsh-util-values` 暂无 core 接缝，保留直连；接缝包内部与 `tests/` 直连上游除外）；`packages/util/util` 上移为 `packages/utils`，包名仍是 `@coridis/util`；`docs/websearch.md` 改名 `docs/web-search-backends.md`。
 
 ### Web 抓取与搜索
 
@@ -44,7 +45,7 @@
 
 - `docs/prd.md`：体育新闻 Agent 的场景、验收标准与 2026-11 抓取可达性实测。
 - `docs/architecture.md`、`docs/cordis-tutorial.md`、`docs/llm/*`：架构、Cordis 概念与各核心模块最小示例。
-- `docs/websearch.md`：搜索接缝与多后端方案讨论稿，已记录 P0 落地状态。
+- `docs/web-search-backends.md`：搜索接缝与多后端方案讨论稿，已记录 P0 落地状态（原名 `docs/websearch.md`）。
 - `docs/tui-style.md` 与 TUI 截图；`AGENTS.md` 记录协作、风格与测试约定。
 - 离线测试覆盖 fetch / auth / 搜索链 / 搜索相关性闸 / DeepSeek 与 Serper 映射 / Tavily 映射 / CLI 工具循环 / 预设 / CLI 鼠标 / CLI 选区复制 / CLI 输入框编辑 / CLI 宽窄终端布局 / CLI 会话选择器 / Cordis 组合 / LLM 工具调用；live 测试单独保留。`pnpm test` 用通配 `tests/*.spec.ts`，共 19 个文件、105 项（含 tencent-sports）。
 - 会话选择器与顶栏的离线用例在 `tests/cli-picker.spec.ts`（header 命中、点击展开、点击第 3 行打开第 3 个会话、Esc 不改动、相对时间四段、短列表不翻页、滚轮移动选中、恢复后同 id 续写、两个顶栏标签命中区间互不重叠、窄宽度收起新话题且不溢出、点击「＋新话题」换新 id 且保留 preset、新旧会话分别落盘、`d` 两次删除、其它键取消上膛、删除当前会话开新话题、点击上膛行确认删除），需显式运行。
@@ -64,7 +65,7 @@
 ## 已知坑
 
 - **不要改 `src/core/**`**：这是 vendored 上游核心，类型检查会覆盖它；改动应落在 `packages/**`、`apps/**`、`tests/**`。消费者也不能 import 具体提供者，只能依赖接缝。
-- **核心接缝收在一个包里**：消费者用 `@coridis/core/{llm,session,system-prompt,tools,preset}`，模型适配器用 `@coridis/providers/{openai,anthropic}`。package.json 的 dependencies 只能写包名（`@coridis/core`、`@coridis/providers`），不能写子路径——pnpm 会把 `@coridis/core/llm` 当成非法依赖名拒绝安装。
+- **核心接缝收在一个包里**：消费者用 `@coridis/core/{llm,session,system-prompt,tools,preset,scope}`，模型适配器用 `@coridis/providers/{openai,anthropic}`。package.json 的 dependencies 只能写包名（`@coridis/core`、`@coridis/providers`），不能写子路径——pnpm 会把 `@coridis/core/llm` 当成非法依赖名拒绝安装。
 - **测试靠通配发现、live 单独跑**：`pnpm test` 跑 `tests/*.spec.ts`（当前 19 个文件、105 项，含需要真实网络的 `tencent-sports.spec.ts`）；`tests/live/web-search-live.spec.ts` 需要真实网络与 `TAVILY_API_KEY`，用 `pnpm run test:live` 单独执行。
 - **网络可达性不是程序错误**：ESPN 返回 202 空壳、AP 403、BBC / Reuters / Guardian 超时、懂球帝 567、微博热搜正文由 JS 渲染；遇到这些应换源，不要反复重试同一站点。腾讯对非浏览器 UA 返回 501，抓取时需带浏览器 UA。
 - **搜索是一次多后端降级，不是赛马**：每次 `web_search` 按 preset 的 `searchOrder` 依次尝试后端（默认 DeepSeek → Tavily → Serper → Google → Bing），首个「非空且相关」批次胜出、不再查询后续后端，耗时等于第一个成功者。非空但不含任何查询词（离题）的后端会被 `off-topic … trying next` 跳过继续换下一家——这正是「问网络热梗答得不着边」的修复：不能因为 bing 返回了非空页面就短路，后面的 keyed 后端必须有机会出场；全部后端都离题时才返回命中词最多的 best-effort。日志里 `tavily failed … trying next` 只是该后端这次没答，链会自动换下一家；要换首选就调 preset 的 `searchOrder`。

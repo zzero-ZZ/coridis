@@ -107,7 +107,7 @@ apps/cli/                    coridis 可执行程序
 examples/                    可运行示例；sample-run/ 是一次真实运行的落盘样例
 docs/architecture.md         架构说明
 docs/llm/                    各核心模块的最小使用示例
-docs/websearch.md            搜索接缝与多后端接入方案（讨论稿）
+docs/web-search-backends.md 搜索接缝与多后端接入方案（讨论稿）
 ```
 
 ## 内部依赖图
