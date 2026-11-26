@@ -5,9 +5,10 @@
  * @module @coridis/cli/tui/sessions
  */
 
-import { mkdir, readdir, readFile, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, unlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { readJson } from '@coridis/util'
 import type { Block } from './render.ts'
 
 /** One durable view event, replayed by `/resume`. */
@@ -91,9 +92,7 @@ export async function listSessions(limit: number = LISTED): Promise<SessionRecor
   const records: SessionRecord[] = []
   for (const file of files) {
     if (!file.endsWith('.json')) continue
-    const record = await readFile(join(directory, file), 'utf8')
-      .then(text => JSON.parse(text) as SessionRecord)
-      .catch(() => undefined)
+    const record = await readJson<SessionRecord>(join(directory, file))
     if (record !== undefined) records.push(record)
   }
   records.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
@@ -102,13 +101,7 @@ export async function listSessions(limit: number = LISTED): Promise<SessionRecor
 
 /** Load one session by its exact id. */
 export async function loadSession(id: string): Promise<SessionRecord | undefined> {
-  const text = await readFile(join(root(), `${id}.json`), 'utf8').catch(() => undefined)
-  if (text === undefined) return undefined
-  try {
-    return JSON.parse(text) as SessionRecord
-  } catch {
-    return undefined
-  }
+  return await readJson<SessionRecord>(join(root(), `${id}.json`))
 }
 
 /** Session ids are filename stems; anything else is not ours to remove. */

@@ -4,10 +4,10 @@
  * @module @coridis/cli
  */
 
-import { readFileSync } from 'node:fs'
 import { launch } from '@coridis/app-boot'
+import { readJson } from '@coridis/util'
 import { runAuthCommand } from './auth.ts'
-import { selectChatSource } from './boot.ts'
+import { DEFAULT_KEY_ENV, selectChatSource } from './boot.ts'
 import { loadDotEnv } from './env.ts'
 import { runTui } from './tui/app.ts'
 import type { ChatSource } from './tui/chat.ts'
@@ -18,10 +18,12 @@ export interface CliOptions {
   profile: string
   /** Overrides `~/.coridis`. */
   home?: string
-  /** Extra patch layer applied last. */
+  /** Unsupported patch overlay; kept so the flag gets a clear error. */
   patch?: string
   /** Print the composed plugin rows and exit. */
   dumpConfig: boolean
+  /** Use the offline scripted source instead of a model route. */
+  mock: boolean
   /** One-shot prompt; absent means interactive. */
   prompt?: string
 }
@@ -32,7 +34,7 @@ const USAGE = `用法: coridis [选项] [-- <prompt>]
   -p, --prompt <text>      一次性 prompt
       --profile <name>     选择 profile（默认取包内 coridis.profile，取不到用 cli）
       --home <dir>         覆盖 coridis home 目录（默认 ~/.coridis）
-      --patch <file>       最后应用一层 patch 文件
+      --mock               使用离线模拟回复（不需要 API key）
       --dump-config        打印组合后的插件行并退出
       auth <host>          保存该站点的 Cookie，供 web_fetch 读取登录页
   -h, --help               显示本帮助并退出
@@ -44,8 +46,12 @@ const USAGE = `用法: coridis [选项] [-- <prompt>]
  * @param argv - arguments after the executable name.
  * @returns the normalized options.
  */
-export function parseArgv(argv: readonly string[]): CliOptions {
-  const options: CliOptions = { profile: defaultProfile(), dumpConfig: false }
+export async function parseArgv(argv: readonly string[]): Promise<CliOptions> {
+  const options: CliOptions = {
+    profile: await defaultProfile(),
+    dumpConfig: false,
+    mock: false,
+  }
 
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index]!
@@ -66,6 +72,9 @@ export function parseArgv(argv: readonly string[]): CliOptions {
         break
       case '--patch':
         options.patch = takeValue(argv, ++index, arg)
+        break
+      case '--mock':
+        options.mock = true
         break
       case '--dump-config':
         options.dumpConfig = true
@@ -97,31 +106,48 @@ export async function main(argv: readonly string[]): Promise<void> {
     process.exitCode = await runAuthCommand(argv.slice(1))
     return
   }
-  const options = parseArgv(argv)
+  const options = await parseArgv(argv)
+
+  if (options.patch !== undefined) {
+    // The layer was removed rather than merged: silently ignoring a file the
+    // user pointed at would boot something other than what they asked for.
+    process.stderr.write(
+      '--patch 已不再支持：patch 层只剩 bundle patch 与 $CORIDIS_HOME/cordis.patch.yml\n',
+    )
+    process.exitCode = 1
+    return
+  }
 
   if (options.dumpConfig) {
     await launch({
       profile: options.profile,
       dumpConfig: true,
       ...(options.home === undefined ? {} : { home: options.home }),
-      // The CLI flag is `--patch`; app-boot names the same layer `overlay`.
-      ...(options.patch === undefined ? {} : { overlay: options.patch }),
     })
+    return
+  }
+
+  let source: ChatSource
+  try {
+    source = await selectChatSource(options.mock)
+  } catch (error) {
+    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`)
+    process.exitCode = 1
     return
   }
 
   if (options.prompt !== undefined) {
     // `-p` is a one-shot answer, not a full-screen session: it has to work in a
     // pipe with no TTY.
-    await runOneShot(options.prompt, await selectChatSource())
+    await runOneShot(options.prompt, source)
     return
   }
 
   // The view talks to a model over `ChatSource`. The session and copy stores
   // read `CORIDIS_HOME`, so the flag is forwarded instead of threaded through
-  // every call; `--patch` still only affects `--dump-config`.
+  // every call.
   if (options.home !== undefined) process.env.CORIDIS_HOME = options.home
-  await runTui({ profile: options.profile, source: await selectChatSource() })
+  await runTui({ profile: options.profile, source })
 }
 
 /**
@@ -171,15 +197,11 @@ function failArgument(message: string): never {
  * This package declares the profile as an object (its bundle list), so the
  * documented `cli` fallback applies.
  */
-function defaultProfile(): string {
-  try {
-    const manifest = JSON.parse(
-      readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
-    ) as { coridis?: { profile?: unknown } }
-    const profile = manifest.coridis?.profile
-    if (typeof profile === 'string' && profile !== '') return profile
-  } catch {
-    // A missing or malformed manifest must not stop the CLI.
-  }
+async function defaultProfile(): Promise<string> {
+  const manifest = await readJson<{ coridis?: { profile?: unknown } }>(
+    new URL('../package.json', import.meta.url),
+  )
+  const profile = manifest?.coridis?.profile
+  if (typeof profile === 'string' && profile !== '') return profile
   return 'cli'
 }

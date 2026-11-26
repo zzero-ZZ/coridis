@@ -69,6 +69,6 @@
 - **中转站的 key 不等于官方 key**：把中转 key 配进 `DEEPSEEK_API_KEY` 后，`web-search-deepseek` 会 401，chain 会自动落到 Bing / Tavily；这是预期内的降级，不是崩溃。
 - **时效语义**：`freshness` 不传就可能拿到旧闻；结果没有 `published_date` 时要谨慎。`news` 预设按时段判断（今天 `day`、周内 `week`、月内 `month`）且最多搜两次，当天抓不到须如实说明，`default` 允许多次换关键词，两者别混用。
 - **CLI 工具循环不是通用主循环**：它住在 CLI 中，上限 8 轮后强制收尾；`@coridis/agent-loop` 仍未实现，别误以为换 profile 就会走它。
-- **profile patch 是整块替换**：按 `id` 替换整个 `config`，不做深合并；优先级为 bundles → `profiles/cli/cordis.patch.yml` → `~/.coridis/cordis.patch.yml` → `--patch <file>`。
+- **profile patch 是整块替换**：按 `id` 替换整个 `config`，不做深合并；patch 只读两层：bundles → `~/.coridis/cordis.patch.yml`。`profiles/<name>/cordis.patch.yml`、profile 包声明的 `patch` 和 `--patch <file>` 现在会让启动报错；patch 文件只支持 `${CORIDIS_HOME}` / `${CWD}` 两个占位符。
 - **本地状态都在 home 目录**：会话、拷贝文本、预设、Cookie 分别在 `~/.coridis/`（或 `CORIDIS_HOME` / `--home`）下；`output/`、`.coridis/`、`.env` 均已 gitignore，注意不要提交凭据或会话内容。
 - **ESM + NodeNext**：相对导入必须带 `.ts` 扩展名，类型导入用 `import type`；严格模式含 `exactOptionalPropertyTypes`，可选属性不要随手传 `undefined`。

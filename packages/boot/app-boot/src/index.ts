@@ -1,15 +1,13 @@
 /**
  * Profile composer and process launcher.
  *
- * A profile is a named composition: an ordered list of bundles plus an optional
- * user patch. A bundle is a package whose manifest declares
+ * A profile is a named composition: an ordered list of bundles plus the user's
+ * patch. A bundle is a package whose manifest declares
  * `coridis.bundle.patch`; that YAML file lists the rows the bundle contributes.
  * Layers apply in this order, each replacing whole rows by `id`:
  *
  * 1. bundle patches, in profile order
- * 2. `profiles/<name>/cordis.patch.yml`
- * 3. `~/.coridis/cordis.patch.yml`
- * 4. an explicit `--patch` overlay
+ * 2. `~/.coridis/cordis.patch.yml` (or `--home`)
  *
  * The composed row list is handed to the Cordis root as a plain plugin list;
  * this package owns no capability of its own.
@@ -18,12 +16,11 @@
 
 import { readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { parse as parseYaml } from 'yaml'
-import type { ScalarTag } from 'yaml'
 import { Context } from 'cordis'
 import type { JsonValue } from '@coridis/util'
-import { HarnessError } from '@coridis/util'
+import { HarnessError, readJson } from '@coridis/util'
 
 /** Manifest field naming a bundle's patch file. */
 export const BUNDLE_FIELD = 'coridis.bundle'
@@ -85,7 +82,7 @@ export interface ComposeOptions {
   profile: string
   /** Overrides the coridis home directory (defaults to `~/.coridis`). */
   home?: string
-  /** Extra patch layer applied last. */
+  /** Rejected until overlay patches return; kept so the CLI can report it. */
   overlay?: string
   /** Directory used to resolve relative paths and the working directory. */
   cwd?: string
@@ -155,9 +152,17 @@ export async function bootRows(rows: readonly ComposedRow[]): Promise<Context> {
  * @returns the composed layers and rows.
  */
 export async function compose(options: ComposeOptions): Promise<ComposeResult> {
-  const root = await findWorkspaceRoot(options.cwd ?? process.cwd())
+  const cwd = options.cwd ?? process.cwd()
+  const root = await findWorkspaceRoot(cwd)
+  const home = options.home ?? join(homedir(), '.coridis')
+  const variables = { home, cwd }
+
   const profileDir = join(root, 'apps', options.profile)
   const profile = readProfileBlock(await readManifest(profileDir), profileDir)
+
+  if (options.overlay !== undefined) {
+    throw unsupportedLayer('--patch', '--patch is not supported; use $CORIDIS_HOME/cordis.patch.yml')
+  }
 
   const layers: PatchLayer[] = []
   for (const bundle of profile.bundles) {
@@ -165,28 +170,33 @@ export async function compose(options: ComposeOptions): Promise<ComposeResult> {
     // pnpm links them into its node_modules, not necessarily the root's.
     const dir = await resolvePackageDir(bundle, profileDir)
     const block = readBundleBlock(await readManifest(dir), bundle)
-    layers.push(await readLayer(resolve(dir, block.patch), bundle))
+    layers.push(await readLayer(resolve(dir, block.patch), bundle, variables))
   }
 
   if (profile.patch !== undefined) {
-    layers.push(await readLayer(resolve(profileDir, profile.patch), `apps/${options.profile}/${profile.patch}`))
+    throw unsupportedLayer(
+      `apps/${options.profile}/${profile.patch}`,
+      'profile package patches are not supported; use $CORIDIS_HOME/cordis.patch.yml',
+    )
   }
 
   const profilePatch = join(root, 'profiles', options.profile, 'cordis.patch.yml')
   if (await isFile(profilePatch)) {
-    layers.push(await readLayer(profilePatch, `profiles/${options.profile}`))
+    throw unsupportedLayer(
+      `profiles/${options.profile}`,
+      `profile patch files are not read; edit ${join(home, 'cordis.patch.yml')} instead`,
+    )
   }
 
-  const home = options.home ?? join(homedir(), '.coridis')
   const homePatch = join(home, 'cordis.patch.yml')
-  if (await isFile(homePatch)) layers.push(await readLayer(homePatch, homePatch))
-
-  if (options.overlay !== undefined) {
-    const overlay = isAbsolute(options.overlay) ? options.overlay : resolve(root, options.overlay)
-    layers.push(await readLayer(overlay, options.overlay))
-  }
+  if (await isFile(homePatch)) layers.push(await readLayer(homePatch, homePatch, variables))
 
   return { profile: options.profile, layers, rows: applyLayers(layers) }
+}
+
+/** Reject a layer that this build no longer reads instead of ignoring it. */
+function unsupportedLayer(source: string, reason: string): HarnessError {
+  return new HarnessError(`patch layer "${source}" is not read: ${reason}`, 'BOOT_PATCH_UNSUPPORTED')
 }
 
 /**
@@ -196,17 +206,11 @@ export async function compose(options: ComposeOptions): Promise<ComposeResult> {
  */
 export async function readManifest(packageDir: string): Promise<Record<string, unknown>> {
   const file = join(packageDir, 'package.json')
-  let text: string
-  try {
-    text = await readFile(file, 'utf8')
-  } catch (cause) {
-    throw new HarnessError(`cannot read manifest: ${file}`, 'BOOT_MANIFEST_MISSING', { cause })
+  const manifest = await readJson<Record<string, unknown>>(file)
+  if (manifest === undefined) {
+    throw new HarnessError(`cannot read or parse manifest: ${file}`, 'BOOT_MANIFEST_INVALID')
   }
-  try {
-    return JSON.parse(text) as Record<string, unknown>
-  } catch (cause) {
-    throw new HarnessError(`invalid manifest json: ${file}`, 'BOOT_MANIFEST_INVALID', { cause })
-  }
+  return manifest
 }
 
 /**
@@ -319,18 +323,31 @@ function compactJson(value: JsonValue): string {
   return text.length > 200 ? `${text.slice(0, 199)}…` : text
 }
 
+/** Variables substituted into patch files after they are read. */
+interface PatchVariables {
+  /** Absolute coridis home directory. */
+  readonly home: string
+  /** Absolute working directory. */
+  readonly cwd: string
+}
+
 /** Read and parse one patch file into a layer. */
-async function readLayer(path: string, source: string): Promise<PatchLayer> {
+async function readLayer(path: string, source: string, variables: PatchVariables): Promise<PatchLayer> {
   let text: string
   try {
     text = await readFile(path, 'utf8')
   } catch (cause) {
     throw new HarnessError(`cannot read patch: ${path}`, 'BOOT_PATCH_MISSING', { cause })
   }
+  // Only these two values are runtime-dependent. Plain string replacement
+  // keeps the file YAML rather than evaluating it.
+  text = text
+    .split('${CORIDIS_HOME}').join(variables.home)
+    .split('${CWD}').join(variables.cwd)
 
   let parsed: unknown
   try {
-    parsed = parseYaml(text, { customTags: [JS_TAG] })
+    parsed = parseYaml(text)
   } catch (cause) {
     throw new HarnessError(`invalid patch yaml: ${path}`, 'BOOT_PATCH_INVALID', { cause })
   }
@@ -340,32 +357,6 @@ async function readLayer(path: string, source: string): Promise<PatchLayer> {
     throw new HarnessError(`patch must be a list of operations: ${path}`, 'BOOT_PATCH_INVALID')
   }
   return { source, operations: parsed as PatchOperation[] }
-}
-
-/**
- * `!!js` scalar support: manifests use it for values only the runtime knows,
- * such as the session directory and the working directory. Evaluation is
- * confined to the expression itself; a failure keeps the source text so the
- * dump still shows what the file said.
- */
-const JS_TAG: ScalarTag = {
-  tag: 'tag:yaml.org,2002:js',
-  resolve(source: string): JsonValue {
-    try {
-      // eslint-disable-next-line no-new-func
-      const evaluate = new Function('coridisHomePath', 'process', `"use strict"; return (${source});`)
-      const value: unknown = evaluate(coridisHomePath, process)
-      if (value === undefined) return source
-      return JSON.parse(JSON.stringify(value)) as JsonValue
-    } catch {
-      return source
-    }
-  },
-}
-
-/** The `coridisHomePath(...)` helper available to `!!js` expressions. */
-function coridisHomePath(...segments: string[]): string {
-  return join(homedir(), '.coridis', ...segments)
 }
 
 /** Validate and narrow the `coridis.profile` block. */

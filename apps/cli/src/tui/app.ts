@@ -7,7 +7,6 @@
 
 import { emitKeypressEvents } from 'node:readline'
 import type { Key } from 'node:readline'
-import { createMockChatSource } from './chat.ts'
 import { crawlPage } from '../boot.ts'
 import type { ChatEvent, ChatMessage, ChatSource, PresetSwitch, ToolOutcome } from './chat.ts'
 import { CONSOLE_COMMANDS, HELP_EXTRA, commandFailure, runConsoleCommand } from './console.ts'
@@ -34,8 +33,8 @@ export interface TuiOptions {
   prompt?: string
   /** Active profile, shown in the frame meta. */
   profile?: string
-  /** Override the conversation source; defaults to the local mock. */
-  source?: ChatSource
+  /** Conversation source; the CLI selects it before starting the view. */
+  source: ChatSource
 }
 
 /**
@@ -71,7 +70,7 @@ const PASTE_END = '\x1b[201~'
  * Enter the interactive view. Resolves when the user quits.
  * @param options - startup prompt, profile, and conversation source.
  */
-export function runTui(options: TuiOptions = {}): Promise<void> {
+export function runTui(options: TuiOptions): Promise<void> {
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
     return Promise.reject(new Error('交互界面需要 TTY（stdin/stdout 不是终端）'))
   }
@@ -160,7 +159,7 @@ export class Tui {
     this.finish = finish
     this.input = streams?.input ?? process.stdin
     this.output = streams?.output ?? process.stdout
-    this.source = options.source ?? createMockChatSource()
+    this.source = options.source
     this.profile = options.profile ?? 'cli'
     this.date = today()
     this.screen = options.prompt === undefined ? 'splash' : 'chat'

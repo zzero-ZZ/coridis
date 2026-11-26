@@ -5,6 +5,8 @@
  * @module @coridis/util
  */
 
+import { readFile } from 'node:fs/promises'
+
 declare const brand: unique symbol
 
 /** A string with a nominal identity, so ids of different domains never mix. */
@@ -49,6 +51,19 @@ export class HarnessError extends Error {
   constructor(message: string, readonly code: string, options?: ErrorOptions) {
     super(message, options)
     this.name = 'HarnessError'
+  }
+}
+
+/**
+ * Read and parse one JSON file. A missing file, unreadable path, or malformed
+ * document all read as `undefined`; callers validate the shape they need.
+ * @param file - path or file URL.
+ */
+export async function readJson<T>(file: string | URL): Promise<T | undefined> {
+  try {
+    return JSON.parse(await readFile(file, 'utf8')) as T
+  } catch {
+    return undefined
   }
 }
 

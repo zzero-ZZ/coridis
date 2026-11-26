@@ -8,8 +8,9 @@
  * @module @coridis/web-fetch-http/auth
  */
 
-import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { readJson } from '@coridis/util'
 
 /** One saved cookie jar entry. */
 export interface CookieRecord {
@@ -26,16 +27,8 @@ export interface CookieRecord {
  */
 export async function readCookie(directory: string, host: string): Promise<string | undefined> {
   if (directory === '') return undefined
-  const text = await readFile(join(directory, `${host}.json`), 'utf8').catch(() => undefined)
-  if (text === undefined) return undefined
-
-  let record: unknown
-  try {
-    record = JSON.parse(text)
-  } catch {
-    return undefined
-  }
-  if (record === null || typeof record !== 'object') return undefined
+  const record = await readJson<unknown>(join(directory, `${host}.json`))
+  if (record === null || record === undefined || typeof record !== 'object') return undefined
   const { host: storedHost, cookie } = record as { host?: unknown; cookie?: unknown }
   if (storedHost !== host || typeof cookie !== 'string') return undefined
 

@@ -151,13 +151,11 @@ turn/end
 
 ## 6. 组装：profile / bundle / patch
 
-启动过程分四层，后层覆盖前层：
+启动过程分两层，后层覆盖前层：
 
 ```
 bundle 顺序（apps/cli/package.json 的 coridis.profile.bundles）
-  → profiles/<name>/cordis.patch.yml
-    → ~/.coridis/cordis.patch.yml
-      → --patch <file>
+  → ~/.coridis/cordis.patch.yml
 ```
 
 - **bundle**：`package.json` 里的 `"coridis": {"bundle": {"patch": "./cordis.patch.yml"}}`
@@ -165,6 +163,9 @@ bundle 顺序（apps/cli/package.json 的 coridis.profile.bundles）
 - **profile**：应用包里的 `"coridis": {"profile": {"bundles": [...]}}` 声明组合顺序。
 - **patch**：YAML 列表，每项要么 `- insert: [...]` 新增行，要么用 `id` 定位已有行并替换其
   **整个** `config`。不做深合并，避免"以为改了一个字段，其实继承了另一半"的问题。
+- **只读两层**：`profiles/<name>/cordis.patch.yml`、profile 包声明的 `patch` 与 `--patch`
+  都会让启动直接报错，不会被静默忽略。文件里只支持 `${CORIDIS_HOME}` 与 `${CWD}`
+  两个占位符，在读入后做字符串替换；不再执行 `!!js`。
 
 每个插件行有稳定的 `id`（例如 `web-search-tavily`）。替换提供者时，用户只改这一行：
 

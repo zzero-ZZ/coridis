@@ -6,6 +6,7 @@
  */
 
 import { Context } from 'cordis'
+import { HarnessError } from '@coridis/util'
 import { createWebFetchTool, createWebSearchTool } from '@coridis/tool-web'
 import type { Config as ToolWebConfig } from '@coridis/tool-web'
 import WebRuntime from '@coridis/web'
@@ -290,22 +291,29 @@ export async function crawlPage(url: string, signal: AbortSignal): Promise<ToolO
   )
 }
 
-/** Pick the real route when a credential exists, otherwise the offline mock. */
-export async function selectChatSource(): Promise<ChatSource> {
-  if (llmCredentialsPresent()) {
-    const { createLlmChatSource } = await import('./tui/chat.ts')
-    // An explicit endpoint wins, so a gateway or a local stub can stand in for
-    // the hosted route without touching the defaults here.
-    const baseURL = process.env.CORIDIS_LLM_BASE_URL
-    const model = process.env.CORIDIS_LLM_MODEL
-    return await createLlmChatSource({
-      ...(baseURL === undefined || baseURL === '' ? {} : { baseURL }),
-      ...(model === undefined || model === '' ? {} : { model }),
-    })
+/**
+ * Pick the model route. The offline mock is opt-in via `--mock`; without a
+ * credential the CLI fails instead of answering from a scripted source.
+ * @param mock - use the offline scripted source.
+ */
+export async function selectChatSource(mock: boolean = false): Promise<ChatSource> {
+  if (mock) {
+    const { createMockChatSource } = await import('./tui/chat.ts')
+    return createMockChatSource()
   }
-  const { createMockChatSource } = await import('./tui/chat.ts')
-  process.stderr.write(
-    `${DEFAULT_KEY_ENV} 未设置（可在仓库根目录 .env 中填写），回退到模拟源\n`,
-  )
-  return createMockChatSource()
+  if (!llmCredentialsPresent()) {
+    throw new HarnessError(
+      `未找到 ${DEFAULT_KEY_ENV}（写入仓库根目录 .env，或加 --mock 使用离线模拟）`,
+      'CLI_NO_CREDENTIAL',
+    )
+  }
+  const { createLlmChatSource } = await import('./tui/chat.ts')
+  // An explicit endpoint wins, so a gateway or a local stub can stand in for
+  // the hosted route without touching the defaults here.
+  const baseURL = process.env.CORIDIS_LLM_BASE_URL
+  const model = process.env.CORIDIS_LLM_MODEL
+  return await createLlmChatSource({
+    ...(baseURL === undefined || baseURL === '' ? {} : { baseURL }),
+    ...(model === undefined || model === '' ? {} : { model }),
+  })
 }

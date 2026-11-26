@@ -513,11 +513,11 @@ function failure(message: string): ToolOutcome {
 }
 
 /* ------------------------------------------------------------------------- *
- * Offline mock. Kept so the interface can be demonstrated without a key or a
- * network, and so the view has something to render if the route fails.
+ * Offline mock. Kept so the interface can be demonstrated with `--mock`,
+ * without a key or a network.
  * ------------------------------------------------------------------------- */
 
-/** Build the mock source used when no credential is configured. */
+/** Build the offline source selected by `--mock`. */
 export function createMockChatSource(): ChatSource {
   return {
     label: 'mock · seed',
