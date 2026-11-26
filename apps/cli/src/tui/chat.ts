@@ -11,10 +11,10 @@ import { join } from 'node:path'
 import type { Context } from 'cordis'
 import { AnthropicAdapter } from '@coridis/providers/anthropic'
 import { OpenAiCompatibleAdapter } from '@coridis/providers/openai'
-import { createAssistantMessage, createToolResultMessage } from '@deepseek-ai/dsh-llm'
-import type { GenerateOptions, ToolCallBlock } from '@deepseek-ai/dsh-llm'
+import { createAssistantMessage, createToolResultMessage } from '@coridis/core/llm'
+import type { GenerateOptions, ToolCallBlock } from '@coridis/core/llm'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import type { ToolDefinition, ToolExecutionResult } from '@deepseek-ai/dsh-tools'
+import type { ToolDefinition, ToolExecutionResult } from '@coridis/core/tools'
 import {
   DEFAULT_BASE_URL,
   DEFAULT_KEY_ENV,

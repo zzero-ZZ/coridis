@@ -7,8 +7,8 @@
 
 import type { Context } from 'cordis'
 import z from 'schemastery'
-import type {} from '@deepseek-ai/dsh-system-prompt'
-import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
+import type {} from '@coridis/core/system-prompt'
+import type { ToolDefinition, ToolRunContext } from '@coridis/core/tools'
 import { htmlToText, truncate } from './index.ts'
 import type { FreshnessWindow, WebFetchResult } from './index.ts'
 

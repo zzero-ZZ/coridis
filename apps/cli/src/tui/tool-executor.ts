@@ -9,8 +9,8 @@
  * call in model order, and the CLI never advertises concurrency to the loop.
  */
 
-import type { ContentBlock, ToolCallBlock } from '@deepseek-ai/dsh-llm'
-import { projectToolSchema } from '@deepseek-ai/dsh-tools'
+import type { ContentBlock, ToolCallBlock } from '@coridis/core/llm'
+import { projectToolSchema } from '@coridis/core/tools'
 import type {
   ToolBatchInput,
   ToolBatchResult,
@@ -20,7 +20,7 @@ import type {
   ToolExecutionToken,
   ToolExecutor,
   ToolRunContext,
-} from '@deepseek-ai/dsh-tools'
+} from '@coridis/core/tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { clipText } from './text.ts'
 

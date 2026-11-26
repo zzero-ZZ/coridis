@@ -10,8 +10,8 @@
 
 import type { Context } from 'cordis'
 import z from 'schemastery'
-import { LlmAdapter, ToolCallId } from '@deepseek-ai/dsh-llm'
-import type { ContentBlock, GenerateOptions, StreamChunk, TokenUsage } from '@deepseek-ai/dsh-llm'
+import { LlmAdapter, ToolCallId } from '@coridis/core/llm'
+import type { ContentBlock, GenerateOptions, StreamChunk, TokenUsage } from '@coridis/core/llm'
 import { ConfigSchema as makeConfigSchema, apply as register, textOf } from './shared.ts'
 import type { Config as BaseConfig } from './shared.ts'
 

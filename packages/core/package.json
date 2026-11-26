@@ -25,6 +25,10 @@
       "types": "./preset/index.ts",
       "default": "./preset/index.ts"
     },
+    "./scope": {
+      "types": "./scope/index.ts",
+      "default": "./scope/index.ts"
+    },
     "./package.json": "./package.json"
   },
   "dependencies": {

@@ -8,6 +8,7 @@
       "@coridis/core/system-prompt": ["./packages/core/system-prompt/index.ts"],
       "@coridis/core/tools": ["./packages/core/tools/index.ts"],
       "@coridis/core/preset": ["./packages/core/preset/index.ts"],
+      "@coridis/core/scope": ["./packages/core/scope/index.ts"],
       "@coridis/providers": ["./packages/plugins/providers/src/index.ts"],
       "@coridis/providers/*": ["./packages/plugins/providers/src/*.ts"],
       "@coridis/web": ["./packages/plugins/web/src/index.ts"],

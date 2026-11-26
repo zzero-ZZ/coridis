@@ -7,7 +7,7 @@
 
 import type { Context } from 'cordis'
 import z from 'schemastery'
-import type { ContentBlock, LlmAdapter } from '@deepseek-ai/dsh-llm'
+import type { ContentBlock, LlmAdapter } from '@coridis/core/llm'
 
 /** One validated config field; `z.any()` is the loosest member type. */
 const anyField = z.any<any>()

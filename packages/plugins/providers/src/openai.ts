@@ -8,8 +8,8 @@
  */
 
 import type { Context } from 'cordis'
-import { LlmAdapter, ToolCallId } from '@deepseek-ai/dsh-llm'
-import type { ContentBlock, GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
+import { LlmAdapter, ToolCallId } from '@coridis/core/llm'
+import type { ContentBlock, GenerateOptions, StreamChunk } from '@coridis/core/llm'
 import { ConfigSchema as makeConfigSchema, apply as register, textOf } from './shared.ts'
 import type { Config } from './shared.ts'
 
