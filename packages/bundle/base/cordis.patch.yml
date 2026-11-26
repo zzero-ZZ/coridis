@@ -33,12 +33,6 @@
       # instantiate it. The CLI drives its own tool loop meanwhile.
       disabled: true
 
-    - id: fs
-      name: '@coridis/fs'
-      # Declared but not loaded until the fs spine exists; its providers still
-      # throw notImplemented.
-      disabled: true
-
     - id: web
       name: '@coridis/web'
       config:
@@ -67,13 +61,6 @@
         apiKeyEnv: ARK_API_KEY
         models:
           - doubao-seed-2-1-pro-260915
-
-    - id: fs-local
-      name: '@coridis/fs-local'
-      disabled: true
-      config:
-        root: !!js process.cwd()
-        allowAbsolute: false
 
     - id: web-fetch-http
       name: '@coridis/web-fetch-http'
@@ -119,13 +106,6 @@
 
     # ── consumers ────────────────────────────────────────────────────────────
     # Model-facing tools. They depend only on seam interfaces.
-    - id: tool-fs
-      name: '@coridis/tool-fs'
-      disabled: true
-      config:
-        read: true
-        readLimit: 2000
-
     - id: tool-web
       name: '@coridis/tool-web'
       config:
