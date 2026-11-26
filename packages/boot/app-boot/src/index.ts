@@ -21,9 +21,9 @@ import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { parse as parseYaml } from 'yaml'
 import type { ScalarTag } from 'yaml'
-import type { Context } from 'cordis'
+import { Context } from 'cordis'
 import type { JsonValue } from '@coridis/util'
-import { HarnessError, notImplemented } from '@coridis/util'
+import { HarnessError } from '@coridis/util'
 
 /** Manifest field naming a bundle's patch file. */
 export const BUNDLE_FIELD = 'coridis.bundle'
@@ -118,10 +118,33 @@ export async function launch(options: BootOptions): Promise<Context | undefined>
     process.stdout.write(formatComposition(composed))
     return undefined
   }
-  // Turning rows into live plugins needs the cordis loader, which this profile
-  // does not depend on yet. Composition is the part `--dump-config` exposes, and
-  // it is the same path boot will take.
-  notImplemented(`app-boot.launch: loading ${composed.rows.length} composed rows`)
+  return await bootRows(composed.rows)
+}
+
+/**
+ * Load a composed row list into a fresh Cordis root. Disabled rows stay
+ * declared but are not imported; every other row is loaded by package name.
+ * The root is disposed when a row fails, so a half-booted profile cannot leak.
+ * @param rows - the final row list from {@link compose}.
+ * @returns the live Cordis root.
+ */
+export async function bootRows(rows: readonly ComposedRow[]): Promise<Context> {
+  const ctx = new Context()
+  try {
+    for (const row of rows) {
+      if (row.disabled === true) continue
+      const module = await import(row.name) as Record<string, unknown>
+      // Object plugins export both `apply` and `default`; the namespace carries
+      // `name`/`inject`, which a bare `apply` function would lose. Service
+      // plugins export only the class as `default`.
+      const plugin = typeof module['apply'] === 'function' ? module : module['default'] ?? module
+      await ctx.plugin(plugin as never, row.config as never)
+    }
+    return ctx
+  } catch (error) {
+    await ctx.fiber.dispose()
+    throw error
+  }
 }
 
 /**

@@ -30,7 +30,6 @@
     "@coridis/llm-openai": "*",
     "@coridis/session": "*",
     "@coridis/system-prompt": "*",
-    "@coridis/tool-executor-native": "*",
     "@coridis/tool-fs": "*",
     "@coridis/tool-web": "*",
     "@coridis/tools": "*",

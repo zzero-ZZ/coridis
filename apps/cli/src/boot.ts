@@ -1,0 +1,311 @@
+/**
+ * The CLI's assembly layer: profile-independent wiring for web access, tool
+ * scopes, presets, and the model route. The TUI in `tui/chat.ts` consumes these
+ * helpers and keeps only the conversation loop.
+ * @module @coridis/cli/boot
+ */
+
+import { Context } from 'cordis'
+import { createWebFetchTool, createWebSearchTool } from '@coridis/tool-web'
+import type { Config as ToolWebConfig } from '@coridis/tool-web'
+import WebRuntime from '@coridis/web'
+import * as HttpFetchPlugin from '@coridis/web-fetch-http'
+import * as ChainPlugin from '@coridis/web-search-chain'
+import ToolsService from '@deepseek-ai/dsh-tools'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import { createScope } from '@deepseek-ai/dsh-scope'
+import type { ScopeKey } from '@deepseek-ai/dsh-scope'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import { ToolCallId } from '@deepseek-ai/dsh-llm'
+import type { ToolSchema } from '@deepseek-ai/dsh-llm'
+import { authDirectory } from './auth.ts'
+import { DEFAULT_PRESET_NAME, resolvePreset } from './tui/preset.ts'
+import type { AgentPreset } from './tui/preset.ts'
+import type { ChatSource, ToolOutcome } from './tui/chat.ts'
+import { CliToolExecutor, withCliPresentation } from './tui/tool-executor.ts'
+
+/** Endpoint defaults for the model route. */
+export const DEFAULT_BASE_URL = 'https://api.deepseek.com/v1'
+export const DEFAULT_MODEL = 'deepseek-chat'
+export const DEFAULT_KEY_ENV = 'DEEPSEEK_API_KEY'
+
+/** Some sites reject non-browser agents outright; the fetch tool reads pages. */
+export const BROWSER_USER_AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 '
+  + '(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
+
+/**
+ * Sources kept after the providers are merged. Wider than a single backend's
+ * top eight so both news rows and community rows survive the cut; the model
+ * still only reads the handful it fetches.
+ */
+const DEFAULT_SEARCH_RESULTS = 12
+/** Per-page ceiling handed to the fetch tool; keeps a page from flooding context. */
+const DEFAULT_FETCH_BYTES = 200_000
+
+/** Bounds shared by both web tools. */
+export const WEB_TOOL_CONFIG: Required<ToolWebConfig> = {
+  search: true,
+  fetch: true,
+  searchMaxResults: DEFAULT_SEARCH_RESULTS,
+  fetchMaxBytes: DEFAULT_FETCH_BYTES,
+}
+
+/** Whether the configured credential is present, so callers can fall back. */
+export function llmCredentialsPresent(apiKeyEnv: string = DEFAULT_KEY_ENV): boolean {
+  const value = process.env[apiKeyEnv]
+  return value !== undefined && value !== ''
+}
+
+/**
+ * Mount the CLI's web stack: the chain as the single search provider, plus the
+ * local HTTP fetch. Mounting the chain's children individually as well would
+ * leave five usable search providers and make `ctx.web` selection ambiguous.
+ *
+ * The order comes from the preset, so news and default can disagree about
+ * which backend reads a Chinese question best without a second web stack.
+ */
+export async function createWebContext(order: readonly string[]): Promise<Context> {
+  const ctx = new Context()
+  await ctx.plugin(WebRuntime, { searchProvider: 'chain', fetchProvider: 'http' })
+  await ctx.plugin(HttpFetchPlugin, {
+    timeoutMs: 30_000,
+    maxBytes: 1_000_000,
+    userAgent: BROWSER_USER_AGENT,
+    authDir: authDirectory(),
+  })
+  await ctx.plugin(ChainPlugin, { order: [...order], providers: {} })
+  return ctx
+}
+
+/** The two web tools bound to one web context, keyed by tool name. */
+export function createTools(web: Context): Map<string, ToolDefinition> {
+  const available = new Map<string, ToolDefinition>()
+  for (const tool of [
+    // Local presentation keeps the status line's wording here; tool-web keeps
+    // owning the model contract.
+    withCliPresentation(createWebSearchTool(web, WEB_TOOL_CONFIG)),
+    withCliPresentation(createWebFetchTool(web, WEB_TOOL_CONFIG)),
+  ]) {
+    available.set(tool.name, tool)
+  }
+  return available
+}
+
+let manualFetchContext: Promise<Context> | undefined
+
+/**
+ * Fetch-only stack for `/fetch`. It skips the search chain on purpose: reading
+ * one URL the user supplied needs no search credential, and mounting providers
+ * that cannot be selected would only cost startup time.
+ */
+export function fetchContext(): Promise<Context> {
+  manualFetchContext ??= (async () => {
+    const ctx = new Context()
+    await ctx.plugin(WebRuntime, { fetchProvider: 'http' })
+    await ctx.plugin(HttpFetchPlugin, {
+      timeoutMs: 30_000,
+      maxBytes: 1_000_000,
+      userAgent: BROWSER_USER_AGENT,
+      authDir: authDirectory(),
+    })
+    return ctx
+  })().catch((error: unknown) => {
+    // Let the next `/fetch` retry instead of caching a failed setup forever.
+    manualFetchContext = undefined
+    throw error
+  })
+  return manualFetchContext
+}
+
+/**
+ * Whether to advertise the web tools. The chain's keyless scrapers report
+ * themselves available, so their presence is not proof that search works; the
+ * CLI only enables tools when at least one keyed backend is configured.
+ */
+function searchConfigured(): boolean {
+  return llmCredentialsPresent(DEFAULT_KEY_ENV) || llmCredentialsPresent('TAVILY_API_KEY')
+}
+
+/**
+ * Core's registry lives on the fiber that mounts it, and a plain `createScope`
+ * child cannot see a sibling fiber's services. This empty plugin declares the
+ * dependency, so its injected store is inherited by the preset scopes created
+ * below it — the scopes can then register and execute through `ctx.tools`.
+ */
+const ScopeServices = {
+  name: 'coridis.preset-services',
+  inject: ['tools'],
+  apply() {},
+}
+
+/**
+ * One web stack plus the services host its preset scopes bind to. A preset
+ * switch rebuilds this because the chain's try order is part of the preset; a
+ * caller-supplied web context (tests, embedded use) is shared and never owned.
+ */
+export interface PresetStack {
+  readonly web?: Context
+  readonly services?: Context
+  readonly available: ReadonlyMap<string, ToolDefinition>
+  /** True when this stack created `web` and must dispose it on switch. */
+  readonly owned: boolean
+}
+
+/**
+ * One mounted preset. The preset scope owns the tools and the executor; the
+ * agent scope sits below it (`bindScopeParent`), so a later per-agent override
+ * can shadow the preset without editing it.
+ */
+export interface ActivePreset {
+  readonly preset: AgentPreset
+  readonly tools: readonly ToolDefinition[]
+  readonly byName: ReadonlyMap<string, ToolDefinition>
+  readonly schemas: readonly ToolSchema[]
+  readonly stack: PresetStack
+  readonly agentKey?: Agent
+  readonly agent?: ReturnType<typeof createScope>
+  readonly container?: ReturnType<typeof createScope>
+}
+
+/** Mount the services every preset scope needs; returns the injection host. */
+export async function mountServices(ctx: Context): Promise<Context> {
+  // ToolsService injects systemPrompt; the CLI does not assemble a prompt, but
+  // the registry still requires the provider to exist.
+  await ctx.plugin(SystemPrompt, {})
+  await ctx.plugin(ToolsService)
+  return ctx.plugin(ScopeServices).ctx
+}
+
+/**
+ * Build the web stack one preset runs on. The chain order is fixed at mount
+ * time, so a preset with a different order needs its own context; the old one
+ * is disposed on switch.
+ */
+export async function createStack(
+  preset: AgentPreset,
+  shared: PresetStack | undefined,
+): Promise<PresetStack> {
+  if (shared !== undefined) return shared
+  if (!searchConfigured()) return { available: new Map(), owned: false }
+  const web = await createWebContext(preset.searchOrder)
+  try {
+    return { web, services: await mountServices(web), available: createTools(web), owned: true }
+  } catch (error) {
+    // A half-mounted context would keep providers alive for nothing.
+    await web.fiber.dispose()
+    throw error
+  }
+}
+
+/** Compose one preset's allowlist into scopes; no I/O, safe to call per switch. */
+export function activatePreset(preset: AgentPreset, stack: PresetStack): ActivePreset {
+  const tools = preset.tools
+    .map(name => stack.available.get(name))
+    .filter((tool): tool is ToolDefinition => tool !== undefined)
+  const byName = new Map(tools.map(tool => [tool.name, tool]))
+  // Without `ctx.web` there is no registry to bind: the preset still names a
+  // mode, but every tool is unavailable.
+  if (stack.services === undefined) return { preset, tools: [], byName, schemas: [], stack }
+
+  const containerKey: ScopeKey = {}
+  const container = createScope(stack.services, containerKey)
+  for (const tool of tools) container.ctx.tools.register(tool)
+  // An empty executor still marks the scope as composed, so a stray call fails
+  // as "unknown tool" instead of reaching another preset's executor.
+  container.ctx.tools.setExecutor(new CliToolExecutor(byName))
+
+  // `execute()` types its routing key as `Agent`, but selection only needs the
+  // object identity `scopeChainOf` walks; this CLI loop has no registry Agent.
+  const agentKey = {} as Agent
+  const agent = createScope(stack.services, agentKey, { parent: containerKey })
+  return {
+    preset,
+    tools,
+    byName,
+    schemas: stack.services.tools.schemas(agentKey),
+    stack,
+    agentKey,
+    agent,
+    container,
+  }
+}
+
+/** Release the previous composition before the next one becomes visible. */
+export async function disposePreset(active: ActivePreset): Promise<void> {
+  await active.agent?.dispose()
+  await active.container?.dispose()
+  if (active.stack.owned) await active.stack.web?.fiber.dispose()
+}
+
+/** Build the caller-supplied stack once, so every preset shares it. */
+export async function createSharedStack(web: Context | undefined): Promise<PresetStack | undefined> {
+  if (web === undefined) return undefined
+  return {
+    web,
+    services: await mountServices(web),
+    available: createTools(web),
+    owned: false,
+  }
+}
+
+/** Resolve and mount the initial preset for a fresh chat source. */
+export async function openPreset(
+  name: string | undefined,
+  shared: PresetStack | undefined,
+): Promise<ActivePreset> {
+  const initial = await resolvePreset(name ?? DEFAULT_PRESET_NAME)
+  return activatePreset(initial.preset, await createStack(initial.preset, shared))
+}
+
+/**
+ * Replace the mounted preset. The next composition is built before the old one
+ * is released, so a failed switch leaves the caller's current preset intact.
+ */
+export async function switchPreset(
+  current: ActivePreset,
+  shared: PresetStack | undefined,
+  name: string,
+): Promise<{ next: ActivePreset; problem?: string }> {
+  const resolved = await resolvePreset(name)
+  const next = activatePreset(resolved.preset, await createStack(resolved.preset, shared))
+  await disposePreset(current)
+  return { next, ...(resolved.problem === undefined ? {} : { problem: resolved.problem }) }
+}
+
+/**
+ * Fetch one URL on the user's behalf, without involving the model. It runs the
+ * same `web_fetch` tool body as a model call, so the page lands in the same
+ * `output/<date>/` folder and `index.jsonl` as any other read.
+ */
+export async function crawlPage(url: string, signal: AbortSignal): Promise<ToolOutcome> {
+  const { executeTool } = await import('./tui/chat.ts')
+  const web = await fetchContext()
+  const tool = createWebFetchTool(web, WEB_TOOL_CONFIG)
+  return await executeTool(
+    new Map([[tool.name, tool]]),
+    { id: ToolCallId('cli-fetch'), name: tool.name, arguments: JSON.stringify({ url }) },
+    signal,
+    { saveSuspicious: true },
+  )
+}
+
+/** Pick the real route when a credential exists, otherwise the offline mock. */
+export async function selectChatSource(): Promise<ChatSource> {
+  if (llmCredentialsPresent()) {
+    const { createLlmChatSource } = await import('./tui/chat.ts')
+    // An explicit endpoint wins, so a gateway or a local stub can stand in for
+    // the hosted route without touching the defaults here.
+    const baseURL = process.env.CORIDIS_LLM_BASE_URL
+    const model = process.env.CORIDIS_LLM_MODEL
+    return await createLlmChatSource({
+      ...(baseURL === undefined || baseURL === '' ? {} : { baseURL }),
+      ...(model === undefined || model === '' ? {} : { model }),
+    })
+  }
+  const { createMockChatSource } = await import('./tui/chat.ts')
+  process.stderr.write(
+    `${DEFAULT_KEY_ENV} 未设置（可在仓库根目录 .env 中填写），回退到模拟源\n`,
+  )
+  return createMockChatSource()
+}

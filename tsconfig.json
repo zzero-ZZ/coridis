@@ -3,6 +3,12 @@
   "compilerOptions": {
     "paths": {
       "@coridis/util": ["./packages/util/util/src/index.ts"],
+      "@coridis/agent": ["./packages/core/agent/src/index.ts"],
+      "@coridis/agent-loop": ["./packages/core/agent-loop/src/index.ts"],
+      "@coridis/llm": ["./packages/core/llm/src/index.ts"],
+      "@coridis/session": ["./packages/core/session/src/index.ts"],
+      "@coridis/system-prompt": ["./packages/core/system-prompt/src/index.ts"],
+      "@coridis/tools": ["./packages/core/tools/src/index.ts"],
       "@coridis/llm-openai": ["./packages/llm/llm-openai/src/index.ts"],
       "@coridis/llm-doubao": ["./packages/llm/llm-doubao/src/index.ts"],
       "@coridis/llm-anthropic": ["./packages/llm/llm-anthropic/src/index.ts"],
@@ -49,6 +55,5 @@
       "@deepseek-ai/dsh-util-values/*": ["./src/core/util-values/*.ts"]
     }
   },
-  "include": ["packages/**/src/**/*.ts", "apps/**/src/**/*.ts", "src/core/**/*.ts"],
-  "exclude": ["packages/core/**"]
+  "include": ["packages/**/src/**/*.ts", "apps/**/src/**/*.ts", "src/core/**/*.ts"]
 }

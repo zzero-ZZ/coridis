@@ -7,9 +7,9 @@
 import { readFileSync } from 'node:fs'
 import { launch } from '@coridis/app-boot'
 import { runAuthCommand } from './auth.ts'
+import { selectChatSource } from './boot.ts'
 import { loadDotEnv } from './env.ts'
 import { runTui } from './tui/app.ts'
-import { selectChatSource } from './tui/chat.ts'
 import type { ChatSource } from './tui/chat.ts'
 
 /** Parsed command line. */

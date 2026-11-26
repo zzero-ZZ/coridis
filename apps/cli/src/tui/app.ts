@@ -7,7 +7,8 @@
 
 import { emitKeypressEvents } from 'node:readline'
 import type { Key } from 'node:readline'
-import { createMockChatSource, crawlPage } from './chat.ts'
+import { createMockChatSource } from './chat.ts'
+import { crawlPage } from '../boot.ts'
 import type { ChatEvent, ChatMessage, ChatSource, PresetSwitch, ToolOutcome } from './chat.ts'
 import { CONSOLE_COMMANDS, HELP_EXTRA, commandFailure, runConsoleCommand } from './console.ts'
 import type { ConsoleHost } from './console.ts'

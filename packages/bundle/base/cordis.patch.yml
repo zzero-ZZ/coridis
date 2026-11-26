@@ -12,19 +12,12 @@
     # Service definitions. Each owns a ctx.<key> and never imports a provider.
     - id: llm
       name: '@coridis/llm'
-      config:
-        provider: openai-compatible
-        model: deepseek-chat
 
     - id: session
       name: '@coridis/session'
-      config:
-        root: !!js coridisHomePath('sessions')
 
     - id: tools
       name: '@coridis/tools'
-      config:
-        maxConcurrency: 4
 
     - id: system-prompt
       name: '@coridis/system-prompt'
@@ -35,9 +28,16 @@
 
     - id: agent
       name: '@coridis/agent'
+      # Declared but not loaded: the vendored upstream imports `FiberState`,
+      # which the installed cordis exposes only as a const enum, so tsx cannot
+      # instantiate it. The CLI drives its own tool loop meanwhile.
+      disabled: true
 
     - id: fs
       name: '@coridis/fs'
+      # Declared but not loaded until the fs spine exists; its providers still
+      # throw notImplemented.
+      disabled: true
 
     - id: web
       name: '@coridis/web'
@@ -70,6 +70,7 @@
 
     - id: fs-local
       name: '@coridis/fs-local'
+      disabled: true
       config:
         root: !!js process.cwd()
         allowAbsolute: false
@@ -120,6 +121,7 @@
     # Model-facing tools. They depend only on seam interfaces.
     - id: tool-fs
       name: '@coridis/tool-fs'
+      disabled: true
       config:
         read: true
         readLimit: 2000
@@ -133,15 +135,12 @@
         fetchMaxBytes: 200000
 
     # ── execution ────────────────────────────────────────────────────────────
-    - id: tool-executor-native
-      name: '@coridis/tool-executor-native'
-      config:
-        maxConcurrency: 4
-
     # The loop is a plugin like everything else; replacing this row replaces
     # the agent driver without touching any seam or tool.
     - id: agent-loop
       name: '@coridis/agent-loop'
+      # Same const-enum blocker as the `agent` row.
+      disabled: true
       config:
         agents: []
-        maxSteps: 50
+        maxParallelToolCalls: 4
