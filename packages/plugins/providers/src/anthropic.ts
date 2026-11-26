@@ -3,9 +3,9 @@
  * speaking the native `/v1/messages` SSE protocol, where tool calls arrive as
  * `tool_use` blocks rather than OpenAI's `tool_calls` deltas. This matters for
  * relays whose OpenAI-compatible shim flattens tool calls into plain text.
- * Lives at the `@coridis/llm-adapters/anthropic` subpath; the plugin face is
- * the pre-merge `@coridis/llm-anthropic` package unchanged.
- * @module @coridis/llm-adapters/anthropic
+ * Lives at the `@coridis/providers/anthropic` subpath; the plugin face is
+ * the pre-merge Anthropic adapter unchanged.
+ * @module @coridis/providers/anthropic
  */
 
 import type { Context } from 'cordis'

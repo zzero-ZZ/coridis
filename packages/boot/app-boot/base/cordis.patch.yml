@@ -35,7 +35,7 @@
     # ── providers ────────────────────────────────────────────────────────────
     # Service providers. Swapping one of these swaps the whole capability.
     - id: llm-openai
-      name: '@coridis/llm-adapters/openai'
+      name: '@coridis/providers/openai'
       config:
         provider: openai-compatible
         baseURL: https://api.deepseek.com/v1

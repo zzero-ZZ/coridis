@@ -2,9 +2,9 @@
  * OpenAI-compatible chat-completions adapter. Registers one route on `ctx.llm`
  * so any endpoint speaking the same wire protocol (OpenAI, DeepSeek, vLLM,
  * Ollama gateways) works without a second package. Lives at the
- * `@coridis/llm-adapters/openai` subpath; the plugin face is the pre-merge
- * `@coridis/llm-openai` package unchanged.
- * @module @coridis/llm-adapters/openai
+ * `@coridis/providers/openai` subpath; the plugin face is the pre-merge
+ * OpenAI-compatible adapter unchanged.
+ * @module @coridis/providers/openai
  */
 
 import type { Context } from 'cordis'

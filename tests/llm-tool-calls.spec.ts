@@ -15,7 +15,7 @@ import {
   createToolResultMessage,
 } from '@deepseek-ai/dsh-llm'
 import type { StreamChunk, ToolSchema } from '@deepseek-ai/dsh-llm'
-import { OpenAiCompatibleAdapter } from '@coridis/llm-adapters/openai'
+import { OpenAiCompatibleAdapter } from '@coridis/providers/openai'
 
 const KEY_ENV = 'CORIDIS_TEST_LLM_KEY'
 process.env[KEY_ENV] = 'test-key'

@@ -2,7 +2,7 @@
  * The boilerplate both wire dialects share: the config contract, the schema
  * factory, the generic registration, and text joining. Each adapter subpath
  * keeps only its dialect — the SSE parse loop and the wire projection.
- * @module @coridis/llm-adapters/shared
+ * @module @coridis/providers/shared
  */
 
 import type { Context } from 'cordis'

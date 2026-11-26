@@ -16,7 +16,7 @@ import {
   createToolResultMessage,
 } from '@deepseek-ai/dsh-llm'
 import type { StreamChunk, ToolSchema } from '@deepseek-ai/dsh-llm'
-import { AnthropicAdapter } from '@coridis/llm-adapters/anthropic'
+import { AnthropicAdapter } from '@coridis/providers/anthropic'
 
 const KEY_ENV = 'CORIDIS_TEST_ANTHROPIC_KEY'
 process.env[KEY_ENV] = 'test-key'

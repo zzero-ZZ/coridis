@@ -1,6 +1,6 @@
 packages:
-  # Single-level entries cover merged packages (packages/llm, later
-  # packages/web); domain dirs still nest their own packages underneath.
+  # Core and plugins are grouped one level down; the extra pattern also keeps
+  # apps and nested domain packages discoverable.
   - 'packages/*'
   - 'packages/*/*'
   - 'apps/*'
