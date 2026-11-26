@@ -18,7 +18,7 @@ import type { ChatSource } from '../apps/cli/src/tui/chat.ts'
 import { renderFrame } from '../apps/cli/src/tui/render.ts'
 import { displayWidth } from '../apps/cli/src/tui/text.ts'
 import {
-  frameLeftPad, headerHit, headerLabel, headerLabelRange, hitsHeader,
+  frameLeftPad, frameWidth, headerHit, headerLabel, headerLabelRange, headerModel, hitsHeader,
   hitsNewTopic, newTopicLabel, newTopicLabelRange, pickerIndexAt, pickerView,
 } from '../apps/cli/src/tui/picker.ts'
 import { listSessions, relativeTime, sessionRows, saveSession } from '../apps/cli/src/tui/sessions.ts'
@@ -523,6 +523,34 @@ test('the "new topic" label sits a fixed gap right of the session label', () => 
       assert.equal(hitsNewTopic(left + fresh.start, 2, count, cols), false)
     }
   }
+})
+
+test('a narrow header drops the new-topic label before it can overflow', () => {
+  const app = makeTui()
+  const view = { ...app.viewState(), savedSessions: 12 }
+  for (const cols of [20, 24, 28, 30, 32, 60]) {
+    const frame = renderFrame(view, { cols, rows: 10 })
+    for (const line of frame) {
+      assert.ok(displayWidth(plain(line)) <= cols, `a ${cols}-column frame stays inside the terminal`)
+    }
+    const left = frameLeftPad(cols)
+    const model = headerModel(12, frameWidth(cols))
+    const { start: sessionStart } = headerLabelRange(12)
+    assert.equal(hitsHeader(left + sessionStart, 1, 12, cols), true)
+    if (model.newWidth === 0) {
+      // The label is not drawn, so the old columns are dead space, not a
+      // hidden "new topic" button.
+      const { start } = newTopicLabelRange(12)
+      assert.equal(hitsNewTopic(left + start, 1, 12, cols), false)
+      assert.equal(headerHit(left + start, 1, 12, cols), undefined)
+    } else {
+      const { start } = newTopicLabelRange(12)
+      assert.equal(hitsNewTopic(left + start, 1, 12, cols), true)
+    }
+  }
+  assert.equal(headerModel(12, frameWidth(30)).newWidth, 0)
+  assert.ok(headerModel(12, frameWidth(32)).newWidth > 0)
+  app.stop()
 })
 
 test('the drawn header actually covers both labels', () => {

@@ -9,6 +9,7 @@ import { emitKeypressEvents } from 'node:readline'
 import type { Key } from 'node:readline'
 import { crawlPage } from '../boot.ts'
 import type { ChatEvent, ChatMessage, ChatSource, PresetSwitch, ToolOutcome } from './chat.ts'
+import { deliverCopy } from './clipboard.ts'
 import { CONSOLE_COMMANDS, HELP_EXTRA, commandFailure, runConsoleCommand } from './console.ts'
 import type { ConsoleHost } from './console.ts'
 import { redirectConsoleToFile } from './log.ts'
@@ -24,8 +25,10 @@ import {
 import type { PickerState } from './picker.ts'
 import { KEPT, deleteSession, listSessions, loadSession, newSessionId, saveSession, sessionRows } from './sessions.ts'
 import type { SessionEventRecord, SessionRow } from './sessions.ts'
-import { renderFrame, SWEEP_INTERVAL_MS } from './render.ts'
-import type { Block, PickerRow, Screen, Status, ViewState } from './render.ts'
+import { chatLayout, historyLines, renderFrame, SWEEP_INTERVAL_MS } from './render.ts'
+import type { Block, ChatLayout, PickerRow, Row, Screen, Status, ViewState } from './render.ts'
+import { selectionIsEmpty, selectionText } from './selection.ts'
+import type { Point, Selection } from './selection.ts'
 import { RESET, t } from './theme.ts'
 
 export interface TuiOptions {
@@ -58,8 +61,9 @@ const HELP = [
   '会话列表里按 d 两次删除选中会话（Esc 取消）',
   '点击顶部「＋新话题」或按 Ctrl+N  开新话题（保留当前 preset）',
   '↑ ↓ 翻阅输入历史',
-  '鼠标滚轮 / PageUp / PageDown  翻看历史（按住 Shift 拖选可复制文本）',
-  'Esc 中止正在生成的回复；生成中 Ctrl+C 也是中止',
+  '左键拖选对话文本，Ctrl+C 或右键复制；拖到上下边界会继续滚动',
+  '滚轮 / PageUp / PageDown  翻看历史；拖选中滚轮可继续扩大选区',
+  'Esc 取消选区或中止正在生成的回复；生成中 Ctrl+C 也是中止',
 ].join('\n')
 
 /** Bracketed paste markers: the terminal wraps pasted text so it can be told apart from typing. */
@@ -121,6 +125,12 @@ export class Tui {
   private status: Status = { kind: 'idle' }
   private spinner = 0
   private scroll = 0
+  /** Mouse selection over the transcript, in content coordinates. */
+  private selection: Selection | null = null
+  /** True between a left press in the transcript and its release. */
+  private selecting = false
+  /** Copy feedback shown in the status hint until the next action. */
+  private clipboardNotice: string | null = null
   /** Parses mouse reports, including ones split across stdin chunks. */
   private readonly mouse = new MouseInput()
   /** Set while the current stdin chunk is a mouse report or paste; see `onStdinData`. */
@@ -231,7 +241,12 @@ export class Tui {
   }
 
   private readonly onResize = (): void => {
-    // The new geometry may leave stale rows behind; force a full repaint.
+    // Rewrapping changes every line/cell coordinate, so a selection taken at
+    // the old geometry cannot be mapped onto the new one. Drop it, clamp the
+    // scroll to the reflowed transcript, and force a full repaint.
+    this.selection = null
+    this.selecting = false
+    this.scroll = this.clampedScroll()
     this.lastFrame = null
     this.render()
   }
@@ -290,9 +305,9 @@ export class Tui {
   }
 
   /**
-   * Consume SGR reports in a chunk. Clicks and drags count as consumed so their
-   * bytes never reach the composer; the wheel scrolls the conversation, or
-   * moves the picker selection while the picker is open.
+   * Consume SGR/X10 reports in a chunk. Clicks and drags count as consumed so
+   * their bytes never reach the composer; the wheel scrolls the conversation,
+   * or moves the picker selection while the picker is open.
    */
   private handleMouse(text: string): MouseFeed {
     const report = this.mouse.feed(text)
@@ -305,7 +320,13 @@ export class Tui {
         return report
       }
       if (this.screen === 'chat') {
-        this.scroll = Math.max(0, this.scroll + report.scrollDelta)
+        this.scrollBy(report.scrollDelta)
+        // While the left button is held, a wheel is a way to extend the
+        // selection past the visible box: the focus follows the edge that
+        // just came into view.
+        if (this.selecting && this.selection !== null) {
+          this.extendSelection(report.scrollDelta > 0 ? 'top' : 'bottom')
+        }
         this.render()
       }
     }
@@ -313,16 +334,16 @@ export class Tui {
   }
 
   /**
-   * Route one decoded report. Only left-button presses act: the «会话» label
-   * opens the picker, «新话题» starts a fresh conversation, a picker row opens
-   * that session, and a click on either header label closes an open picker.
-   * Wheel movement is handled by the caller.
+   * Route one decoded report. Left presses act on the chrome (session label,
+   * new topic) or start a transcript selection; drags move the selection's
+   * focus and auto-scroll at the edges; releases end the drag; a right press
+   * copies the selection. Wheel movement is handled by the caller.
    */
   private onMouseEvent(event: MouseEvent): void {
-    if (event.kind !== 'press' || event.button !== 0) return
     const cols = this.output.columns ?? 80
     const count = this.savedSessions.length
     if (this.screen === 'picker') {
+      if (event.kind !== 'press' || event.button !== 0) return
       if (headerHit(event.x, event.y, count, cols) !== undefined) {
         this.closePicker()
         return
@@ -346,11 +367,180 @@ export class Tui {
       return
     }
     if (this.screen !== 'chat') return
-    // Text selection belongs to the terminal in the chat view; a click only
-    // ever opens the picker or starts a new topic, never a row.
-    const hit = headerHit(event.x, event.y, count, cols)
-    if (hit === 'sessions') void this.openPicker()
-    else if (hit === 'new') this.startNewTopic()
+    if (event.kind === 'press') {
+      this.clipboardNotice = null
+      if (event.button === 0) {
+        const layout = this.layout()
+        const inTranscript = event.y >= layout.historyTop
+          && event.y < layout.historyTop + layout.historyHeight
+        if (inTranscript && this.beginSelection(event.x, event.y)) return
+        this.selection = null
+        this.selecting = false
+        const hit = headerHit(event.x, event.y, count, cols)
+        if (hit === 'sessions') void this.openPicker()
+        else if (hit === 'new') this.startNewTopic()
+        else this.render()
+        return
+      }
+      // Button 2 is the right button. With mouse tracking on the terminal does
+      // not get to draw its own menu, so the app provides the useful action:
+      // copy whatever is selected.
+      if (event.button === 2 && this.selection !== null) void this.copySelection()
+      return
+    }
+
+    if (event.kind === 'move') {
+      // Buttons keep their low two bits while dragging; 0 is the left button.
+      if (this.selecting && (event.button & 3) === 0) this.dragSelection(event.x, event.y)
+      return
+    }
+
+    if (event.kind === 'release') {
+      if (!this.selecting) return
+      this.selecting = false
+      // A plain click (no drag) must not leave a one-cell highlight behind.
+      if (this.selection !== null && selectionIsEmpty(this.selection)) this.selection = null
+      this.render()
+    }
+  }
+
+  /* --------------------------------------------------------------------- *
+   * Transcript selection
+   * --------------------------------------------------------------------- */
+
+  private layout(): ChatLayout {
+    return chatLayout({ cols: this.output.columns ?? 80, rows: this.output.rows ?? 24 })
+  }
+
+  /** The transcript exactly as rendered, in display coordinates. */
+  private historyRows(): Row[] {
+    return historyLines(this.viewState(), this.layout().content)
+  }
+
+  /** Where the visible window starts and the furthest back it can scroll. */
+  private windowFor(rows: readonly Row[]): { start: number; maxScroll: number } {
+    const { historyHeight } = this.layout()
+    const maxScroll = Math.max(0, rows.length - historyHeight)
+    const scroll = Math.min(Math.max(0, this.scroll), maxScroll)
+    return { start: Math.max(0, rows.length - historyHeight - scroll), maxScroll }
+  }
+
+  /** `/new`, `/resume`, or a resize invalidates transcript coordinates. */
+  private clampedScroll(): number {
+    const rows = this.historyRows()
+    return Math.min(Math.max(0, this.scroll), this.windowFor(rows).maxScroll)
+  }
+
+  private scrollBy(delta: number): void {
+    const rows = this.historyRows()
+    const { maxScroll } = this.windowFor(rows)
+    this.scroll = Math.min(maxScroll, Math.max(0, this.scroll + delta))
+  }
+
+  /**
+   * Map a click inside the transcript to a content point. The synthetic
+   * "↑ 更早的消息" row is not content: a press there anchors on the first real
+   * line behind it. Blank padding below a short transcript is not selectable.
+   */
+  private pointAt(x: number, y: number): Point | null {
+    const layout = this.layout()
+    const rows = this.historyRows()
+    if (rows.length === 0) return null
+    const index = y - layout.historyTop
+    if (index < 0 || index >= layout.historyHeight) return null
+    if (x < layout.contentLeft || x > layout.contentRight) return null
+    const { start } = this.windowFor(rows)
+    let line = start + index
+    if (start > 0 && index === 0) line = start + 1
+    if (line >= rows.length) return null
+    const column = Math.min(layout.content - 1, Math.max(0, x - layout.contentLeft))
+    return { line, column }
+  }
+
+  /** Anchor a new selection; returns false when the press missed the text. */
+  private beginSelection(x: number, y: number): boolean {
+    const point = this.pointAt(x, y)
+    if (point === null) return false
+    this.selection = { anchor: point, focus: point }
+    this.selecting = true
+    this.clipboardNotice = null
+    this.render()
+    return true
+  }
+
+  /**
+   * Move the focus with the pointer. Past the top or bottom edge the window
+   * scrolls one line per report, so a drag can reach history that is outside
+   * the fixed viewport; the focus stays on the edge line that just appeared.
+   */
+  private dragSelection(x: number, y: number): void {
+    if (this.selection === null) return
+    const layout = this.layout()
+    const rows = this.historyRows()
+    if (rows.length === 0) return
+    const top = layout.historyTop
+    const bottom = top + layout.historyHeight - 1
+    let targetY = y
+    if (y < top) {
+      const { maxScroll } = this.windowFor(rows)
+      if (this.scroll < maxScroll) this.scroll = Math.min(maxScroll, this.scroll + 1)
+      targetY = top
+    } else if (y > bottom) {
+      if (this.scroll > 0) this.scroll = Math.max(0, this.scroll - 1)
+      targetY = bottom
+    }
+
+    const { start } = this.windowFor(rows)
+    const index = Math.max(0, Math.min(layout.historyHeight - 1, targetY - top))
+    let line = start + index
+    if (start > 0 && index === 0) line = start + 1
+    line = Math.min(Math.max(0, line), rows.length - 1)
+    const column = Math.min(layout.content - 1, Math.max(0, x - layout.contentLeft))
+    this.selection.focus = { line, column }
+    this.render()
+  }
+
+  /** After a wheel scroll, pull the focus to the edge that came into view. */
+  private extendSelection(edge: 'top' | 'bottom'): void {
+    if (this.selection === null) return
+    const rows = this.historyRows()
+    if (rows.length === 0) return
+    const layout = this.layout()
+    const { start } = this.windowFor(rows)
+    const line = edge === 'top'
+      ? Math.min(rows.length - 1, start + (start > 0 ? 1 : 0))
+      : Math.min(rows.length - 1, start + layout.historyHeight - 1)
+    const column = edge === 'top' ? 0 : Math.max(0, layout.content - 1)
+    this.selection.focus = { line, column }
+  }
+
+  /** Plain text of the current selection, or '' when there is none. */
+  private selectedText(): string {
+    if (this.selection === null) return ''
+    return selectionText(this.historyRows().map(row => row.plain), this.selection)
+  }
+
+  /**
+   * Copy the selection through the shared OSC 52 helper. The highlight is
+   * dropped before the async write so a new drag cannot be cleared by a copy
+   * that finishes late; a too-large payload falls back to a notice with the
+   * saved file path.
+   */
+  private async copySelection(): Promise<void> {
+    const text = this.selectedText()
+    this.selection = null
+    this.selecting = false
+    this.render()
+    if (text === '') return
+    const report = await deliverCopy(text, line => this.write(line))
+    if (report.copied) {
+      this.clipboardNotice = `已复制 ${text.length} 字`
+    } else {
+      this.clipboardNotice = null
+      const path = report.file ?? '（未落盘）'
+      this.blocks.push({ kind: 'notice', text: `选中内容共 ${text.length} 字，终端剪贴板放不下，已存成文件：${path}` })
+    }
+    this.render()
   }
 
   /**
@@ -365,6 +555,9 @@ export class Tui {
       this.render()
       return
     }
+    this.selection = null
+    this.selecting = false
+    this.clipboardNotice = null
     this.runCommand('/new')
     this.lastFrame = null
     this.render()
@@ -398,6 +591,13 @@ export class Tui {
 
   private readonly onKey = (str: string | undefined, key: Key): void => {
     if (key.ctrl && key.name === 'c') {
+      // A selection makes Ctrl+C a copy, even mid-stream: the user picked text
+      // deliberately, and Esc remains the way to abort the pending reply. An
+      // all-blank selection clears instead of quitting.
+      if (this.screen === 'chat' && this.selection !== null) {
+        void this.copySelection()
+        return
+      }
       // First Ctrl+C stops the current turn; pressing it again quits. Quitting
       // mid-stream would lose the reply the user may still want to read.
       if (this.busy) {
@@ -408,7 +608,7 @@ export class Tui {
       return
     }
     if (this.ignoreKeypress) return
-
+    this.clipboardNotice = null
     if (this.screen === 'splash') {
       if (key.ctrl && key.name === 'd') {
         this.quit()
@@ -466,6 +666,14 @@ export class Tui {
 
     switch (key.name) {
       case 'escape':
+        // A visible selection is the first thing Esc dismisses; once it is
+        // gone, Esc aborts the reply that may still be streaming.
+        if (this.selection !== null) {
+          this.selection = null
+          this.selecting = false
+          this.render()
+          return
+        }
         this.abortController?.abort()
         return
       case 'return':
@@ -501,11 +709,11 @@ export class Tui {
         this.historyNext()
         return
       case 'pageup':
-        this.scroll += 5
+        this.scrollBy(5)
         this.render()
         return
       case 'pagedown':
-        this.scroll = Math.max(0, this.scroll - 5)
+        this.scrollBy(-5)
         this.render()
         return
     }
@@ -526,6 +734,10 @@ export class Tui {
 
   private insert(text: string): void {
     if (text === '') return
+    // Typing replaces the highlighted text in every other editor; keep the
+    // selection only until the user starts composing again.
+    this.selection = null
+    this.selecting = false
     const chars = Array.from(text)
     this.chars.splice(this.cursor, 0, ...chars)
     this.cursor += chars.length
@@ -538,6 +750,9 @@ export class Tui {
     this.screen = 'chat'
     this.status = { kind: 'idle' }
     this.cursorOn = true
+    this.selection = null
+    this.selecting = false
+    this.clipboardNotice = null
     // The launch card is a plain screen; mouse reporting starts with the chat
     // so the terminal keeps its native selection behaviour at startup.
     this.enableMouse()
@@ -557,10 +772,14 @@ export class Tui {
     this.render()
   }
 
-  /** Ask the terminal to report wheel input; the alternate screen has none. */
+  /**
+   * Ask the terminal to report presses, releases, drags and the wheel. Button-
+   * event tracking (`?1002`) is what makes a left-button drag visible; the
+   * alternate screen has no native selection to fall back to.
+   */
   private enableMouse(): void {
     this.mouseOn = true
-    this.write('\x1b[?1000h\x1b[?1006h')
+    this.write('\x1b[?1002h\x1b[?1006h')
   }
 
   /* --------------------------------------------------------------------- *
@@ -575,6 +794,9 @@ export class Tui {
       this.render()
       return
     }
+    this.selection = null
+    this.selecting = false
+    this.clipboardNotice = null
     const records = await listSessions(KEPT).catch(() => [])
     this.savedSessions = sessionRows(records)
     const current = this.savedSessions.findIndex(row => row.id === this.sessionId)
@@ -763,6 +985,9 @@ export class Tui {
     if (this.busy) return
     const text = (prefill ?? this.chars.join('')).trim()
     if (text === '') return
+    this.selection = null
+    this.selecting = false
+    this.clipboardNotice = null
 
     if (prefill === undefined) {
       this.pushHistory(text)
@@ -966,6 +1191,9 @@ export class Tui {
         this.blocks.length = 0
         this.blocks.push({ kind: 'notice', text: '对话已清空，新话题已开始。' })
         this.scroll = 0
+        this.selection = null
+        this.selecting = false
+        this.clipboardNotice = null
         this.turns = 0
         this.events = []
         this.sessionId = newSessionId()
@@ -1033,6 +1261,9 @@ export class Tui {
           await this.source.setPreset(session.agentPreset)
         }
         this.scroll = 0
+        this.selection = null
+        this.selecting = false
+        this.clipboardNotice = null
         this.lastFrame = null
         this.dirty = false
       },
@@ -1043,10 +1274,12 @@ export class Tui {
     }
   }
 
-  /** Wheel reporting on or off; with it off the terminal selects natively. */
+  /** Mouse reporting on or off; with it off the terminal selects natively. */
   private toggleMouse(): boolean {
     this.mouseOn = !this.mouseOn
-    this.write(this.mouseOn ? '\x1b[?1000h\x1b[?1006h' : '\x1b[?1000l\x1b[?1006l')
+    this.write(this.mouseOn
+      ? '\x1b[?1002h\x1b[?1006h'
+      : '\x1b[?1000l\x1b[?1002l\x1b[?1006l')
     return this.mouseOn
   }
 
@@ -1172,6 +1405,12 @@ export class Tui {
       pickerPendingDelete: this.pendingDelete,
       pickerHint: hint,
       sweep: this.sweep,
+      // Snapshot the points: callers (and tests) must not see a live selection
+      // mutate underneath them while a drag is in progress.
+      selection: this.selection === null
+        ? null
+        : { anchor: { ...this.selection.anchor }, focus: { ...this.selection.focus } },
+      clipboardNotice: this.clipboardNotice,
     }
   }
 
@@ -1226,7 +1465,7 @@ export class Tui {
     this.input.pause()
     // Mouse reporting ends before the alternate screen, or the shell would
     // keep receiving `\x1b[<...` for every click.
-    this.write('\x1b[0m\x1b[?1000l\x1b[?1006l\x1b[?2004l\x1b[?25h\x1b[?1049l')
+    this.write('\x1b[0m\x1b[?1000l\x1b[?1002l\x1b[?1006l\x1b[?2004l\x1b[?25h\x1b[?1049l')
     this.write(`${t.gold}◆${RESET} ${t.muted}coridis · 已退出${RESET}\n`)
   }
 

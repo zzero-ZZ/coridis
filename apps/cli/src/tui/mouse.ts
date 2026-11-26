@@ -1,7 +1,7 @@
 /**
  * Mouse reports arrive on stdin and must never reach the composer as text.
- * Terminals answer the same `?1000h` request in one of two encodings: SGR
- * (`ESC [ < b ; x ; y M`, requested with `?1006h`) or the older X10 form
+ * Terminals answer the `?1002h` button-event request in one of two encodings:
+ * SGR (`ESC [ < b ; x ; y M`, requested with `?1006h`) or the older X10 form
  * (`ESC [ M` followed by three bytes). A report can be split across `data`
  * chunks, so this parser holds an incomplete prefix until the next chunk
  * instead of letting readline turn it into keys.
@@ -31,7 +31,8 @@ const PARTIAL_X10 = /^\x1b\[M[\s\S]{0,2}$/
 
 /** One decoded report. Wheel buttons are 64 (up) and 65 (down). */
 export interface MouseEvent {
-  kind: 'press' | 'release' | 'wheel'
+  /** `move` is a drag report: button state with bit 32 set. */
+  kind: 'press' | 'release' | 'wheel' | 'move'
   button: number
   /** 1-based terminal column. */
   x: number
@@ -50,8 +51,8 @@ export interface MouseFeed {
 
 /**
  * Stateful router for one stdin stream. Each report is consumed, whether it is
- * a click (button 0), a drag (32) or a wheel (64/65); only wheel reports move
- * the viewport.
+ * a click (button 0), a drag (bit 32), a right click (2) or a wheel (64/65);
+ * only wheel reports move the viewport.
  */
 export class MouseInput {
   /** Bytes of a report split across chunks; null when idle. */
@@ -97,7 +98,9 @@ export class MouseInput {
 
 /** Decode one report from either encoding; X10 has no separate release code. */
 function decode(button: number, x: number, y: number, release = false): MouseEvent {
-  const kind: MouseEvent['kind'] = isWheel(button) ? 'wheel' : release ? 'release' : 'press'
+  const kind: MouseEvent['kind'] = isWheel(button)
+    ? 'wheel'
+    : (button & 32) !== 0 ? 'move' : release ? 'release' : 'press'
   return { kind, button, x, y }
 }
 

@@ -8,11 +8,9 @@
  * @module @coridis/cli/tui/console
  */
 
-import { mkdir, writeFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
 import type { Block } from './render.ts'
 import type { PresetSwitch } from './chat.ts'
+import { deliverCopy } from './clipboard.ts'
 import { listPresets } from './preset.ts'
 import { formatSessions, listSessions, loadSession } from './sessions.ts'
 import type { SessionEventRecord } from './sessions.ts'
@@ -55,7 +53,7 @@ export const CONSOLE_COMMANDS: ReadonlySet<string> = new Set([
 /** Extra `/help` lines contributed by these commands. */
 export const HELP_EXTRA = [
   '/copy [n|all]  把最近一条回答（或全部对话）复制出去，同时存成 txt',
-  '/mouse         开关滚轮上报：关掉后可以像普通终端一样拖选复制',
+  '/mouse         开关鼠标上报：关掉后可以像普通终端一样拖选复制',
   '/sessions      列出历史会话',
   '/resume 序号   打开某一段历史会话继续聊',
   '/preset [名称] 查看或切换预设；切换立即生效，不清空对话',
@@ -82,7 +80,7 @@ export async function runConsoleCommand(
       return await copy(rest[0], host)
     case '/mouse':
       return host.toggleMouse()
-        ? '滚轮翻历史已开启；现在拖选文本需要按住 Shift。'
+        ? '滚轮翻历史已开启；左键拖选由界面接管，Ctrl+C 或右键复制。'
         : '滚轮上报已关闭：可以像普通终端一样拖选复制，翻历史改用 PageUp / PageDown。'
     case '/sessions':
       return formatSessions(await listSessions())
@@ -163,35 +161,11 @@ async function copy(argument: string | undefined, host: ConsoleHost): Promise<st
     .join('\n\n')
   if (text.trim() === '') return '还没有可复制的回答'
 
-  const file = await writeCopy(text)
-  // OSC 52 reaches the local clipboard through SSH, but terminals cap the
-  // payload; the file is the fallback when the text is too large.
-  const encoded = Buffer.from(text, 'utf8').toString('base64')
-  const copied = encoded.length <= 96_000
-  if (copied) host.write(`\x1b]52;c;${encoded}\x1b\\`)
-
-  const path = file ?? text
-  if (!copied) {
+  const file = await deliverCopy(text, host.write)
+  const path = file.file ?? '（未落盘）'
+  if (!file.copied) {
     return `${what}共 ${text.length} 字，终端剪贴板放不下，已存成文件：${path}`
   }
   return `${what}已复制（${text.length} 字）。同时也存了一份：${path}\n`
-    + '如果你的终端不支持剪贴板回写，输入 /mouse 关掉滚轮上报后可以直接拖选复制。'
-}
-
-/** Persist the copied text; returning undefined means the write failed. */
-async function writeCopy(text: string): Promise<string | undefined> {
-  const override = process.env.CORIDIS_HOME
-  const base = override !== undefined && override !== ''
-    ? override
-    : join(homedir(), '.coridis')
-  const directory = join(base, 'copy')
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
-  const file = join(directory, `copy-${stamp}.txt`)
-  try {
-    await mkdir(directory, { recursive: true })
-    await writeFile(file, `${text}\n`, 'utf8')
-    return file
-  } catch {
-    return undefined
-  }
+    + '没有收到剪贴板内容时，试试 Ctrl+C 复制选区，或输入 /mouse 关掉鼠标上报后用终端原生拖选。'
 }

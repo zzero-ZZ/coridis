@@ -47,8 +47,10 @@ coridis --dump-config             # 只看组合后的插件行
 在任意目录都能运行；直接执行 `./coridis` 效果相同。
 
 界面内命令：`/help` 说明 · `/clear` 清空 · `/copy [n|all]` 把回答复制出去（OSC 52 写剪贴板，
-同时存一份 txt）· `/mouse` 开关滚轮上报（关掉后可用鼠标直接拖选复制）· `/sessions` 列出
+同时存一份 txt）· `/mouse` 开关鼠标上报（关掉后可用终端原生拖选复制）· `/sessions` 列出
 历史会话 · `/resume 序号` 打开某段历史继续聊 · `/fetch <url>` 直接抓一个页面 · `/exit` 退出。
+聊天记录里可以直接左键拖选：高亮后按 Ctrl+C 或点右键复制（同样走 OSC 52 并存 txt）；
+拖到上下边界会自动滚动，按住拖选时滚轮也能继续扩大选区，Esc 先取消选区。
 每轮对话结束后自动存到 `~/.coridis/sessions/<id>.json`；`CORIDIS_HOME` 或启动参数
 `--home <dir>` 可改存放位置（`/copy` 的 txt 也在同一目录下）。
 

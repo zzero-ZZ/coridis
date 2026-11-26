@@ -13,7 +13,9 @@
 
 import { displayWidth, clipText, takeColumns, wrapText } from './text.ts'
 import { fg, mix, palette, RESET, t } from './theme.ts'
-import { headerLabel, NEW_TOPIC_GAP, newTopicLabel } from './picker.ts'
+import { headerModel } from './picker.ts'
+import { highlightSelected, lineSelection, selectionIsEmpty } from './selection.ts'
+import type { Selection } from './selection.ts'
 
 export type Screen = 'splash' | 'chat' | 'picker'
 
@@ -66,6 +68,10 @@ export interface ViewState {
   pickerHint: string
   /** Launch-card animation tick; advances while the splash is showing. */
   sweep: number
+  /** Mouse text selection in transcript line/cell coordinates. */
+  selection?: Selection | null
+  /** Short-lived feedback after a copy; replaces the status hint. */
+  clipboardNotice?: string | null
 }
 
 /** One row of the session picker, already clipped for display. */
@@ -81,9 +87,28 @@ export interface Viewport {
   rows: number
 }
 
-interface Row {
+/** One transcript row: the plain text copy sees, and the styled bytes drawn. */
+export interface Row {
   plain: string
   styled: string
+}
+
+/** Geometry of the chat screen, shared with the app's mouse mapping. */
+export interface ChatLayout {
+  /** Frame width, borders included. */
+  width: number
+  /** Blank margin left of the frame. */
+  leftPad: number
+  /** Cells between the two side borders. */
+  content: number
+  /** Transcript rows the screen shows. */
+  historyHeight: number
+  /** 1-based terminal row of the first transcript line. */
+  historyTop: number
+  /** 1-based terminal column of the first content cell. */
+  contentLeft: number
+  /** 1-based terminal column of the last content cell. */
+  contentRight: number
 }
 
 const MAX_WIDTH = 118
@@ -121,12 +146,37 @@ const FONT: Readonly<Record<string, readonly string[]>> = {
 }
 const WORDMARK = 'CORIDIS-AGENT'
 
-/** Compose one full screen. Lines are already centered horizontally. */
-export function renderFrame(view: ViewState, viewport: Viewport): string[] {
+/** Clamp the requested viewport and derive the centred frame width. */
+function frameMetrics(viewport: Viewport): { cols: number; rows: number; width: number; leftPad: number } {
   const cols = Math.max(20, viewport.cols || 80)
   const rows = Math.max(10, viewport.rows || 24)
   const width = Math.min(Math.max(18, cols - 2), MAX_WIDTH)
   const leftPad = Math.max(0, Math.floor((cols - width) / 2))
+  return { cols, rows, width, leftPad }
+}
+
+/**
+ * The chat screen's geometry. The app turns mouse coordinates into transcript
+ * positions with this, so hit-testing and drawing can never disagree about
+ * where the transcript starts or how many rows it shows.
+ */
+export function chatLayout(viewport: Viewport): ChatLayout {
+  const { cols, rows, width, leftPad } = frameMetrics(viewport)
+  return {
+    width,
+    leftPad,
+    content: width - 6,
+    // Header bar, top rule, bottom divider, input, status.
+    historyHeight: Math.max(1, rows - 5),
+    historyTop: 3,
+    contentLeft: leftPad + 4,
+    contentRight: leftPad + width - 3,
+  }
+}
+
+/** Compose one full screen. Lines are already centered horizontally. */
+export function renderFrame(view: ViewState, viewport: Viewport): string[] {
+  const { rows, width, leftPad } = frameMetrics(viewport)
   const lines = view.screen === 'splash'
     ? splash(view, width, rows)
     : view.screen === 'picker' ? pickerScreen(view, width, rows) : chat(view, width, rows)
@@ -250,6 +300,17 @@ function subtitleRow(content: number): Row {
     plain += ' '.repeat(2) + meta
     styled += ' '.repeat(2) + `${t.muted}${meta}${RESET}`
   }
+  if (displayWidth(leftPlain) > content) {
+    // Narrow launch cards keep the mark and clip the guide label rather than
+    // pushing the right border past the terminal edge.
+    const clipped = clipText(leftPlain, content)
+    return {
+      plain: clipped,
+      styled: clipped.startsWith('◆ ')
+        ? `${t.gold}◆ ${t.goldLight}${clipped.slice(2)}${RESET}`
+        : `${t.muted}${clipped}${RESET}`,
+    }
+  }
   return { plain, styled }
 }
 
@@ -351,7 +412,16 @@ function chat(view: ViewState, width: number, rows: number): string[] {
   while (visible.length < historyHeight) visible.push(blank(content))
 
   const lines: string[] = [headerBar(view, width), chatTop(view, width)]
-  for (const row of visible) lines.push(frameRow(row, width))
+  for (const [index, row] of visible.entries()) {
+    const marked = index === 0 && start > 0
+    const range = marked || view.selection == null
+      ? null
+      : lineSelection(view.selection, start + index)
+    lines.push(frameRow(range === null ? row : {
+      plain: row.plain,
+      styled: highlightSelected(row.styled, range.from, range.to),
+    }, width))
+  }
   lines.push(divider(width))
   lines.push(frameRow(inputRow(view, content), width))
   lines.push(chatStatus(view, width))
@@ -364,30 +434,29 @@ function chat(view: ViewState, width: number, rows: number): string[] {
  * status background so it reads as chrome rather than transcript.
  */
 function headerBar(view: ViewState, width: number): string {
-  const label = headerLabel(view.savedSessions)
+  const model = headerModel(view.savedSessions, width)
   const clock = new Date()
   const time = `${String(clock.getHours()).padStart(2, '0')}:${String(clock.getMinutes()).padStart(2, '0')}`
   const preset = `preset ${view.presetName}`
-  // Two clickable labels share the left side; together they are the left
-  // block whose width the middle preset is centred against.
-  const leftText = `${label}${' '.repeat(NEW_TOPIC_GAP)}${newTopicLabel()}`
-
-  const inner = Math.max(0, width - 4)
-  let plain = ` ${leftText}`
-  let styled = `${t.statusBg} ${t.goldLight}${leftText}${RESET}`
-  const left = inner - displayWidth(leftText) - displayWidth(time)
-  if (left >= displayWidth(preset) + 2) {
-    const before = Math.floor((left - displayWidth(preset)) / 2)
-    const after = left - displayWidth(preset) - before
+  // The left block is the session label plus, when it fits, the new-topic
+  // label. The model decides which pieces narrow frames can keep, and the hit
+  // tests resolve against the same model.
+  let plain = ` ${model.left}`
+  let styled = `${t.statusBg} ${t.goldLight}${model.left}${RESET}`
+  if (model.room >= displayWidth(preset) + 2) {
+    const before = Math.floor((model.room - displayWidth(preset)) / 2)
+    const after = model.room - displayWidth(preset) - before
     plain += ' '.repeat(before) + preset + ' '.repeat(after)
     styled += `${t.statusBg}${' '.repeat(before)}${t.muted}${preset}`
       + `${t.statusBg}${' '.repeat(after)}`
-  } else if (left >= 1) {
-    plain += ' '.repeat(left)
-    styled += `${t.statusBg}${' '.repeat(left)}`
+  } else if (model.room >= 1) {
+    plain += ' '.repeat(model.room)
+    styled += `${t.statusBg}${' '.repeat(model.room)}`
   }
-  plain += time + ' '
-  styled += `${t.statusBg}${t.muted}${time}${RESET} `
+  if (model.clock) {
+    plain += time + ' '
+    styled += `${t.statusBg}${t.muted}${time}${RESET} `
+  }
 
   const pad = Math.max(0, width - displayWidth(plain))
   return `${t.statusBg}${styled}${' '.repeat(pad)}${RESET}`
@@ -476,7 +545,11 @@ function chatTop(view: ViewState, width: number): string {
     + `${t.canvasBg}${t.gold}─╮${RESET}`
 }
 
-function historyLines(view: ViewState, width: number): Row[] {
+/**
+ * Compose the transcript into rows. Exported so the app can map mouse
+ * coordinates to the same lines the renderer draws and copy their plain text.
+ */
+export function historyLines(view: ViewState, width: number): Row[] {
   const rows: Row[] = []
   let assistantTurn = false
 
@@ -712,9 +785,14 @@ function chatStatus(view: ViewState, width: number): string {
     { plain: statusPlain, styled: statusStyled },
     { plain: compactPlain, styled: compactStyled },
   ]
-  const hint = view.status.kind === 'idle'
-    ? '/help · /clear · /exit'
-    : view.status.kind === 'error' ? '输入继续' : 'Esc 中止'
+  const selected = view.selection != null && !selectionIsEmpty(view.selection)
+  const hint = selected
+    ? 'Ctrl+C/右键 复制 · Esc 取消'
+    : view.clipboardNotice != null && view.clipboardNotice !== ''
+      ? view.clipboardNotice
+      : view.status.kind === 'idle'
+        ? '/help · /clear · /exit'
+        : view.status.kind === 'error' ? '输入继续' : 'Esc 中止'
   const hintWidth = displayWidth(hint)
 
   // Prefer a line that keeps both the status and the key hint. If none fits,

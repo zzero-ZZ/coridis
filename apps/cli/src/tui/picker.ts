@@ -5,7 +5,7 @@
  * @module @coridis/cli/tui/picker
  */
 
-import { displayWidth } from './text.ts'
+import { clipText, displayWidth } from './text.ts'
 
 /** Rows per page; also the public constant the tests assert against. */
 export const PAGE_SIZE = 10
@@ -13,13 +13,20 @@ export const PAGE_SIZE = 10
 /** Widest content box the frame draws, matching `render.ts`. */
 export const FRAME_MAX_WIDTH = 118
 
+/** Frame width for a terminal width, derived exactly the way `render.ts` does. */
+export function frameWidth(cols: number): number {
+  const clamped = Math.max(20, cols || 80)
+  return Math.min(Math.max(18, clamped - 2), FRAME_MAX_WIDTH)
+}
+
 /**
  * Horizontal margin the frame leaves on each side, derived exactly the way
  * `renderFrame` does. Hit-testing needs it because mouse columns are absolute.
  */
 export function frameLeftPad(cols: number): number {
-  const width = Math.min(Math.max(18, cols - 2), FRAME_MAX_WIDTH)
-  return Math.max(0, Math.floor((cols - width) / 2))
+  const clamped = Math.max(20, cols || 80)
+  const width = frameWidth(clamped)
+  return Math.max(0, Math.floor((clamped - width) / 2))
 }
 
 /** The clickable header label, as drawn: icon, word, count. */
@@ -33,6 +40,59 @@ export const NEW_TOPIC_GAP = 2
 /** The clickable "start a new topic" header label, as drawn. */
 export function newTopicLabel(): string {
   return '＋新话题'
+}
+
+/** What the header actually draws at a given frame width. */
+export interface HeaderModel {
+  /** Left block: session label, plus the new-topic label when it fits. */
+  left: string
+  /** Visible cells of the session label (clipped only in very narrow frames). */
+  sessionWidth: number
+  /** Visible cells of the new-topic label; 0 when it was dropped. */
+  newWidth: number
+  /** Whether the clock still fits on the right. */
+  clock: boolean
+  /** Cells between the left block and the clock (or the right padding). */
+  room: number
+}
+
+/**
+ * Choose the header's contents against the frame width. The full header is
+ * session + new-topic + clock; when that does not fit, the new-topic label
+ * (also on Ctrl+N) is dropped first, then the clock. The session label is
+ * clipped only when the frame itself is narrower than the label. The renderer
+ * and the hit tests both use this model, so a hidden label cannot be clicked.
+ */
+export function headerModel(count: number, width: number): HeaderModel {
+  const inner = Math.max(0, width - 4)
+  const session = headerLabel(count)
+  const sessionWidth = displayWidth(session)
+  const fresh = newTopicLabel()
+  const freshWidth = displayWidth(fresh)
+  const timeWidth = 5
+  const full = session + ' '.repeat(NEW_TOPIC_GAP) + fresh
+  const fullWidth = displayWidth(full)
+  if (fullWidth + 1 + timeWidth <= inner) {
+    return {
+      left: full,
+      sessionWidth,
+      newWidth: freshWidth,
+      clock: true,
+      room: inner - fullWidth - timeWidth,
+    }
+  }
+  if (sessionWidth + 1 + timeWidth <= inner) {
+    return {
+      left: session,
+      sessionWidth,
+      newWidth: 0,
+      clock: true,
+      room: inner - sessionWidth - timeWidth,
+    }
+  }
+  const clipped = clipText(session, inner)
+  const visible = displayWidth(clipped)
+  return { left: clipped, sessionWidth: visible, newWidth: 0, clock: false, room: inner - visible }
 }
 
 /**
@@ -62,18 +122,27 @@ function inRange(x: number, cols: number, range: { start: number; end: number })
 }
 
 /**
- * Whether a click at absolute terminal cell `x`,`y` landed on the session
- * label. Rows other than the first line never hit: the label is one line tall.
+ * Whether a click at absolute terminal cell `x`,`y` landed on the visible
+ * session label. Rows other than the first line never hit: the label is one
+ * line tall. At narrow widths the label may be clipped, so its hit range
+ * shrinks with it.
  */
 export function hitsHeader(x: number, y: number, count: number, cols: number): boolean {
   if (y !== 1) return false
-  return inRange(x, cols, headerLabelRange(count))
+  const model = headerModel(count, frameWidth(cols))
+  return inRange(x, cols, { start: 2, end: 2 + model.sessionWidth - 1 })
 }
 
-/** Whether a click landed on the "new topic" label. Header row only. */
+/**
+ * Whether a click landed on the "new topic" label. Header row only; the label
+ * is not hit-testable when the header had to drop it.
+ */
 export function hitsNewTopic(x: number, y: number, count: number, cols: number): boolean {
   if (y !== 1) return false
-  return inRange(x, cols, newTopicLabelRange(count))
+  const model = headerModel(count, frameWidth(cols))
+  if (model.newWidth === 0) return false
+  const start = 2 + model.sessionWidth + NEW_TOPIC_GAP
+  return inRange(x, cols, { start, end: start + model.newWidth - 1 })
 }
 
 /** What a header-row click on the left chrome selected. */

@@ -1,7 +1,8 @@
 /**
- * Offline coverage for the TUI's mouse router: SGR and X10 clicks/drags are
- * consumed (they must never reach the composer), only wheel reports scroll,
- * and a report split across two stdin chunks is buffered rather than leaked.
+ * Offline coverage for the TUI's mouse router: SGR and X10 clicks, drags and
+ * right-clicks are consumed (they must never reach the composer), only wheel
+ * reports scroll, and a report split across two stdin chunks is buffered
+ * rather than leaked.
  * Run explicitly:
  *   ./.local/node/bin/node --import tsx --test tests/cli-mouse.spec.ts
  */
@@ -34,14 +35,32 @@ test('left click and drag are consumed without touching the composer', () => {
   const mouse = new MouseInput()
   const state: State = { composer: '', scroll: 0 }
 
-  for (const chunk of ['\x1b[<0;10;5M', '\x1b[<32;10;5M']) {
-    const report = write(mouse, state, chunk)
-    assert.equal(report.consumed, true)
-    assert.equal(report.scrollDelta, 0)
-  }
+  const press = write(mouse, state, '\x1b[<0;10;5M')
+  assert.equal(press.consumed, true)
+  assert.equal(press.scrollDelta, 0)
+  assert.equal(press.events[0]?.kind, 'press')
+
+  // Bit 32 marks motion while the left button is held.
+  const drag = write(mouse, state, '\x1b[<32;10;5M')
+  assert.equal(drag.consumed, true)
+  assert.equal(drag.scrollDelta, 0)
+  assert.equal(drag.events[0]?.kind, 'move')
 
   assert.equal(state.composer, '')
   assert.equal(state.scroll, 0)
+})
+
+test('right-click and release decode as their own event kinds', () => {
+  const mouse = new MouseInput()
+  const state: State = { composer: '', scroll: 0 }
+
+  const right = write(mouse, state, '\x1b[<2;10;5M')
+  assert.equal(right.events[0]?.kind, 'press')
+  assert.equal(right.events[0]?.button, 2)
+
+  const release = write(mouse, state, '\x1b[<0;10;5m')
+  assert.equal(release.events[0]?.kind, 'release')
+  assert.equal(state.composer, '')
 })
 
 test('wheel reports consume input and change only the scroll offset', () => {
