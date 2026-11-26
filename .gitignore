@@ -6,7 +6,8 @@ lib/
 .turbo/
 coverage/
 .env
-.env.local
+.env.*
+!.env.example
 # Local state: presets, sessions, and the auth cookie jar.
 .coridis/
 dist/
