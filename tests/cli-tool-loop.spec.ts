@@ -32,6 +32,13 @@ import type { ChatEvent, ChatSource } from '../apps/cli/src/tui/chat.ts'
 const KEY_ENV = 'CORIDIS_TEST_LLM_KEY'
 process.env[KEY_ENV] = 'test-key'
 
+/** Keys that make the chain's keyed search backends available. */
+const SEARCH_KEY_ENVS = [
+  'DEEPSEEK_SEARCH_API_KEY',
+  'TAVILY_API_KEY',
+  'SERPER_API_KEY',
+] as const
+
 // Successful `web_fetch` calls persist a body plus an index line. Left on the
 // default path they would land in the repository's real run directory and mix
 // fixture rows into genuine data, so the whole file runs against a temp dir.
@@ -451,16 +458,10 @@ test('executeTool renders results through the tool output contract and clamps li
 })
 
 test('without a search credential the source advertises no web tools', async (t) => {
-  const saved = {
-    deepseek: process.env.DEEPSEEK_API_KEY,
-    tavily: process.env.TAVILY_API_KEY,
-  }
+  const saved = saveEnv(...SEARCH_KEY_ENVS, 'DEEPSEEK_API_KEY')
+  for (const key of SEARCH_KEY_ENVS) delete process.env[key]
   delete process.env.DEEPSEEK_API_KEY
-  delete process.env.TAVILY_API_KEY
-  t.after(() => {
-    restoreEnv('DEEPSEEK_API_KEY', saved.deepseek)
-    restoreEnv('TAVILY_API_KEY', saved.tavily)
-  })
+  t.after(() => restoreEnvMap(saved))
 
   const server = await startServer(() => sse([
     { choices: [{ delta: { content: '直接回答。' } }] },
@@ -484,20 +485,27 @@ test('without a search credential the source advertises no web tools', async (t)
   assert.equal(first.tools, undefined)
 })
 
-test('a DeepSeek key alone mounts the chain-backed web tools', async (t) => {
-  const saved = {
-    deepseek: process.env.DEEPSEEK_API_KEY,
-    tavily: process.env.TAVILY_API_KEY,
-  }
-  process.env.DEEPSEEK_API_KEY = 'present-for-test'
-  delete process.env.TAVILY_API_KEY
-  t.after(() => {
-    restoreEnv('DEEPSEEK_API_KEY', saved.deepseek)
-    restoreEnv('TAVILY_API_KEY', saved.tavily)
+for (const key of SEARCH_KEY_ENVS) {
+  test(`a ${key} alone mounts the chain-backed web tools`, async (t) => {
+    const saved = saveEnv(...SEARCH_KEY_ENVS, 'DEEPSEEK_API_KEY')
+    for (const name of SEARCH_KEY_ENVS) delete process.env[name]
+    delete process.env.DEEPSEEK_API_KEY
+    process.env[key] = 'present-for-test'
+    t.after(() => restoreEnvMap(saved))
+
+    const source = await createLlmChatSource({ apiKeyEnv: KEY_ENV, model: 'test-model' })
+    assert.deepEqual(source.tools, ['web_search', 'web_fetch'])
   })
+}
+
+test('a chat key alone does not mount the web tools', async (t) => {
+  const saved = saveEnv(...SEARCH_KEY_ENVS, 'DEEPSEEK_API_KEY')
+  for (const key of SEARCH_KEY_ENVS) delete process.env[key]
+  process.env.DEEPSEEK_API_KEY = 'chat-only-for-test'
+  t.after(() => restoreEnvMap(saved))
 
   const source = await createLlmChatSource({ apiKeyEnv: KEY_ENV, model: 'test-model' })
-  assert.deepEqual(source.tools, ['web_search', 'web_fetch'])
+  assert.equal(source.tools, undefined)
 })
 
 test('web_search shows the site name so the model can judge authority', async (t) => {
@@ -569,6 +577,15 @@ test('web_fetch prefixes the status and flags pages that are not article text', 
     assert.match(outcome.text, item.expected)
   }
 })
+
+/** Snapshot env values so one test can clear them and restore afterwards. */
+function saveEnv(...names: readonly string[]): Record<string, string | undefined> {
+  return Object.fromEntries(names.map(name => [name, process.env[name]]))
+}
+
+function restoreEnvMap(saved: Record<string, string | undefined>): void {
+  for (const [name, value] of Object.entries(saved)) restoreEnv(name, value)
+}
 
 function restoreEnv(name: string, value: string | undefined): void {
   if (value === undefined) delete process.env[name]

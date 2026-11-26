@@ -208,7 +208,7 @@ export class Tui {
             ? '输入 /help 查看命令。试试「搜索 Cordis 插件框架」，看一次工具调用的样子。'
             : this.source.tools?.includes('web_search')
               ? '输入 /help 查看命令。问一个需要联网的问题，模型会自己搜索并带链接回答。'
-              : '输入 /help 查看命令。配置 TAVILY_API_KEY 后，模型可以自己联网搜索。',
+              : '输入 /help 查看命令。配置 TAVILY_API_KEY、DEEPSEEK_SEARCH_API_KEY 或 SERPER_API_KEY 后，模型可以自己联网搜索。',
         ].join('\n\n'),
         streaming: false,
       },

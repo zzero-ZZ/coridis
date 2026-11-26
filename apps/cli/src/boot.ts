@@ -120,12 +120,23 @@ export function fetchContext(): Promise<Context> {
 }
 
 /**
+ * Environment variables the chain's keyed backends read. `DEEPSEEK_API_KEY`
+ * is deliberately absent: it belongs to the chat route and may be a relay key
+ * that DeepSeek search rejects.
+ */
+const SEARCH_KEY_ENVS = [
+  'DEEPSEEK_SEARCH_API_KEY',
+  'TAVILY_API_KEY',
+  'SERPER_API_KEY',
+] as const
+
+/**
  * Whether to advertise the web tools. The chain's keyless scrapers report
  * themselves available, so their presence is not proof that search works; the
  * CLI only enables tools when at least one keyed backend is configured.
  */
 function searchConfigured(): boolean {
-  return llmCredentialsPresent(DEFAULT_KEY_ENV) || llmCredentialsPresent('TAVILY_API_KEY')
+  return SEARCH_KEY_ENVS.some(env => llmCredentialsPresent(env))
 }
 
 /**
