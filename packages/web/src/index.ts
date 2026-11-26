@@ -110,11 +110,17 @@ export class WebError extends HarnessError {
 export interface Config {
   searchProvider?: string
   fetchProvider?: string
+  /**
+   * Overrides the fallback chain's try order. The chain's ConfigSchema owns
+   * the default — presets and this row may only override it.
+   */
+  order?: string[]
 }
 
 export const ConfigSchema = z.object({
   searchProvider: z.string(),
   fetchProvider: z.string(),
+  order: z.array(z.string()),
 })
 
 /**
@@ -259,7 +265,9 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   await ctx.plugin(ScrapeModule, { provider: 'bing', timeoutMs: 8_000 })
   await ctx.plugin(ScrapeModule, { provider: 'google', timeoutMs: 5_000 })
   await ctx.plugin(ChainModule, {
-    order: ['tavily', 'google', 'bing'],
+    // The chain's ConfigSchema is the single source of truth for the order;
+    // the row config may override it, nothing here may carry its own default.
+    ...(config.order === undefined ? {} : { order: config.order }),
     providers: {
       tavily: { timeoutMs: 30_000 },
       google: { timeoutMs: 5_000 },

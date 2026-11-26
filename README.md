@@ -54,7 +54,8 @@ coridis --dump-config             # 只看组合后的插件行
 
 界面直接通过 OpenAI 兼容适配器连接 DeepSeek；没有凭据时回退到模拟源。CLI 启动时
 装配一个真实的 Cordis 上下文：`ctx.web` 挂上 `web/search/fallback` 降级链
-（按 preset 的 `searchOrder` 依次尝试 Tavily → Google → Bing，首个非空批次胜出）与
+（按 preset 的 `searchOrder` 依次尝试 Tavily → Google → Bing，首个非空且与查询词相关的批次胜出，
+非空但离题的批次会记一行 `off-topic … trying next` 换下一家；全部离题时返回命中词最多的那批兜底）与
 `web/fetch/http`，模型按需调用 `web_search` / `web_fetch`。至少有一把搜索凭据时这两个工具才对模型可见；
 只有 DeepSeek key 时链会跳过 Tavily 直接走 Bing / Google 抓取。这条循环目前住在 CLI 里：
 最多 8 轮工具调用，耗尽后追加一次不带工具的收尾请求，保证用户拿到完整回答；

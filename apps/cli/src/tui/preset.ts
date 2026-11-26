@@ -101,9 +101,10 @@ const BUILT_IN: readonly AgentPreset[] = [
     name: DEFAULT_PRESET_NAME,
     persona: DEFAULT_PERSONA,
     tools: ['web_search', 'web_fetch'],
-    // Chinese community readers first: Bing answers most cultural questions
-    // on the first try, so the keyed index only runs when scraping fails.
-    searchOrder: ['bing', 'google', 'tavily'],
+    // The order's single source of truth is the fallback ConfigSchema; a
+    // preset may only override it. Same value here keeps the CLI profile on
+    // the documented default: Tavily's index first, scrapers as backup.
+    searchOrder: ['tavily', 'google', 'bing'],
   },
   {
     name: 'news',

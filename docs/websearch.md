@@ -13,8 +13,9 @@
 >
 > **2026-11-26 再更新**：六个 web 包（接缝、fetch-http、tavily、scrape、chain、tool-web）
 > 已合并成单包 `@coridis/web` 的子路径（`/fetch/http`、`/search/tavily`、`/search/scrape`、
-> `/search/fallback`、`/tools`）；chain 由"并行合并 + 打分"换成"按 order 顺序降级、首个非空批次胜出，
-> 但 `id → factory` 表仍保留。下文以单包视角重新解读（`packages/web/<包>` → `packages/web/src/<子路径>`）。
+> `/search/fallback`、`/tools`）；chain 由"并行合并 + 打分"换成"按 order 顺序降级、首个非空且相关的
+> 批次胜出（相关性闸只是词面布尔判断），但 `id → factory` 表仍保留。下文以单包视角重新解读
+> （`packages/web/<包>` → `packages/web/src/<子路径>`）。
 
 ---
 

@@ -1,9 +1,11 @@
 /**
  * Fallback chain for `ctx.web` search. Providers are tried in the configured
- * `order`; the first non-empty batch wins and later providers are not queried.
- * The pre-merge parallel pool (relevance scoring, recency ranking, per-site
- * caps) is gone on purpose: a preset's `searchOrder` is a try order again, and
- * each child still owns its transport and parsing — the chain never scrapes.
+ * `order`; the first non-empty batch that also passes the relevance gate wins
+ * and later providers are not queried. The gate is one boolean check — query
+ * terms vs title/url/excerpt — not the old parallel pool: no scoring, no
+ * per-site caps, no diversity picking. A non-empty but off-topic batch (bing
+ * returning well-formed pages about something else) must not short-circuit the
+ * chain, because the keyed index behind it would never get a turn.
  * @module @coridis/web/search/fallback
  */
 
@@ -34,14 +36,19 @@ export const inject = ['web']
 
 /** Provider config. */
 export interface Config {
-  /** Try order; the first provider returning a non-empty batch wins. */
+  /**
+   * Try order; the first relevant non-empty batch wins. The default here is
+   * the single source of truth — presets and the web row may override it, but
+   * they must not carry their own fallback default.
+   */
   order?: string[]
   /** Per-provider config overrides, keyed by provider id. */
   providers?: Record<string, { timeoutMs?: number; baseURL?: string }>
 }
 
 export const ConfigSchema = z.object({
-  order: z.array(z.string()).default(['bing', 'google', 'tavily']),
+  // Tavily has a real index, so it leads; the HTML scrapers are the backup.
+  order: z.array(z.string()).default(['tavily', 'google', 'bing']),
   providers: z.dict(z.object({
     timeoutMs: z.number(),
     baseURL: z.string(),
@@ -82,11 +89,54 @@ function clipForLog(text: string, limit = 120): string {
   return flat.length <= limit ? flat : `${flat.slice(0, limit)}…`
 }
 
+/** English function words that carry no topical signal in a search query. */
+const STOP_WORDS = new Set([
+  'the', 'a', 'an', 'and', 'or', 'of', 'to', 'in', 'on', 'at', 'for', 'from',
+  'is', 'are', 'was', 'were', 'be', 'been', 'do', 'does', 'did', 'what', 'who',
+  'whom', 'whose', 'when', 'where', 'why', 'how', 'this', 'that', 'these',
+  'those', 'it', 'its', 'with', 'about', 'by', 'as', 'vs', 'me', 'my', 'you',
+  'your', 'we', 'our', 'they', 'their', 'i', 's', 're',
+])
+
 /**
- * Query the children in order and return the first non-empty batch, deduplicated
- * by canonical URL. A child that fails or comes back empty is skipped with a
- * one-line diagnostic; only when every child fails does the call throw, so the
- * tool loop keeps its error contract instead of reading a silent empty list.
+ * Terms the relevance gate looks for: Chinese runs become 2-grams (the
+ * smallest unit that still carries meaning without a segmenter), Latin words
+ * drop single characters and stop words; at most 12 terms.
+ */
+function termsOf(query: string): string[] {
+  const text = query.toLowerCase()
+  const terms: string[] = []
+  for (const run of text.match(/[㐀-鿿豈-﫿]+/g) ?? []) {
+    for (let index = 0; index + 2 <= run.length; index++) terms.push(run.slice(index, index + 2))
+  }
+  for (const word of text.match(/[a-z0-9]+/g) ?? []) {
+    if (word.length > 1 && !STOP_WORDS.has(word)) terms.push(word)
+  }
+  return [...new Set(terms)].slice(0, 12)
+}
+
+/**
+ * Whether any source mentions any term (case-insensitive). Pure-English terms
+ * match whole words only, so "art" does not hit "start"; Chinese 2-grams and
+ * other tokens use a plain substring test.
+ */
+function isRelevant(sources: readonly WebSearchSource[], terms: readonly string[]): boolean {
+  if (terms.length === 0) return true
+  const texts = sources.map(source =>
+    `${source.title}\n${source.url}\n${source.summary ?? ''}\n${source.excerpt ?? ''}`.toLowerCase())
+  return terms.some(term => texts.some(text => /^[a-z0-9]+$/.test(term)
+    ? new RegExp(`\\b${term}\\b`).test(text)
+    : text.includes(term)))
+}
+
+/**
+ * Query the children in order and return the first batch that is both non-empty
+ * and relevant, deduplicated by canonical URL. A child that fails, comes back
+ * empty, or answers off-topic is skipped with a one-line diagnostic; when every
+ * child is off-topic the batch matching the most query terms is returned as
+ * best-effort, and only when every child fails or returns nothing does the call
+ * throw — so the tool loop keeps its error contract instead of reading a silent
+ * empty list.
  */
 export class ChainSearchProvider implements WebSearchProvider {
   readonly id = 'chain'
@@ -105,6 +155,9 @@ export class ChainSearchProvider implements WebSearchProvider {
   }
 
   async search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult> {
+    const terms = termsOf(request.queries.join(' '))
+    let bestEffort: { id: string; sources: WebSearchSource[]; matched: number; truncated: boolean } | undefined
+
     for (const child of this.children) {
       if (!child.available()) continue
       const started = Date.now()
@@ -113,6 +166,16 @@ export class ChainSearchProvider implements WebSearchProvider {
         const sources = dedupeByUrl(result.sources)
         if (sources.length === 0) {
           this.logger(`[web-search-chain] ${child.id} empty in ${Date.now() - started}ms; trying next`)
+          continue
+        }
+        // How many distinct query terms this batch covers at all; 0 means
+        // non-empty but off-topic.
+        const matched = terms.filter(term => isRelevant(sources, [term])).length
+        if (terms.length > 0 && matched === 0) {
+          this.logger(`[web-search-chain] ${child.id} off-topic in ${Date.now() - started}ms; trying next`)
+          if (bestEffort === undefined || matched > bestEffort.matched) {
+            bestEffort = { id: child.id, sources, matched, truncated: sources.length < result.sources.length }
+          }
           continue
         }
         this.logger(`[web-search-chain] ${child.id} hit in ${Date.now() - started}ms, ${sources.length} sources`)
@@ -126,6 +189,14 @@ export class ChainSearchProvider implements WebSearchProvider {
           `[web-search-chain] ${child.id} failed in ${Date.now() - started}ms`
           + ` (${clipForLog(detail)}); trying next`,
         )
+      }
+    }
+
+    if (bestEffort !== undefined) {
+      this.logger(`[web-search-chain] all providers off-topic, returning best-effort from ${bestEffort.id}`)
+      return {
+        sources: bestEffort.sources,
+        ...(bestEffort.truncated ? { truncated: true as const } : {}),
       }
     }
     throw new WebError('all search providers failed', 'WEB_SEARCH_ALL_FAILED')
