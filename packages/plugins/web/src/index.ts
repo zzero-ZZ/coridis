@@ -85,7 +85,6 @@ export interface WebFetchResult {
 export interface WebProvider {
   readonly id: string
   available(): boolean
-  ready?(llmProvider: string | undefined): Promise<boolean>
 }
 
 /** Search provider contract. */
@@ -171,20 +170,6 @@ export class WebRuntime extends Service {
   async fetch(request: WebFetchRequest, signal?: AbortSignal): Promise<WebFetchResult> {
     return this.selectProvider(this.fetchProviders, this.config.fetchProvider, 'fetch')
       .fetch(request, signal)
-  }
-
-  /** Whether the selected search provider can authenticate for this chat route. */
-  async searchReady(llmProvider?: string): Promise<boolean> {
-    const provider = this.resolveProvider(this.searchProviders, this.config.searchProvider)
-    if (!provider) return false
-    return provider.ready ? provider.ready(llmProvider) : true
-  }
-
-  /** Whether the selected fetch provider can authenticate for this chat route. */
-  async fetchReady(llmProvider?: string): Promise<boolean> {
-    const provider = this.resolveProvider(this.fetchProviders, this.config.fetchProvider)
-    if (!provider) return false
-    return provider.ready ? provider.ready(llmProvider) : true
   }
 
   private registerProvider<T extends WebProvider>(
