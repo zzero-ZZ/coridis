@@ -20,20 +20,20 @@ import type {
   WebSearchSource,
 } from '@coridis/web'
 import {
+  BingConfigSchema,
   BingSearchProvider,
-  ConfigSchema as BingConfigSchema,
-} from '@coridis/web-search-bing'
-import type { Config as BingConfig } from '@coridis/web-search-bing'
+  GoogleConfigSchema,
+  GoogleSearchProvider,
+} from '@coridis/web-search-scrape'
+import type {
+  BingConfig,
+  GoogleConfig,
+} from '@coridis/web-search-scrape'
 import {
   ConfigSchema as DeepSeekConfigSchema,
   DeepSeekSearchProvider,
 } from '@coridis/web-search-deepseek'
 import type { Config as DeepSeekConfig } from '@coridis/web-search-deepseek'
-import {
-  ConfigSchema as GoogleConfigSchema,
-  GoogleSearchProvider,
-} from '@coridis/web-search-google'
-import type { Config as GoogleConfig } from '@coridis/web-search-google'
 import {
   ConfigSchema as TavilyConfigSchema,
   TavilySearchProvider,

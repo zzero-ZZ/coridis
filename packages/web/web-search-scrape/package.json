@@ -1,5 +1,5 @@
 {
-  "name": "@coridis/web-search-google",
+  "name": "@coridis/web-search-scrape",
   "version": "0.0.1",
   "private": true,
   "type": "module",
@@ -20,5 +20,6 @@
   },
   "peerDependencies": {
     "cordis": "^4.0.0-rc.12"
-  }
+  },
+  "description": "HTML search scraping providers (Bing and Google) with one shared fetch"
 }

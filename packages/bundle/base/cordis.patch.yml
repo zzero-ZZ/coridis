@@ -82,13 +82,15 @@
         timeoutMs: 30000
 
     - id: web-search-bing
-      name: '@coridis/web-search-bing'
+      name: '@coridis/web-search-scrape'
       config:
+        provider: bing
         timeoutMs: 8000
 
     - id: web-search-google
-      name: '@coridis/web-search-google'
+      name: '@coridis/web-search-scrape'
       config:
+        provider: google
         timeoutMs: 5000
 
     - id: web-search-chain

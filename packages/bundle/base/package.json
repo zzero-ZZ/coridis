@@ -31,10 +31,9 @@
     "@coridis/tools": "*",
     "@coridis/web": "*",
     "@coridis/web-fetch-http": "*",
-    "@coridis/web-search-bing": "*",
     "@coridis/web-search-chain": "*",
     "@coridis/web-search-deepseek": "*",
-    "@coridis/web-search-google": "*",
+    "@coridis/web-search-scrape": "*",
     "@coridis/web-search-tavily": "*"
   },
   "peerDependencies": {
