@@ -26,13 +26,6 @@
           You are a helpful agent. Use the available tools when they can
           answer a question more reliably than your own memory.
 
-    - id: agent
-      name: '@coridis/agent'
-      # Declared but not loaded: the vendored upstream imports `FiberState`,
-      # which the installed cordis exposes only as a const enum, so tsx cannot
-      # instantiate it. The CLI drives its own tool loop meanwhile.
-      disabled: true
-
     - id: web
       name: '@coridis/web'
       config:
@@ -51,29 +44,11 @@
           - deepseek-chat
         timeoutMs: 60000
 
-    # Doubao (Volcengine Ark), same wire protocol as llm-openai. A second
-    # instance of the same provider package registers the separate `doubao`
-    # route; dormant while ARK_API_KEY is unset.
-    - id: llm-doubao
-      name: '@coridis/llm-openai'
-      config:
-        provider: doubao
-        baseURL: https://ark.cn-beijing.volces.com/api/v3
-        apiKeyEnv: ARK_API_KEY
-        models:
-          - doubao-seed-2-1-pro-260915
-
     - id: web-fetch-http
       name: '@coridis/web-fetch-http'
       config:
         timeoutMs: 30000
         maxBytes: 1000000
-
-    - id: web-search-deepseek
-      name: '@coridis/web-search-deepseek'
-      config:
-        apiKeyEnv: DEEPSEEK_API_KEY
-        timeoutMs: 15000
 
     - id: web-search-tavily
       name: '@coridis/web-search-tavily'
@@ -96,10 +71,8 @@
     - id: web-search-chain
       name: '@coridis/web-search-chain'
       config:
-        order: [tavily, deepseek, google, bing]
+        order: [tavily, google, bing]
         providers:
-          deepseek:
-            timeoutMs: 15000
           tavily:
             timeoutMs: 30000
           google:
@@ -116,14 +89,3 @@
         fetch: true
         searchMaxResults: 8
         fetchMaxBytes: 200000
-
-    # ── execution ────────────────────────────────────────────────────────────
-    # The loop is a plugin like everything else; replacing this row replaces
-    # the agent driver without touching any seam or tool.
-    - id: agent-loop
-      name: '@coridis/agent-loop'
-      # Same const-enum blocker as the `agent` row.
-      disabled: true
-      config:
-        agents: []
-        maxParallelToolCalls: 4

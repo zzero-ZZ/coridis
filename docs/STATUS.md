@@ -15,14 +15,14 @@
 
 - `ctx.web.fetch`：HTTP 抓取提供者，turndown 转正文，非 2xx 作为结果返回而不是抛错；支持浏览器 UA、超时与 AbortSignal。
 - 按 host 注入登录 Cookie：`coridis auth <host>` 保存用户粘贴的 Cookie，只回传给同一 host。
-- 搜索提供者：Bing HTML、Google HTML、Tavily API、DeepSeek 官方 Search API（复用 `DEEPSEEK_API_KEY`）。
-- `web-search-chain` 并行查询所有可用后端并合并：去重（同一 URL、同站同路径、同站同标题三类键；`zh.` / `mobile.` / `mzh.` 等镜像按站点归并）、按查询词覆盖率 × 4 + 时效 × 3 + 预设优先级排序、每站最多 3 条以保证来源多样，再截到 `maxResults`。没有相关结果时返回合并后的最佳批次而不是空答案；单后端失败或超过 `deadlineMs`（默认 12s）只被跳过，不影响其它后端。预设的 `searchOrder` 从「尝试顺序」变成「权重」，所有后端仍然都会参与。DeepSeek / Tavily 支持 `freshness`（`day` / `week` / `month` / `year`）。
+- 搜索提供者：Bing HTML、Google HTML、Tavily API。
+- `web-search-chain` 并行查询所有可用后端并合并：去重（同一 URL、同站同路径、同站同标题三类键；`zh.` / `mobile.` / `mzh.` 等镜像按站点归并）、按查询词覆盖率 × 4 + 时效 × 3 + 预设优先级排序、每站最多 3 条以保证来源多样，再截到 `maxResults`。没有相关结果时返回合并后的最佳批次而不是空答案；单后端失败或超过 `deadlineMs`（默认 12s）只被跳过，不影响其它后端。预设的 `searchOrder` 从「尝试顺序」变成「权重」，所有后端仍然都会参与。Tavily 支持 `freshness`（`day` / `week` / `month` / `year`）。
 - `tool-web`：模型可见的 `web_search` / `web_fetch`，输出带来源站名、`published_date`、抓取状态前缀与失败原因。
 - 抓取正文落盘到 `output/<日期>/<host>-<hash>.md`，同目录 `index.jsonl` 追加索引；失败也会记录原因。
 
 ### LLM 与 CLI
 
-- `llm-openai`：连接 DeepSeek 的流式 chat completions，支持工具声明与 `tool_calls` 解析；无凭据时回退到模拟源。
+- `llm-openai`：连接 DeepSeek 的流式 chat completions，支持工具声明与 `tool_calls` 解析；无凭据时打印 `未找到 DEEPSEEK_API_KEY` 并退出码 1，`--mock` 强制使用离线模拟源。
 - CLI：手写 argv 解析、`-p` 无 TTY 一次问答、`--dump-config`、LV 终端界面（diff 绘制）、滚轮历史与鼠标开关、Esc 中止。
 - 工具循环：CLI 直接驱动真实 `ctx.web`，最多 8 轮工具调用，耗尽后追加一次不带工具的收尾请求。
 - 会话：每轮自动存到 `~/.coridis/sessions/<id>.json`，支持 `/sessions`、`/resume`、`/copy`、`/fetch`、`/clear`、`/help`、`/mouse`、`/exit`；`CORIDIS_HOME` / `--home` 可改目录。保留上限从 40 提到 200（`KEPT`）。
@@ -42,7 +42,7 @@
 - `docs/architecture.md`、`docs/cordis-tutorial.md`、`docs/llm/*`：架构、Cordis 概念与各核心模块最小示例。
 - `docs/websearch.md`：搜索接缝与多后端方案讨论稿，已记录 P0 落地状态。
 - `docs/tui-style.md` 与 TUI 截图；`AGENTS.md` 记录协作、风格与测试约定。
-- 离线测试覆盖 fetch / auth / 搜索链 / DeepSeek / Tavily 映射 / CLI 工具循环 / 预设 / CLI 鼠标 / CLI 会话选择器 / Cordis 组合 / LLM 工具调用；live 测试单独保留。`pnpm test` 用通配 `tests/*.spec.ts`，共 14 个文件、83 项（含 tencent-sports）。
+- 离线测试覆盖 fetch / auth / 搜索链 / Tavily 映射 / CLI 工具循环 / 预设 / CLI 鼠标 / CLI 会话选择器 / Cordis 组合 / LLM 工具调用；live 测试单独保留。`pnpm test` 用通配 `tests/*.spec.ts`，共 13 个文件、71 项（含 tencent-sports）。
 - 会话选择器与顶栏的离线用例在 `tests/cli-picker.spec.ts`（header 命中、点击展开、点击第 3 行打开第 3 个会话、Esc 不改动、相对时间四段、短列表不翻页、滚轮移动选中、恢复后同 id 续写、两个顶栏标签命中区间互不重叠、点击「＋新话题」换新 id 且保留 preset、新旧会话分别落盘、`d` 两次删除、其它键取消上膛、删除当前会话开新话题、点击上膛行确认删除），需显式运行。
 
 ## 待办
@@ -51,23 +51,22 @@
    - `events.csv`：一行一个事件节点，至少包含事件/球员/俱乐部、发生时间、来源标题、发布方、真实 URL、发布时间、是否原发、交叉验证分组、抓取时间与备注。
    - 汇总表：按事件、球员或俱乐部聚合，给出关键节点数、最早/最权威来源、参与交叉验证的来源数、可信度与“仅单一来源，未交叉验证”标记。
    - 输入来自 `output/<日期>/` 的抓取正文与搜索返回；只登记实际抓取过的 URL，抓不到就标“未获取到”，不得用摘要冒充正文。
-2. **通用 agent-loop 落地**——把 CLI 里的 8 轮工具循环迁到 `@coridis/agent-loop`，并接上 `@coridis/session` 持久化；CLI 只保留界面与交互。
-3. **修复 agent / agent-loop 的加载**——两行已在 profile 中声明但禁用：vendored 代码在 tsx 下引用 `FiberState` const enum，加载即 `SyntaxError`。接线后再合并待办 2 的循环迁移。
-4. **Web 能力 P1 / P2**——P1：`web-fetch-deepseek` 与 fetch chain、把原问题作为 `intent` 透传；P2：同 query 短期缓存、按 `rerank_score` 过滤、`authority` 参与排序。
-5. **PRD 验收回归**——按验收标准跑一次多源事件时间线：至少两个独立来源、每节点真实 URL、抓取失败换源、旧闻与“未获取到”如实标注，并记录结果。
-6. **测试补强**——`pnpm test` 改为通配 `tests/*.spec.ts`，共 14 个文件（83 项），`tencent-sports.spec.ts` 已纳入；需要真实网络与 `TAVILY_API_KEY` 的 `web-search-live.spec.ts` 移到 `tests/live/`，由 `pnpm run test:live` 单独跑。
+2. **接回 vendored agent / agent-loop**——`src/core/agent{,loop}` 的代码在 tsx 下引用 `FiberState` const enum，加载即 `SyntaxError`，所以上游主循环未启用、CLI 自带循环；接回后把 CLI 的 8 轮工具循环迁过去，并接上 `@coridis/session` 持久化，CLI 只保留界面与交互。
+3. **Web 能力 P1 / P2**——P1：`web-fetch-deepseek` 与 fetch chain、把原问题作为 `intent` 透传；P2：同 query 短期缓存、按 `rerank_score` 过滤、`authority` 参与排序。
+4. **PRD 验收回归**——按验收标准跑一次多源事件时间线：至少两个独立来源、每节点真实 URL、抓取失败换源、旧闻与“未获取到”如实标注，并记录结果。
+5. **测试补强**——`pnpm test` 改为通配 `tests/*.spec.ts`，共 13 个文件（71 项），`tencent-sports.spec.ts` 已纳入；需要真实网络与 `TAVILY_API_KEY` 的 `web-search-live.spec.ts` 移到 `tests/live/`，由 `pnpm run test:live` 单独跑。
 
 ## 已知坑
 
 - **不要改 `src/core/**`**：这是 vendored 上游核心，类型检查会覆盖它；改动应落在 `packages/**`、`apps/**`、`tests/**`。消费者也不能 import 具体提供者，只能依赖接缝。
-- **测试靠通配发现、live 单独跑**：`pnpm test` 跑 `tests/*.spec.ts`（当前 14 个文件、83 项，含需要真实网络的 `tencent-sports.spec.ts`）；`tests/live/web-search-live.spec.ts` 需要真实网络与 `TAVILY_API_KEY`，用 `pnpm run test:live` 单独执行。
+- **测试靠通配发现、live 单独跑**：`pnpm test` 跑 `tests/*.spec.ts`（当前 13 个文件、71 项，含需要真实网络的 `tencent-sports.spec.ts`）；`tests/live/web-search-live.spec.ts` 需要真实网络与 `TAVILY_API_KEY`，用 `pnpm run test:live` 单独执行。
 - **网络可达性不是程序错误**：ESPN 返回 202 空壳、AP 403、BBC / Reuters / Guardian 超时、懂球帝 567、微博热搜正文由 JS 渲染；遇到这些应换源，不要反复重试同一站点。腾讯对非浏览器 UA 返回 501，抓取时需带浏览器 UA。
-- **搜索是一次多后端并行，不是单后端**：每次 `web_search` 都会同时打 DeepSeek / Tavily API 与 Bing / Google 抓取，耗时约等于最慢的那个（实测 1～7s，`deadlineMs` 12s 封顶）。日志里 `deepseek failed … skipped` 只是该后端这次没答，合并照常进行；要压延迟就调 `deadlineMs` 或从 preset 的 `searchOrder` 里去掉慢的后端（去掉即不再参与）。
-- **没有搜索凭据就没有搜索工具**：至少一把 Tavily 或 DeepSeek key 时 `web_search` / `web_fetch` 才对模型可见；只有 DeepSeek key 时 chain 会跳过 Tavily。
+- **搜索是一次多后端并行，不是单后端**：每次 `web_search` 都会同时打 Tavily API 与 Bing / Google 抓取，耗时约等于最慢的那个（实测 1～7s，`deadlineMs` 12s 封顶）。日志里 `tavily failed … skipped` 只是该后端这次没答，合并照常进行；要压延迟就调 `deadlineMs` 或从 preset 的 `searchOrder` 里去掉慢的后端（去掉即不再参与）。
+- **没有搜索凭据就没有搜索工具**：`TAVILY_API_KEY` 或 `DEEPSEEK_API_KEY` 至少一个存在时 `web_search` / `web_fetch` 才对模型可见；只有 `DEEPSEEK_API_KEY`（Tavily 缺 key）时 chain 靠 Bing / Google 抓取兜底。
 - **中转站可能吞掉工具调用**：部分网关的 OpenAI 兼容口把 `tool_calls` 压成正文文本（`<tool_call>{...}</tool_call>` 或 `<tool><parameter ...>`），表现为「模型说要搜、界面只显示这坨文本、工具一次没执行」。判断方法：看响应里 `finish_reason` 是不是 `tool_calls`、有没有 `delta.tool_calls`。遇到就设 `CORIDIS_LLM_PROTOCOL=anthropic` 走 `/v1/messages`，那边是原生 `tool_use`，实测稳定。
-- **中转站的 key 不等于官方 key**：把中转 key 配进 `DEEPSEEK_API_KEY` 后，`web-search-deepseek` 会 401，chain 会自动落到 Bing / Tavily；这是预期内的降级，不是崩溃。
+- **中转站的 key 只用于对话**：中转 key 配进 `DEEPSEEK_API_KEY` 只走 LLM 对话；搜索不再依赖官方 DeepSeek 端点（provider 已删），chain 使用 Tavily / Bing / Google。
 - **时效语义**：`freshness` 不传就可能拿到旧闻；结果没有 `published_date` 时要谨慎。`news` 预设按时段判断（今天 `day`、周内 `week`、月内 `month`）且最多搜两次，当天抓不到须如实说明，`default` 允许多次换关键词，两者别混用。
-- **CLI 工具循环不是通用主循环**：它住在 CLI 中，上限 8 轮后强制收尾；`@coridis/agent-loop` 仍未实现，别误以为换 profile 就会走它。
+- **上游 agent / agent-loop 未启用，CLI 自带循环**：vendored 主循环因 `FiberState` const enum 问题未接线（接口包已删），CLI 的 8 轮工具循环住在 `apps/cli` 里，上限 8 轮后强制收尾，别误以为换 profile 就会走上游主循环。
 - **profile patch 是整块替换**：按 `id` 替换整个 `config`，不做深合并；patch 只读两层：bundles → `~/.coridis/cordis.patch.yml`。`profiles/<name>/cordis.patch.yml`、profile 包声明的 `patch` 和 `--patch <file>` 现在会让启动报错；patch 文件只支持 `${CORIDIS_HOME}` / `${CWD}` 两个占位符。
 - **本地状态都在 home 目录**：会话、拷贝文本、预设、Cookie 分别在 `~/.coridis/`（或 `CORIDIS_HOME` / `--home`）下；`output/`、`.coridis/`、`.env` 均已 gitignore，注意不要提交凭据或会话内容。
 - **ESM + NodeNext**：相对导入必须带 `.ts` 扩展名，类型导入用 `import type`；严格模式含 `exactOptionalPropertyTypes`，可选属性不要随手传 `undefined`。

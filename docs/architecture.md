@@ -42,7 +42,7 @@ export default apply
 | 层 | 例子 | 职责 |
 | --- | --- | --- |
 | 服务定义 | `@coridis/web` → `WebRuntime extends Service` | 持有 `ctx.web`，维护提供者表，按规则选路 |
-| 服务提供者 | `@coridis/web-fetch-http`、`@coridis/web-search-tavily`、`@coridis/web-search-deepseek`、`@coridis/web-search-chain` | 实现某个 `WebFetchProvider` / `WebSearchProvider`；chain 按 order 组合其他搜索提供者 |
+| 服务提供者 | `@coridis/web-fetch-http`、`@coridis/web-search-tavily`、`@coridis/web-search-scrape`、`@coridis/web-search-chain` | 实现某个 `WebFetchProvider` / `WebSearchProvider`；chain 按 order 组合其他搜索提供者 |
 | 消费者 | `@coridis/tool-web` | 只调用 `ctx.web.fetch()` / `ctx.web.search()` |
 
 现有接缝：
@@ -78,7 +78,7 @@ system/message   user/message  assistant/message  tool/call  tool/result
 
 ### Agent 实时事件（live）
 
-定义在 `@coridis/agent`，用于驱动 UI 与策略，不进入日志：
+定义在 vendored 上游 agent（`src/core/agent`），用于驱动 UI 与策略，不进入日志：
 
 | 事件 | 模式 | 用途 |
 | --- | --- | --- |
@@ -104,7 +104,7 @@ waterfall 允许监听者改写返回值（例如审批、脱敏、重写 URL）
 
 ## 4. 一次回合的流程
 
-`@coridis/agent-loop` 的模块注释里保留了完整流程，这里是同一份内容的可读版：
+`src/core/agent-loop` 的模块注释里保留了完整流程，这里是同一份内容的可读版：
 
 ```
 turn/start
@@ -191,11 +191,11 @@ bundle 顺序（apps/cli/package.json 的 coridis.profile.bundles）
 | `packages/core/tools` | `packages/core/tools` |
 | `packages/core/tool-executor-native` | `packages/core/tool-executor-native` |
 | `packages/core/system-prompt` | `packages/core/system-prompt` |
-| `packages/core/agent` | `packages/core/agent` |
-| `packages/core/agent-loop` | `packages/core/agent-loop` |
+| （已删；直接用 vendored `src/core/agent`） | `src/core/agent` |
+| （已删；直接用 vendored `src/core/agent-loop`） | `src/core/agent-loop` |
 | `packages/llm/llm-openai` | `packages/llm/llm-openai` |
 | `packages/fs/{fs,fs-local,tool-fs}` | `packages/fs/{fs,fs-local,tool-fs}` |
-| `packages/web/{web,web-fetch-http,web-search-tavily,web-search-deepseek,tool-web}` | `packages/web/...` |
+| `packages/web/{web,web-fetch-http,web-search-tavily,web-search-scrape,web-search-chain,tool-web}` | `packages/web/...` |
 | `packages/bundle/base` | `packages/bundle/base` |
 | `packages/boot/app-boot` | `packages/boot/app-boot` |
 | `apps/cli` | `apps/cli` |

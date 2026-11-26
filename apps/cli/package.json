@@ -34,7 +34,6 @@
     "@coridis/web": "*",
     "@coridis/web-fetch-http": "*",
     "@coridis/web-search-chain": "*",
-    "@coridis/web-search-deepseek": "*",
     "@coridis/web-search-scrape": "*",
     "@coridis/web-search-tavily": "*",
     "schemastery": "^3.18.0"

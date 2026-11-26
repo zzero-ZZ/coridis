@@ -21,8 +21,6 @@
     }
   },
   "dependencies": {
-    "@coridis/agent": "*",
-    "@coridis/agent-loop": "*",
     "@coridis/llm": "*",
     "@coridis/llm-openai": "*",
     "@coridis/session": "*",
@@ -32,7 +30,6 @@
     "@coridis/web": "*",
     "@coridis/web-fetch-http": "*",
     "@coridis/web-search-chain": "*",
-    "@coridis/web-search-deepseek": "*",
     "@coridis/web-search-scrape": "*",
     "@coridis/web-search-tavily": "*"
   },

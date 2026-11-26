@@ -8,8 +8,8 @@
 
 ```ts
 import { Context } from 'cordis'
-import AgentRegistry from '@coridis/agent'
-import AgentLoop from '@coridis/agent-loop'
+import AgentRegistry from '@deepseek-ai/dsh-agent'
+import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 
 const ctx = new Context()
 await ctx.plugin(AgentRegistry)

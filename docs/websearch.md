@@ -7,8 +7,9 @@
 > 我们仓库里这套骨架已经在了（`ctx.web` / `web-search-*` / `tool-web`），本轮要加的是第 4 个 provider
 > 和一处必须改的硬编码。
 >
-> **P0 状态（2026-11-16）**：接缝可选字段、`@coridis/web-search-deepseek`、chain 工厂表、
-> bundle 装配与离线测试均已落地；`web-fetch-deepseek` 与 `intent` 透传仍属 P1。
+> **P0 状态（2026-11-16）**：接缝可选字段、官方 DeepSeek 搜索 provider、chain 工厂表、
+> bundle 装配与离线测试均已落地；provider 又于 2026-11-26 模块减法删除（老师池无该端点、官方不认池内 key）。
+> `web-fetch-deepseek` 与 `intent` 透传仍属 P1。
 
 ---
 
@@ -16,7 +17,7 @@
 
 | 问题 | 回答 |
 |---|---|
-| 代码放哪 | 新增 `packages/web/web-search-deepseek`（+ `web-fetch-deepseek`），不动 `tool-web` |
+| 代码放哪 | 官方 DeepSeek 搜索 provider 已删（2026-11-26）；`web-fetch-deepseek` 仍属 P1，不动 `tool-web` |
 | 为什么不在工具里直接写 HTTP | 工具 schema 是给模型看的契约，换后端不该改契约 |
 | 怎么支持多家 | 每家一个包，`web-search-chain` 按顺序降级；DeepSeek 排第一 |
 | 现在最大阻塞 | `web-search-chain/src/index.ts` 的 `if (id === 'google') / else if (id === 'bing')` 硬编码 |
@@ -30,7 +31,6 @@
 packages/web/
 ├── web/                    ← 接缝：ctx.web，只定义契约和选择规则
 │   └── src/index.ts           WebSearchProvider / WebFetchProvider / WebError
-├── web-search-deepseek/    ← P0 已新增：DeepSeek 官方搜索（复用聊天 key）
 ├── web-search-bing/        ← 已有：抓 HTML，会被软拦截
 ├── web-search-google/      ← 已有：抓 HTML，ECS 上超时
 ├── web-search-tavily/      ← 已有：第二家付费 API 后端
@@ -102,27 +102,12 @@ interface WebSearchSource   { title: string; url: string; summary?: string }
 
 ## 3. 文件结构
 
-### 3.1 新增 `packages/web/web-search-deepseek`
+### 3.1 官方 DeepSeek 搜索 provider —— 已删除（2026-11-26）
 
-```
-web-search-deepseek/
-├── package.json          name: @coridis/web-search-deepseek
-│                         deps: @coridis/web, @coridis/util, schemastery
-│                         peer: cordis
-├── src/
-│   ├── index.ts          插件壳：name / inject=['web'] / Config / ConfigSchema /
-│   │                     DeepSeekSearchProvider / apply（注册到 ctx.web）
-│   ├── protocol.ts       纯函数，可单测：
-│   │                       buildSearchBody(query, opts) → wire 请求体
-│   │                       parseSearchResponse(json) → WebSearchSource[]（含守卫）
-│   │                       mapResult(raw) → WebSearchSource
-│   └── errors.ts         HTTP status → WebError code（见 §6）
-└── tests 放在仓库根 tests/web-search-deepseek.spec.ts（沿用现有约定）
-```
-
-为什么拆 `protocol.ts` 而不是一个 300 行的 `index.ts`：
-**只有协议解码是纯函数、值得测**。插件壳那部分（读环境变量、注册、config 兜底）测不出东西。
-`bing` 那个包单文件是因为它一半代码在磨 HTML 选择器，没有可分离的边界。
+P0 时它按与 tavily 同构的结构落地（插件壳 / `protocol.ts` 纯函数 / HTTP 错误映射，
+`protocol.ts` 拆分是为了让协议解码可单测）。2026-11-26 模块减法整体删除：老师的 key 池
+（8.148.145.113:3000）没有该端点，官方也不认池内 token，请求必然 401。chain
+现在只组合 Tavily 与 Bing / Google 抓取，删除后的映射见 §10。
 
 ### 3.2 新增 `packages/web/web-fetch-deepseek`
 
@@ -138,8 +123,8 @@ web-fetch-deepseek/
 |---|---|---|
 | `packages/web/web/src/index.ts` | `WebSearchSource` 加 4 个可选字段：`excerpt?` `score?` `publishedAt?` `siteName?` | +12 行，纯增量，bing/google 不受影响 |
 | `packages/web/web-search-chain/src/index.ts` | 去掉 `if/else` 硬编码，换 id→factory 表（见 §4） | 改 15 行 |
-| `packages/bundle/base/cordis.patch.yml` | 加两行 provider 行，chain 的 `order` 变成 `[deepseek, google, bing]` | +8 行 |
-| `apps/cli/package.json` | 加 `@coridis/web-search-deepseek` 依赖 | +1 行 |
+| `packages/bundle/base/cordis.patch.yml` | 曾加 provider 行、chain `order` 加 `deepseek`；2026-11-26 随包删除回退 | — |
+| `apps/cli/package.json` | 曾加 provider 依赖；2026-11-26 随包删除 | — |
 
 `tool-web` **一行都不改**——它的 `webSearchToolSpec` 本来就只读 `title/url/summary`，
 新字段是可选加性扩展，截断逻辑（`searchMaxResults: 8`）也不需要动。
@@ -253,7 +238,7 @@ DeepSeek 的 `need_content: true` 能在搜索结果里直接带回正文，看�
 
 以"加一个 Serper"为例，验证结构没设计错：
 
-1. `cp -r web-search-deepseek web-search-serper`，改 `package.json` 的 name
+1. `cp -r packages/web/web-search-tavily packages/web/web-search-serper`，改 `package.json` 的 name
 2. 改 `src/protocol.ts` 的请求/响应映射（只有这一处）
 3. `web-search-chain/src/index.ts` 的 factories 表加一行
 4. `cordis.patch.yml` 加一行 provider、`order` 里加 `serper`
@@ -266,7 +251,7 @@ DeepSeek 的 `need_content: true` 能在搜索结果里直接带回正文，看�
 
 | 阶段 | 内容 | 估量 |
 |---|---|---|
-| **P0** | 接缝加可选字段 → `web-search-deepseek`（need_content=false、单次重试、错误映射）→ chain factories → patch 装配 → `tests/web-search-deepseek.spec.ts`（固定 fixture 跑映射与 6 个错误分支） | ~180 行 |
+| **P0** | 接缝加可选字段 → provider（need_content=false、单次重试、错误映射）→ chain factories → patch 装配 → `tests/` 固定 fixture 跑映射与 6 个错误分支；官方 DeepSeek provider 已于 2026-11-26 删除 | ~180 行 |
 | **P1** | `web-fetch-deepseek` + fetch 也做 chain（http 优先，deepseek 兜底）；`intent` 透传 `ori_question` | ~90 行 |
 | **P2** | 同 query 5 分钟内存缓存；`rerank_score < 1.5` 可选过滤；`authority` 参与排序 | ~60 行 |
 
@@ -282,9 +267,5 @@ P0 做完就能回答老师那句话："接口已接、多家可切、加新家�
 > 仓库 `~/agent-harmness/coridis`，本轮只改 `packages/web/**` 与 `packages/bundle/base/cordis.patch.yml`，`src/core/**` 禁改。
 >
 > 1. `packages/web/web/src/index.ts`：给 `WebSearchSource` 加可选字段 `excerpt` `score` `publishedAt` `siteName`，别改已有字段。
-> 2. 新建 `packages/web/web-search-deepseek`，照 `web-search-tavily` 的插件壳写（`name`/`inject=['web']`/`Config`/`ConfigSchema`/`apply`），但 `search()` 要真实现：`POST https://api.deepseek.com/v1/tools/search`，`Authorization: Bearer ${process.env.DEEPSEEK_API_KEY}`，body 用 `{query, count}`，`count = min(maxResults ?? 5, 10)`，不传 `need_content`。响应按 `results[]` 映射，`summary`→`summary`，`snippet`→`excerpt`，`rerank_score`→`score`，`date`→`publishedAt`，`site_name`→`siteName`。
-> 3. 错误：400/401/402 不重试；408/429/5xx 退避 500ms 重试一次；`results: []` 返回空 `sources` **不要抛错**。
-> 4. `web-search-chain/src/index.ts`：把 `if/else` 换成 `id → factory` 表，加 `deepseek` 项，`unknown provider id` 日志从 debug 提到 warn。
-> 5. `cordis.patch.yml`：加 `web-search-deepseek` 一行（`apiKeyEnv: DEEPSEEK_API_KEY`, `timeoutMs: 15000`），chain 的 `order` 改 `[deepseek, google, bing]`。
-> 6. 加 `tests/web-search-deepseek.spec.ts`：用固定 JSON fixture 测映射（含 `date: null`、`summary` 空时回退 `snippet`）和 6 个错误分支。
-> 7. 收尾跑 `./.local/bin/pnpm run typecheck` 和 `./.local/bin/pnpm test`，`./.local/bin/pnpm exec tsx apps/cli/src/bin.ts --dump-config` 确认 provider 行出现、chain order 正确。
+> 2. ~~第 2～6 步（官方 DeepSeek 搜索 provider：协议、HTTP 错误分支、patch 行、离线测试）已于 2026-11-26 模块减法整体删除~~——老师池没有该端点、官方不认池内 key，必然 401。
+> 3. 收尾跑 `./.local/bin/pnpm run typecheck` 和 `./.local/bin/pnpm test`，`./.local/bin/pnpm exec tsx apps/cli/src/bin.ts --dump-config` 确认 provider 行出现、chain order 正确。

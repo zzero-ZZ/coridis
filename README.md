@@ -22,15 +22,12 @@ Tavily / DeepSeek 搜索与 chain 降级、`llm-openai` 的流式请求（含工
 | 工具注册表 | `@coridis/tools` | 注册 / 事件 ✅，执行实现 ⛔ |
 | 原生批执行器 | `@coridis/tool-executor-native` | 注册逻辑 ✅，执行实现 ⛔ |
 | 系统提示词 | `@coridis/system-prompt` | 分节与渲染接口 ✅，实现 ⛔ |
-| Agent 注册表 | `@coridis/agent` | 接口 / 事件 ✅，实现 ⛔ |
-| 主循环 | `@coridis/agent-loop` | 回合流程文档 ✅，实现 ⛔ |
 | 文件读接缝 | `@coridis/fs` | 接口 ✅，实现 ⛔ |
 | 本地文件提供者 | `@coridis/fs-local` | 注册逻辑 ✅，读取实现 ⛔ |
 | `read` 工具 | `@coridis/tool-fs` | 工具声明 ✅，执行实现 ⛔ |
 | Web 接缝 | `@coridis/web` | 搜索接口 / fetch 选路 ✅，`searchReady` ⛔ |
 | HTTP 抓取提供者 | `@coridis/web-fetch-http` | 抓取实现 ✅ |
 | Tavily 搜索提供者 | `@coridis/web-search-tavily` | 搜索实现 ✅ |
-| DeepSeek 搜索提供者 | `@coridis/web-search-deepseek` | 搜索实现 ✅（chain 次选） |
 | `web_search` / `web_fetch` 工具 | `@coridis/tool-web` | 工具声明 ✅，执行实现 ✅ |
 | 组合 bundle | `@coridis/base` | patch 清单 ✅ |
 | Profile 组装与启动 | `@coridis/app-boot` | 类型 / 层次模型 ✅，实现 ⛔ |
@@ -70,9 +67,9 @@ Esc 可随时中止（signal 一路传到搜索与抓取），坏参数或提供
 非 2xx、空壳和连接失败也会记录失败原因。
 
 搜索支持时效窗口：模型在问“今天/最新/刚刚”时会带 `freshness`（`day` / `week` / `month` /
-`year`），Tavily 换成 news 索引按天数过滤，DeepSeek 则在查询后追加 `after:` 条件；
+`year`），Tavily 换成 news 索引按天数过滤；
 结果里带 `published_date` 时会在工具输出中显示日期，模型据此判断是否“旧闻新发”。插件组合仍只用于 `--dump-config`，
-通用的 `@coridis/agent-loop` 尚未实现。
+vendored 上游的通用 agent / agent-loop 未启用，CLI 自带 8 轮工具循环。
 
 ## 目录结构
 
@@ -96,7 +93,6 @@ packages/
     web/                     Web 接缝：搜索 / 抓取提供者与 WebRuntime
     web-fetch-http/          HTTP 抓取提供者
     web-search-tavily/       Tavily 搜索提供者
-    web-search-deepseek/     DeepSeek 搜索提供者（复用 DEEPSEEK_API_KEY）
     web-search-google/       Google HTML 抓取（chain 兜底）
     web-search-bing/         Bing HTML 抓取（chain 兜底）
     web-search-chain/        按 order 降级的组合搜索提供者
@@ -127,7 +123,6 @@ flowchart LR
     session["会话日志<br/>@coridis/session"]
     tools["工具注册表<br/>@coridis/tools"]
     systemPrompt["系统提示词<br/>@coridis/system-prompt"]
-    agent["Agent 注册表<br/>@coridis/agent"]
     fs["文件系统接缝<br/>@coridis/fs"]
     web["Web 接缝<br/>@coridis/web"]
   end
@@ -137,7 +132,6 @@ flowchart LR
     fsLocal["本地文件提供者<br/>@coridis/fs-local"]
     fetchHttp["HTTP 抓取提供者<br/>@coridis/web-fetch-http"]
     searchTavily["Tavily 搜索提供者<br/>@coridis/web-search-tavily"]
-    searchDeepseek["DeepSeek 搜索提供者<br/>@coridis/web-search-deepseek"]
     searchGoogle["Google 搜索提供者<br/>@coridis/web-search-google"]
     searchBing["Bing 搜索提供者<br/>@coridis/web-search-bing"]
     searchChain["搜索链<br/>@coridis/web-search-chain"]
@@ -147,7 +141,6 @@ flowchart LR
     toolFs["read 工具<br/>@coridis/tool-fs"]
     toolWeb["web 工具<br/>@coridis/tool-web"]
     executor["原生工具执行器<br/>@coridis/tool-executor-native"]
-    agentLoop["主循环<br/>@coridis/agent-loop"]
   end
 
   subgraph boot["启动"]
@@ -160,10 +153,8 @@ flowchart LR
   session ==> util
   tools ==> util
   systemPrompt ==> util
-  agent ==> util
   fs ==> util
   web ==> util
-  agentLoop ==> util
   executor ==> util
   llmOpenai ==> util
   llmOpenai ==> llm
@@ -173,9 +164,7 @@ flowchart LR
   fetchHttp ==> util
   fetchHttp ==> web
   searchTavily ==> util
-  searchDeepseek ==> web
   searchChain ==> util
-  searchChain ==> searchDeepseek
   searchChain ==> searchTavily
   searchChain ==> searchGoogle
   searchChain ==> searchBing
@@ -191,14 +180,8 @@ flowchart LR
 
   %% 仅类型导入
   session -.-> llm
-  agent -.-> llm
-  tools -.-> agent
   tools -.-> llm
-  systemPrompt -.-> agent
   systemPrompt -.-> llm
-  agentLoop -.-> agent
-  agentLoop -.-> llm
-  executor -.-> agent
   executor -.-> tools
   fsLocal -.-> fs
   toolFs -.-> tools
@@ -236,5 +219,5 @@ Cordis 加载各插件，详见 [docs/architecture.md](docs/architecture.md)。
 ## 接下来
 
 按依赖顺序填充实现：`util` → `llm` / `session` / `tools` / `system-prompt` → provider →
-`agent-loop` → `app-boot` / `cli`。当前最直接的一步是把 CLI 里的本地工具循环换成
-`@coridis/agent-loop` 的通用回合驱动，让工具注册表、会话日志与工具执行器接上同一条链路。
+agent-loop → `app-boot` / `cli`。当前最直接的一步是把 CLI 里的本地工具循环换成
+vendored 上游 agent-loop 的通用回合驱动，让工具注册表、会话日志与工具执行器接上同一条链路。

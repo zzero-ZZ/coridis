@@ -14,7 +14,6 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
-    "@coridis/agent": "*",
     "@coridis/llm": "*",
     "@coridis/session": "*",
     "@coridis/util": "*",

@@ -30,11 +30,6 @@ import type {
   GoogleConfig,
 } from '@coridis/web-search-scrape'
 import {
-  ConfigSchema as DeepSeekConfigSchema,
-  DeepSeekSearchProvider,
-} from '@coridis/web-search-deepseek'
-import type { Config as DeepSeekConfig } from '@coridis/web-search-deepseek'
-import {
   ConfigSchema as TavilyConfigSchema,
   TavilySearchProvider,
 } from '@coridis/web-search-tavily'
@@ -66,7 +61,7 @@ export const ConfigSchema = z.object({
   // Presets adjust the weighting: the meme-oriented `default` leans on the
   // backends that read Chinese community pages, while `news` leans on Tavily.
   // Merging means the weighting can afford to be a nudge, not a verdict.
-  order: z.array(z.string()).default(['deepseek', 'bing', 'google', 'tavily']),
+  order: z.array(z.string()).default(['bing', 'google', 'tavily']),
   providers: z.dict(z.object({
     timeoutMs: z.number(),
     baseURL: z.string(),
@@ -411,9 +406,6 @@ type ProviderFactory = (overrides: Overrides) => WebSearchProvider
  * and so `order` entries can never silently fall through a missing branch.
  */
 const FACTORIES: Readonly<Record<string, ProviderFactory>> = {
-  deepseek: overrides => new DeepSeekSearchProvider(
-    DeepSeekConfigSchema({ ...overrides }) as Required<DeepSeekConfig>,
-  ),
   tavily: overrides => new TavilySearchProvider(
     TavilyConfigSchema({ ...overrides }) as Required<TavilyConfig>,
   ),

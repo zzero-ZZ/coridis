@@ -3,8 +3,6 @@
   "compilerOptions": {
     "paths": {
       "@coridis/util": ["./packages/util/util/src/index.ts"],
-      "@coridis/agent": ["./packages/core/agent/src/index.ts"],
-      "@coridis/agent-loop": ["./packages/core/agent-loop/src/index.ts"],
       "@coridis/llm": ["./packages/core/llm/src/index.ts"],
       "@coridis/session": ["./packages/core/session/src/index.ts"],
       "@coridis/system-prompt": ["./packages/core/system-prompt/src/index.ts"],
@@ -14,7 +12,6 @@
       "@coridis/web": ["./packages/web/web/src/index.ts"],
       "@coridis/web-fetch-http": ["./packages/web/web-fetch-http/src/index.ts"],
       "@coridis/web-search-tavily": ["./packages/web/web-search-tavily/src/index.ts"],
-      "@coridis/web-search-deepseek": ["./packages/web/web-search-deepseek/src/index.ts"],
       "@coridis/web-search-scrape": ["./packages/web/web-search-scrape/src/index.ts"],
       "@coridis/web-search-chain": ["./packages/web/web-search-chain/src/index.ts"],
       "@coridis/tool-web": ["./packages/web/tool-web/src/index.ts"],

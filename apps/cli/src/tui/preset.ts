@@ -42,7 +42,7 @@ export const DEFAULT_PRESET_NAME = 'default'
 /** Tools the CLI can mount. A preset naming anything else gets no such tool. */
 const KNOWN_TOOLS = new Set(['web_search', 'web_fetch'])
 /** Providers the chain knows; the order is passed through verbatim as weighting. */
-const KNOWN_PROVIDERS = new Set(['tavily', 'deepseek', 'google', 'bing'])
+const KNOWN_PROVIDERS = new Set(['tavily', 'google', 'bing'])
 
 /**
  * News persona: the original sports/news sourcing rules, unchanged, plus the
@@ -103,14 +103,14 @@ const BUILT_IN: readonly AgentPreset[] = [
     tools: ['web_search', 'web_fetch'],
     // Chinese community readers first: their finds lead the merged pool, while
     // Tavily's news index still contributes its own rows on the same call.
-    searchOrder: ['deepseek', 'bing', 'google', 'tavily'],
+    searchOrder: ['bing', 'google', 'tavily'],
   },
   {
     name: 'news',
     persona: NEWS_PERSONA,
     tools: ['web_search', 'web_fetch'],
     // The news index leads; community finds still merge in behind it.
-    searchOrder: ['tavily', 'deepseek', 'google', 'bing'],
+    searchOrder: ['tavily', 'google', 'bing'],
   },
   {
     name: 'chat',
