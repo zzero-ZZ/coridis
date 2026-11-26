@@ -67,7 +67,7 @@ importers:
         version: link:../../packages/plugins/providers
       '@coridis/util':
         specifier: '*'
-        version: link:../../packages/util/util
+        version: link:../../packages/utils
       '@coridis/web':
         specifier: '*'
         version: link:../../packages/plugins/web
@@ -82,7 +82,7 @@ importers:
     dependencies:
       '@coridis/util':
         specifier: '*'
-        version: link:../../util/util
+        version: link:../../utils
       cordis:
         specifier: npm:@deepseek-ai/cordis@4.0.6-alpha.1
         version: '@deepseek-ai/cordis@4.0.6-alpha.1'
@@ -94,7 +94,7 @@ importers:
     dependencies:
       '@coridis/util':
         specifier: '*'
-        version: link:../util/util
+        version: link:../utils
       cordis:
         specifier: npm:@deepseek-ai/cordis@4.0.6-alpha.1
         version: '@deepseek-ai/cordis@4.0.6-alpha.1'
@@ -121,7 +121,7 @@ importers:
         version: link:../../core
       '@coridis/util':
         specifier: '*'
-        version: link:../../util/util
+        version: link:../../utils
       cordis:
         specifier: npm:@deepseek-ai/cordis@4.0.6-alpha.1
         version: '@deepseek-ai/cordis@4.0.6-alpha.1'
@@ -129,7 +129,7 @@ importers:
         specifier: npm:@deepseek-ai/schemastery@3.18.6-alpha.1
         version: '@deepseek-ai/schemastery@3.18.6-alpha.1'
 
-  packages/util/util: {}
+  packages/utils: {}
 
 packages:
 

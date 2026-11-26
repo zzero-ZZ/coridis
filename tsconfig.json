@@ -2,7 +2,7 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "paths": {
-      "@coridis/util": ["./packages/util/util/src/index.ts"],
+      "@coridis/util": ["./packages/utils/src/index.ts"],
       "@coridis/core/llm": ["./packages/core/llm/index.ts"],
       "@coridis/core/session": ["./packages/core/session/index.ts"],
       "@coridis/core/system-prompt": ["./packages/core/system-prompt/index.ts"],

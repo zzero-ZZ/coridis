@@ -76,7 +76,7 @@ vendored 上游的通用 agent / agent-loop 未启用，CLI 自带 8 轮工具�
 
 ```
 packages/
-  util/util/                 品牌类型、JSON 类型、HarnessError、notImplemented
+  utils/                     @coridis/util：品牌类型、JSON 类型、HarnessError、notImplemented
   core/                      @coridis/core：接缝与 preset 的多入口包
     llm/index.ts             模型接缝：LlmRuntime、LlmAdapter、llm/stream 事件
     session/index.ts         追加式会话日志：Session、SessionStore、持久事件
