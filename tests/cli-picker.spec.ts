@@ -339,7 +339,9 @@ test('deleting the open session removes its file and starts a new topic', async 
   await waitFor(() => app.viewState().pickerPendingDelete === openId)
   assert.match(app.viewState().pickerHint, /当前会话，删除后开新话题/)
   await press(app, 'd')
-  await waitFor(async () => (await listSessions()).length === 0)
+  // The file disappears before performDelete reaches the `/new` call, so wait
+  // for both the removal and the fresh id; polling only the list raced here.
+  await waitFor(async () => (await listSessions()).length === 0 && app.currentSessionId !== openId)
 
   assert.equal((await listSessions()).length, 0)
   assert.notEqual(app.currentSessionId, openId)
