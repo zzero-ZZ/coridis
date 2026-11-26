@@ -24,7 +24,6 @@
     "@coridis/agent": "*",
     "@coridis/agent-loop": "*",
     "@coridis/llm": "*",
-    "@coridis/llm-doubao": "*",
     "@coridis/llm-openai": "*",
     "@coridis/session": "*",
     "@coridis/system-prompt": "*",

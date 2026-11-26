@@ -10,7 +10,6 @@
       "@coridis/system-prompt": ["./packages/core/system-prompt/src/index.ts"],
       "@coridis/tools": ["./packages/core/tools/src/index.ts"],
       "@coridis/llm-openai": ["./packages/llm/llm-openai/src/index.ts"],
-      "@coridis/llm-doubao": ["./packages/llm/llm-doubao/src/index.ts"],
       "@coridis/llm-anthropic": ["./packages/llm/llm-anthropic/src/index.ts"],
       "@coridis/web": ["./packages/web/web/src/index.ts"],
       "@coridis/web-fetch-http": ["./packages/web/web-fetch-http/src/index.ts"],
