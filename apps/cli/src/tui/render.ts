@@ -14,6 +14,8 @@
 import { displayWidth, clipText, takeColumns, wrapText } from './text.ts'
 import { fg, mix, palette, RESET, t } from './theme.ts'
 import { headerModel } from './picker.ts'
+import { inputSelectionCells, inputSelectionIsEmpty } from './composer.ts'
+import type { InputSelection } from './composer.ts'
 import { highlightSelected, lineSelection, selectionIsEmpty } from './selection.ts'
 import type { Selection } from './selection.ts'
 
@@ -70,6 +72,8 @@ export interface ViewState {
   sweep: number
   /** Mouse text selection in transcript line/cell coordinates. */
   selection?: Selection | null
+  /** Keyboard selection inside the composer, in code-point indices. */
+  inputSelection?: InputSelection | null
   /** Short-lived feedback after a copy; replaces the status hint. */
   clipboardNotice?: string | null
 }
@@ -776,6 +780,17 @@ function inputRow(view: ViewState, width: number): Row {
     styled += view.cursorOn ? `${t.goldLight}▌${RESET}${t.inputBg}` : ' '
   }
 
+  // The prompt occupies two cells before the editable text. Clip the
+  // selection to what the scrolled window is showing, then reuse the same
+  // reverse-video helper as transcript selection.
+  const cells = inputSelectionCells(chars, view.inputSelection ?? null)
+  if (cells !== null) {
+    const visible = displayWidth(taken.text)
+    const from = Math.max(0, Math.min(visible, cells.from - taken.start))
+    const to = Math.max(0, Math.min(visible, cells.to - taken.start))
+    if (to > from) styled = highlightSelected(styled, 2 + from, 2 + to)
+  }
+
   const pad = ' '.repeat(Math.max(0, width - displayWidth(plain)))
   return {
     plain: plain + pad,
@@ -827,14 +842,17 @@ function chatStatus(view: ViewState, width: number): string {
     { plain: statusPlain, styled: statusStyled },
     { plain: compactPlain, styled: compactStyled },
   ]
-  const selected = view.selection != null && !selectionIsEmpty(view.selection)
-  const hint = selected
-    ? 'Ctrl+C 复制 · Esc 取消'
-    : view.clipboardNotice != null && view.clipboardNotice !== ''
-      ? view.clipboardNotice
-      : view.status.kind === 'idle'
-        ? '/help · /clear · /exit'
-        : view.status.kind === 'error' ? '输入继续' : 'Esc 中止'
+  const inputSelected = !inputSelectionIsEmpty(view.inputSelection)
+  const selected = inputSelected || (view.selection != null && !selectionIsEmpty(view.selection))
+  const hint = inputSelected
+    ? 'Ctrl+C 复制 · Ctrl+X 剪切 · Esc 取消'
+    : selected
+      ? 'Ctrl+C 复制 · Esc 取消'
+      : view.clipboardNotice != null && view.clipboardNotice !== ''
+        ? view.clipboardNotice
+        : view.status.kind === 'idle'
+          ? '/help · /clear · /exit'
+          : view.status.kind === 'error' ? '输入继续' : 'Esc 中止'
   const hintWidth = displayWidth(hint)
 
   // Prefer a line that keeps both the status and the key hint. If none fits,

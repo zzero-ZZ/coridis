@@ -53,6 +53,9 @@ coridis --dump-config             # 只看组合后的插件行
 拖到上下边界会自动滚动，按住拖选时滚轮也能继续扩大选区，Esc 先取消选区。
 右键不接管复制，避免和终端自己的右键菜单/粘贴冲突；外框宽度跟随终端，不再固定 118 列。
 终端自身的隐藏光标停在输入框 caret 上，中文/日文输入法的预编辑和候选窗会贴着正在输入的位置。
+输入框支持 Ctrl+Z 撤销 / Ctrl+Y 重做、Ctrl+A 全选（草稿为空时全选对话）、
+Ctrl+W / Ctrl+K / Ctrl+U 删除、Ctrl+←/→ 按词移动、Shift+←/→/Home/End 扩选；
+有草稿选区时 Ctrl+C 复制、Ctrl+X 剪切，Esc 先取消选区。
 每轮对话结束后自动存到 `~/.coridis/sessions/<id>.json`；`CORIDIS_HOME` 或启动参数
 `--home <dir>` 可改存放位置（`/copy` 的 txt 也在同一目录下）。
 

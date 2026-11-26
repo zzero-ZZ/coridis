@@ -10,6 +10,16 @@ import type { Key } from 'node:readline'
 import { crawlPage } from '../boot.ts'
 import type { ChatEvent, ChatMessage, ChatSource, PresetSwitch, ToolOutcome } from './chat.ts'
 import { deliverCopy } from './clipboard.ts'
+import {
+  inputSelectionIsEmpty,
+  inputSelectionRange,
+  inputSelectionText,
+  pushSnapshot,
+  snapshotComposer,
+  wordLeft,
+  wordRight,
+} from './composer.ts'
+import type { ComposerSnapshot, InputSelection } from './composer.ts'
 import { CONSOLE_COMMANDS, HELP_EXTRA, commandFailure, runConsoleCommand } from './console.ts'
 import type { ConsoleHost } from './console.ts'
 import { redirectConsoleToFile } from './log.ts'
@@ -29,6 +39,7 @@ import { caretPosition, chatLayout, historyLines, renderFrame, SWEEP_INTERVAL_MS
 import type { Block, CaretPosition, ChatLayout, PickerRow, Row, Screen, Status, ViewState } from './render.ts'
 import { selectionIsEmpty, selectionText } from './selection.ts'
 import type { Point, Selection } from './selection.ts'
+import { displayWidth } from './text.ts'
 import { RESET, t } from './theme.ts'
 
 export interface TuiOptions {
@@ -61,6 +72,9 @@ const HELP = [
   '会话列表里按 d 两次删除选中会话（Esc 取消）',
   '点击顶部「＋新话题」或按 Ctrl+N  开新话题（保留当前 preset）',
   '↑ ↓ 翻阅输入历史',
+  'Ctrl+Z 撤销 · Ctrl+Y 重做 · Ctrl+A 全选（输入框为空时全选对话）',
+  'Ctrl+←/→ 按词移动 · Shift+←/→/Home/End 扩展输入选区',
+  'Ctrl+W 删前一个词 · Ctrl+K 删到行尾 · Ctrl+U 删到行首 · Ctrl+X 剪切选区',
   '左键拖选对话文本，Ctrl+C 复制；拖到上下边界会继续滚动',
   '滚轮 / PageUp / PageDown  翻看历史；拖选中滚轮可继续扩大选区',
   'Esc 取消选区或中止正在生成的回复；生成中 Ctrl+C 也是中止',
@@ -69,6 +83,9 @@ const HELP = [
 /** Bracketed paste markers: the terminal wraps pasted text so it can be told apart from typing. */
 const PASTE_START = '\x1b[200~'
 const PASTE_END = '\x1b[201~'
+/** How far back Ctrl+Z can walk, and how long a typing burst stays one step. */
+const UNDO_LIMIT = 100
+const EDIT_GROUP_MS = 700
 
 /**
  * Enter the interactive view. Resolves when the user quits.
@@ -119,6 +136,13 @@ export class Tui {
   private mouseOn = false
   private chars: string[] = []
   private cursor = 0
+  /** Keyboard selection inside the composer, in code-point indices. */
+  private inputSelection: InputSelection | null = null
+  /** Undo/redo snapshots of the composer; edits coalesce while typing. */
+  private readonly undoStack: ComposerSnapshot[] = []
+  private readonly redoStack: ComposerSnapshot[] = []
+  private lastEditKind: 'insert' | 'delete' | 'other' | null = null
+  private lastEditAt = 0
   private readonly inputHistory: string[] = []
   private historyIndex: number | null = null
   private draft: string[] = []
@@ -371,6 +395,10 @@ export class Tui {
     if (event.kind === 'press') {
       this.clipboardNotice = null
       if (event.button === 0) {
+        // A click anywhere in the chat leaves composer selection; Ctrl+A can
+        // select the draft again.
+        this.inputSelection = null
+        this.lastEditKind = null
         const layout = this.layout()
         const inTranscript = event.y >= layout.historyTop
           && event.y < layout.historyTop + layout.historyHeight
@@ -529,15 +557,38 @@ export class Tui {
     this.selecting = false
     this.render()
     if (text === '') return
+    await this.copyText(text, '复制')
+  }
+
+  private async copyText(text: string, verb: '复制' | '剪切'): Promise<void> {
     const report = await deliverCopy(text, line => this.write(line))
     if (report.copied) {
-      this.clipboardNotice = `已复制 ${text.length} 字`
+      this.clipboardNotice = `已${verb} ${text.length} 字`
     } else {
       this.clipboardNotice = null
       const path = report.file ?? '（未落盘）'
-      this.blocks.push({ kind: 'notice', text: `选中内容共 ${text.length} 字，终端剪贴板放不下，已存成文件：${path}` })
+      const what = verb === '剪切' ? '剪切内容' : '选中内容'
+      this.blocks.push({ kind: 'notice', text: `${what}共 ${text.length} 字，终端剪贴板放不下，已存成文件：${path}` })
     }
     this.render()
+  }
+
+  private async copyInputSelection(): Promise<void> {
+    const text = inputSelectionText(this.chars, this.inputSelection)
+    this.inputSelection = null
+    this.lastEditKind = null
+    this.render()
+    if (text === '') return
+    await this.copyText(text, '复制')
+  }
+
+  private async cutInputSelection(): Promise<void> {
+    const range = inputSelectionRange(this.inputSelection)
+    if (range === null) return
+    const text = this.chars.slice(range.start, range.end).join('')
+    this.deleteRange(range.start, range.end, 'other')
+    if (text === '') return
+    await this.copyText(text, '剪切')
   }
 
   /**
@@ -583,14 +634,17 @@ export class Tui {
       .replace(/\r\n?/g, '\n')
       .replace(/\n+/g, ' ')
       .replace(/[\x00-\x1f\x7f]/g, '')
-    this.insert(flat)
+    this.insert(flat, false)
   }
 
   private readonly onKey = (str: string | undefined, key: Key): void => {
     if (key.ctrl && key.name === 'c') {
-      // A selection makes Ctrl+C a copy, even mid-stream: the user picked text
-      // deliberately, and Esc remains the way to abort the pending reply. An
-      // all-blank selection clears instead of quitting.
+      // A composer selection is the most local thing to copy. Transcript
+      // selection is next; with neither, Ctrl+C stops the turn or quits.
+      if (this.screen === 'chat' && !inputSelectionIsEmpty(this.inputSelection)) {
+        void this.copyInputSelection()
+        return
+      }
       if (this.screen === 'chat' && this.selection !== null) {
         void this.copySelection()
         return
@@ -628,25 +682,59 @@ export class Tui {
       return
     }
 
+    if (key.ctrl && key.name === 'z') {
+      if (key.shift) this.redo()
+      else this.undo()
+      return
+    }
+    // Ctrl+Y mirrors redo for terminals that send the same ^Z for both.
+    if (key.ctrl && key.name === 'y') {
+      this.redo()
+      return
+    }
+    if (key.ctrl && key.name === 'x') {
+      void this.cutInputSelection()
+      return
+    }
+    if (key.ctrl && key.name === 'w') {
+      this.deleteWordBack()
+      return
+    }
+    if (key.ctrl && key.name === 'k') {
+      this.deleteToEnd()
+      return
+    }
     if (key.ctrl && key.name === 'd') {
-      if (this.chars.length === 0) this.quit()
+      if (this.chars.length === 0 && inputSelectionIsEmpty(this.inputSelection)) this.quit()
       else this.deleteForward()
       return
     }
+    // Ctrl+A is select-all here, not readline's beginning-of-line. With an
+    // empty composer it selects the whole transcript for Ctrl+C.
     if (key.ctrl && key.name === 'a') {
-      this.cursor = 0
-      this.render()
+      this.selectAll()
       return
     }
     if (key.ctrl && key.name === 'e') {
-      this.cursor = this.chars.length
-      this.render()
+      this.moveCursor(this.chars.length, false)
       return
     }
     if (key.ctrl && key.name === 'u') {
-      this.chars.splice(0, this.cursor)
-      this.cursor = 0
-      this.render()
+      this.deleteToStart()
+      return
+    }
+    // Ctrl+←/→ (and Alt+←/→) move by word; Shift extends the composer
+    // selection instead of clearing it.
+    if ((key.ctrl || key.meta) && (key.name === 'left' || key.name === 'right')) {
+      const range = inputSelectionRange(this.inputSelection)
+      if (!key.shift && range !== null) {
+        this.moveCursor(key.name === 'left' ? range.start : range.end, false)
+        return
+      }
+      const target = key.name === 'left'
+        ? wordLeft(this.chars, this.cursor)
+        : wordRight(this.chars, this.cursor)
+      this.moveCursor(target, key.shift === true)
       return
     }
     // readline leaves Ctrl+G unbound, so it is the picker's keyboard entry.
@@ -663,8 +751,14 @@ export class Tui {
 
     switch (key.name) {
       case 'escape':
-        // A visible selection is the first thing Esc dismisses; once it is
-        // gone, Esc aborts the reply that may still be streaming.
+        // The composer's own selection is the closest thing to dismiss.
+        if (this.inputSelection !== null) {
+          this.inputSelection = null
+          this.render()
+          return
+        }
+        // A visible transcript selection is next; once both are gone, Esc
+        // aborts the reply that may still be streaming.
         if (this.selection !== null) {
           this.selection = null
           this.selecting = false
@@ -678,26 +772,36 @@ export class Tui {
         void this.submit()
         return
       case 'backspace':
-        this.deleteBack()
+        if (key.ctrl || key.meta) this.deleteWordBack()
+        else this.deleteBack()
         return
       case 'delete':
-        this.deleteForward()
+        if (key.ctrl || key.meta) this.deleteWordForward()
+        else this.deleteForward()
         return
-      case 'left':
-        this.cursor = Math.max(0, this.cursor - 1)
-        this.render()
+      case 'left': {
+        const range = inputSelectionRange(this.inputSelection)
+        if (!key.shift && range !== null) {
+          this.moveCursor(range.start, false)
+          return
+        }
+        this.moveCursor(this.cursor - 1, key.shift === true)
         return
-      case 'right':
-        this.cursor = Math.min(this.chars.length, this.cursor + 1)
-        this.render()
+      }
+      case 'right': {
+        const range = inputSelectionRange(this.inputSelection)
+        if (!key.shift && range !== null) {
+          this.moveCursor(range.end, false)
+          return
+        }
+        this.moveCursor(this.cursor + 1, key.shift === true)
         return
+      }
       case 'home':
-        this.cursor = 0
-        this.render()
+        this.moveCursor(0, key.shift === true)
         return
       case 'end':
-        this.cursor = this.chars.length
-        this.render()
+        this.moveCursor(this.chars.length, key.shift === true)
         return
       case 'up':
         this.historyPrev()
@@ -729,16 +833,119 @@ export class Tui {
     return out
   }
 
-  private insert(text: string): void {
+  private insert(text: string, group = true): void {
     if (text === '') return
     // Typing replaces the highlighted text in every other editor; keep the
-    // selection only until the user starts composing again.
+    // transcript selection out of the way while composing.
     this.selection = null
     this.selecting = false
     const chars = Array.from(text)
+    const replaced = inputSelectionRange(this.inputSelection)
+    this.recordEdit(replaced === null && group ? 'insert' : 'other')
+    if (replaced !== null) {
+      this.chars.splice(replaced.start, replaced.end - replaced.start)
+      this.cursor = replaced.start
+    }
+    this.inputSelection = null
     this.chars.splice(this.cursor, 0, ...chars)
     this.cursor += chars.length
     this.scroll = 0
+    this.render()
+  }
+
+  /**
+   * Remember the composer before an edit. Consecutive typing (or consecutive
+   * backspaces) inside a short window becomes one undo step; moving the caret,
+   * selecting, pasting, or cutting starts a new one.
+   */
+  private recordEdit(kind: 'insert' | 'delete' | 'other'): void {
+    const now = Date.now()
+    const grouped = kind !== 'other'
+      && kind === this.lastEditKind
+      && now - this.lastEditAt < EDIT_GROUP_MS
+    if (!grouped) {
+      pushSnapshot(
+        this.undoStack,
+        snapshotComposer(this.chars, this.cursor, this.inputSelection),
+        UNDO_LIMIT,
+      )
+    }
+    this.redoStack.length = 0
+    this.lastEditKind = kind
+    this.lastEditAt = now
+  }
+
+  private restoreComposer(snapshot: ComposerSnapshot): void {
+    this.chars = [...snapshot.chars]
+    this.cursor = Math.max(0, Math.min(snapshot.cursor, this.chars.length))
+    this.inputSelection = snapshot.selection === null ? null : { ...snapshot.selection }
+    this.scroll = 0
+  }
+
+  private undo(): void {
+    const previous = this.undoStack.pop()
+    if (previous === undefined) return
+    pushSnapshot(
+      this.redoStack,
+      snapshotComposer(this.chars, this.cursor, this.inputSelection),
+      UNDO_LIMIT,
+    )
+    this.restoreComposer(previous)
+    this.lastEditKind = null
+    this.render()
+  }
+
+  private redo(): void {
+    const next = this.redoStack.pop()
+    if (next === undefined) return
+    pushSnapshot(
+      this.undoStack,
+      snapshotComposer(this.chars, this.cursor, this.inputSelection),
+      UNDO_LIMIT,
+    )
+    this.restoreComposer(next)
+    this.lastEditKind = null
+    this.render()
+  }
+
+  /** Move the composer caret; Shift keeps or extends the keyboard selection. */
+  private moveCursor(index: number, extend: boolean): void {
+    const cursor = Math.max(0, Math.min(index, this.chars.length))
+    if (extend) {
+      const anchor = this.inputSelection?.anchor ?? this.cursor
+      this.inputSelection = anchor === cursor ? null : { anchor, focus: cursor }
+    } else {
+      this.inputSelection = null
+    }
+    this.cursor = cursor
+    this.lastEditKind = null
+    this.render()
+  }
+
+  /**
+   * Ctrl+A: select the composer draft, or the whole transcript when the
+   * composer is empty (so Ctrl+C copies the conversation).
+   */
+  private selectAll(): void {
+    this.lastEditKind = null
+    this.clipboardNotice = null
+    if (this.chars.length > 0) {
+      this.inputSelection = { anchor: 0, focus: this.chars.length }
+      this.cursor = this.chars.length
+      this.selection = null
+      this.selecting = false
+      this.render()
+      return
+    }
+    const rows = this.historyRows()
+    if (rows.length === 0) return
+    const last = rows[rows.length - 1]!
+    this.inputSelection = null
+    this.selection = {
+      anchor: { line: 0, column: 0 },
+      focus: { line: rows.length - 1, column: displayWidth(last.plain) },
+    }
+    this.selecting = false
     this.render()
   }
 
@@ -749,6 +956,7 @@ export class Tui {
     this.cursorOn = true
     this.selection = null
     this.selecting = false
+    this.inputSelection = null
     this.clipboardNotice = null
     // The launch card is a plain screen; mouse reporting starts with the chat
     // so the terminal keeps its native selection behaviour at startup.
@@ -935,17 +1143,79 @@ export class Tui {
     this.render()
   }
 
-  private deleteBack(): void {
-    if (this.cursor === 0) return
-    this.chars.splice(this.cursor - 1, 1)
-    this.cursor--
+  /** Delete [start, end), record one undo step, and put the caret at start. */
+  private deleteRange(start: number, end: number, kind: 'delete' | 'other'): void {
+    const from = Math.max(0, Math.min(start, this.chars.length))
+    const to = Math.max(from, Math.min(end, this.chars.length))
+    if (to === from) return
+    this.recordEdit(kind)
+    this.chars.splice(from, to - from)
+    this.cursor = from
+    this.inputSelection = null
+    this.scroll = 0
     this.render()
   }
 
+  private deleteBack(): void {
+    const range = inputSelectionRange(this.inputSelection)
+    if (range !== null) {
+      this.deleteRange(range.start, range.end, 'other')
+      return
+    }
+    if (this.cursor === 0) return
+    this.deleteRange(this.cursor - 1, this.cursor, 'delete')
+  }
+
   private deleteForward(): void {
+    const range = inputSelectionRange(this.inputSelection)
+    if (range !== null) {
+      this.deleteRange(range.start, range.end, 'other')
+      return
+    }
     if (this.cursor >= this.chars.length) return
-    this.chars.splice(this.cursor, 1)
-    this.render()
+    this.deleteRange(this.cursor, this.cursor + 1, 'delete')
+  }
+
+  private deleteWordBack(): void {
+    const range = inputSelectionRange(this.inputSelection)
+    if (range !== null) {
+      this.deleteRange(range.start, range.end, 'other')
+      return
+    }
+    const from = wordLeft(this.chars, this.cursor)
+    if (from === this.cursor) return
+    this.deleteRange(from, this.cursor, 'other')
+  }
+
+  private deleteWordForward(): void {
+    const range = inputSelectionRange(this.inputSelection)
+    if (range !== null) {
+      this.deleteRange(range.start, range.end, 'other')
+      return
+    }
+    const to = wordRight(this.chars, this.cursor)
+    if (to === this.cursor) return
+    this.deleteRange(this.cursor, to, 'other')
+  }
+
+  private deleteToStart(): void {
+    const range = inputSelectionRange(this.inputSelection)
+    if (range !== null) {
+      this.deleteRange(range.start, range.end, 'other')
+      return
+    }
+    if (this.cursor === 0) return
+    this.deleteRange(0, this.cursor, 'other')
+  }
+
+  private deleteToEnd(): void {
+    const range = inputSelectionRange(this.inputSelection)
+    if (range !== null) {
+      this.deleteRange(range.start, range.end, 'other')
+      return
+    }
+    if (this.cursor >= this.chars.length) return
+    this.deleteRange(this.cursor, this.chars.length, 'other')
   }
 
   private historyPrev(): void {
@@ -973,8 +1243,11 @@ export class Tui {
   }
 
   private setInput(text: string): void {
+    this.recordEdit('other')
     this.chars = Array.from(text)
     this.cursor = this.chars.length
+    this.inputSelection = null
+    this.scroll = 0
     this.render()
   }
 
@@ -984,12 +1257,17 @@ export class Tui {
     if (text === '') return
     this.selection = null
     this.selecting = false
+    this.inputSelection = null
     this.clipboardNotice = null
 
     if (prefill === undefined) {
       this.pushHistory(text)
       this.chars = []
       this.cursor = 0
+      // A sent draft is a new baseline; Ctrl+Z should not resurrect it.
+      this.undoStack.length = 0
+      this.redoStack.length = 0
+      this.lastEditKind = null
       this.historyIndex = null
       this.draft = []
     }
@@ -1408,6 +1686,9 @@ export class Tui {
       selection: this.selection === null
         ? null
         : { anchor: { ...this.selection.anchor }, focus: { ...this.selection.focus } },
+      inputSelection: this.inputSelection === null
+        ? null
+        : { anchor: this.inputSelection.anchor, focus: this.inputSelection.focus },
       clipboardNotice: this.clipboardNotice,
     }
   }
