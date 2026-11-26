@@ -1,14 +1,13 @@
 # 项目状态
 
-> 更新：2026-11-25 · 基线 `d603c48`
-> 用法：开工先读本文件；收工更新后再提交。更细的历史见 `git log`。
+> 更新：2026-11-26 · 用法：开工先读本文件；收工更新后再提交。更细的历史见 `git log`。
 
 ## 已完成
 
 ### 工程骨架
 
 - Cordis 插件骨架：`name` / `inject` / `Config` + `ConfigSchema` / `apply(ctx, config)`，注册副作用统一进 `ctx.effect()`。
-- 从 deepseek-harness vendor `src/core/**`，并纳入类型检查；核心接缝与事件模型已定型，未实现函数统一 `notImplemented(...)`。
+- 从 deepseek-harness vendor `src/core/**`，并纳入类型检查；`packages/core/*` 是薄壳（`export *` + `export { default }`），不再维护手写骨架。
 - 使用 pnpm + 仓库内 `.local/` Node 工具链；测试用 `node:test` + `node:assert/strict`，存放于 `tests/*.spec.ts`。
 - 包边界、profile / bundle / patch 组装模型与 `--dump-config` 已定型。
 
@@ -43,7 +42,7 @@
 - `docs/architecture.md`、`docs/cordis-tutorial.md`、`docs/llm/*`：架构、Cordis 概念与各核心模块最小示例。
 - `docs/websearch.md`：搜索接缝与多后端方案讨论稿，已记录 P0 落地状态。
 - `docs/tui-style.md` 与 TUI 截图；`AGENTS.md` 记录协作、风格与测试约定。
-- 离线测试覆盖 fetch / auth / 搜索链 / DeepSeek / Tavily 映射 / CLI 工具循环 / 预设 / CLI 鼠标 / CLI 会话选择器 / Cordis 组合 / LLM 工具调用；live 测试单独保留。`pnpm test` 显式列表共 13 个文件、82 项。
+- 离线测试覆盖 fetch / auth / 搜索链 / DeepSeek / Tavily 映射 / CLI 工具循环 / 预设 / CLI 鼠标 / CLI 会话选择器 / Cordis 组合 / LLM 工具调用；live 测试单独保留。`pnpm test` 用通配 `tests/*.spec.ts`，共 14 个文件、83 项（含 tencent-sports）。
 - 会话选择器与顶栏的离线用例在 `tests/cli-picker.spec.ts`（header 命中、点击展开、点击第 3 行打开第 3 个会话、Esc 不改动、相对时间四段、短列表不翻页、滚轮移动选中、恢复后同 id 续写、两个顶栏标签命中区间互不重叠、点击「＋新话题」换新 id 且保留 preset、新旧会话分别落盘、`d` 两次删除、其它键取消上膛、删除当前会话开新话题、点击上膛行确认删除），需显式运行。
 
 ## 待办
@@ -53,15 +52,15 @@
    - 汇总表：按事件、球员或俱乐部聚合，给出关键节点数、最早/最权威来源、参与交叉验证的来源数、可信度与“仅单一来源，未交叉验证”标记。
    - 输入来自 `output/<日期>/` 的抓取正文与搜索返回；只登记实际抓取过的 URL，抓不到就标“未获取到”，不得用摘要冒充正文。
 2. **通用 agent-loop 落地**——把 CLI 里的 8 轮工具循环迁到 `@coridis/agent-loop`，并接上 `@coridis/session` 持久化；CLI 只保留界面与交互。
-3. **填充核心空壳**——`@coridis/llm`、`session`、`tools`、`system-prompt`、`agent`、`agent-loop`、`fs`、`fs-local` 与 `tool-fs` 的运行时实现，替换 `notImplemented(...)`。
+3. **修复 agent / agent-loop 的加载**——两行已在 profile 中声明但禁用：vendored 代码在 tsx 下引用 `FiberState` const enum，加载即 `SyntaxError`。接线后再合并待办 2 的循环迁移。
 4. **Web 能力 P1 / P2**——P1：`web-fetch-deepseek` 与 fetch chain、把原问题作为 `intent` 透传；P2：同 query 短期缓存、按 `rerank_score` 过滤、`authority` 参与排序。
 5. **PRD 验收回归**——按验收标准跑一次多源事件时间线：至少两个独立来源、每节点真实 URL、抓取失败换源、旧闻与“未获取到”如实标注，并记录结果。
-6. **测试补强**——`pnpm test` 已纳入 CLI 鼠标、会话选择器、Tavily 映射与 Cordis 组合共 13 个文件（82 项）；`web-search-live.spec.ts`（需 `TAVILY_API_KEY`）与 `tencent-sports.spec.ts`（真实网络）继续单独跑。
+6. **测试补强**——`pnpm test` 改为通配 `tests/*.spec.ts`，共 14 个文件（83 项），`tencent-sports.spec.ts` 已纳入；需要真实网络与 `TAVILY_API_KEY` 的 `web-search-live.spec.ts` 移到 `tests/live/`，由 `pnpm run test:live` 单独跑。
 
 ## 已知坑
 
 - **不要改 `src/core/**`**：这是 vendored 上游核心，类型检查会覆盖它；改动应落在 `packages/**`、`apps/**`、`tests/**`。消费者也不能 import 具体提供者，只能依赖接缝。
-- **测试不自动发现**：`pnpm test` 只跑 `package.json` 里的显式列表（当前 13 个文件、82 项）；`tests/web-search-live.spec.ts`（需 `TAVILY_API_KEY`）与 `tests/tencent-sports.spec.ts`（真实网络）不在默认列表，需要单独指定文件。
+- **测试靠通配发现、live 单独跑**：`pnpm test` 跑 `tests/*.spec.ts`（当前 14 个文件、83 项，含需要真实网络的 `tencent-sports.spec.ts`）；`tests/live/web-search-live.spec.ts` 需要真实网络与 `TAVILY_API_KEY`，用 `pnpm run test:live` 单独执行。
 - **网络可达性不是程序错误**：ESPN 返回 202 空壳、AP 403、BBC / Reuters / Guardian 超时、懂球帝 567、微博热搜正文由 JS 渲染；遇到这些应换源，不要反复重试同一站点。腾讯对非浏览器 UA 返回 501，抓取时需带浏览器 UA。
 - **搜索是一次多后端并行，不是单后端**：每次 `web_search` 都会同时打 DeepSeek / Tavily API 与 Bing / Google 抓取，耗时约等于最慢的那个（实测 1～7s，`deadlineMs` 12s 封顶）。日志里 `deepseek failed … skipped` 只是该后端这次没答，合并照常进行；要压延迟就调 `deadlineMs` 或从 preset 的 `searchOrder` 里去掉慢的后端（去掉即不再参与）。
 - **没有搜索凭据就没有搜索工具**：至少一把 Tavily 或 DeepSeek key 时 `web_search` / `web_fetch` 才对模型可见；只有 DeepSeek key 时 chain 会跳过 Tavily。

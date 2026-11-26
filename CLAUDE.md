@@ -13,11 +13,11 @@
 ```bash
 ./.local/bin/pnpm dev            # 启动 CLI / TUI
 ./.local/bin/pnpm run typecheck  # TypeScript 编译检查
-./.local/bin/pnpm test           # 运行 package.json 中显式列出的测试
+./.local/bin/pnpm test           # 运行 tests/*.spec.ts
 ```
 
 - 只使用仓库内的本地工具链（`.local/`），不混用 npm/yarn，不生成 `package-lock.json`。
-- `pnpm test` 按显式文件列表运行，不做自动发现；其他 `tests/*.spec.ts` 需要单独指定文件运行。
+- `pnpm test` 通配 `tests/*.spec.ts`；需要真实网络与凭据的 live 测试放在 `tests/live/`，用 `pnpm run test:live` 单独执行。
 - 依赖真实网络或 API key 的 live 测试不在默认 `pnpm test` 中；凭据放 `.env`，不要提交。
 
 ## 硬性约束

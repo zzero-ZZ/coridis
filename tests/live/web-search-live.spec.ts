@@ -1,8 +1,9 @@
 /**
- * Live acceptance probe for the Tavily backend. Skips when no key is
- * configured, so it is safe to run offline. Run explicitly from the repo root
+ * Live acceptance probe for the Tavily backend. It lives outside
+ * `tests/*.spec.ts` because it needs the real network and a real key, so the
+ * default `pnpm test` never waits on it. Run it separately from the repo root
  * after putting TAVILY_API_KEY in `.env`:
- *   ./.local/node/bin/node --import tsx --test tests/web-search-live.spec.ts
+ *   ./.local/bin/pnpm run test:live
  */
 
 import assert from 'node:assert/strict'
@@ -10,7 +11,7 @@ import test from 'node:test'
 import { Context } from 'cordis'
 import WebRuntime from '@coridis/web'
 import * as TavilyPlugin from '@coridis/web-search-tavily'
-import { loadDotEnv } from '../apps/cli/src/env.ts'
+import { loadDotEnv } from '../../apps/cli/src/env.ts'
 
 loadDotEnv()
 const key = process.env.TAVILY_API_KEY

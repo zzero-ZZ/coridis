@@ -3,15 +3,16 @@
 一个参考 [deepseek-harness](https://github.com/deepseek-ai/deepseek-harness) 架构风格、基于
 [Cordis](https://github.com/shigma/cordis) 插件体系构建的最小 agent harness。
 
-## 当前状态：骨架 + 模型自主搜索
+## 当前状态：可启动的骨架 + 模型自主搜索
 
-整体仍是骨架：`util`、`llm`、`session`、`tools`、`fs`、`agent`、`agent-loop` 等包的运行时
-函数体继续以 `notImplemented(...)`（见 `@coridis/util`）显式抛错。已可用的实现集中在
-**Web 能力与对话链路**：`ctx.web.fetch` 的 HTTP 抓取、`ctx.web.search` 的
+核心接缝（`llm`、`session`、`tools`、`system-prompt`、`agent`、`agent-loop`）是 vendored
+上游 `src/core/**` 的薄壳：直接 `export *` / `export { default }`，不再维护手写骨架。已可用的
+实现集中在**Web 能力与对话链路**：`ctx.web.fetch` 的 HTTP 抓取、`ctx.web.search` 的
 Tavily / DeepSeek 搜索与 chain 降级、`llm-openai` 的流式请求（含工具声明与 `tool_calls` 解析），
 以及 CLI 里的最小工具循环——模型请求 `web_search` / `web_fetch` 时通过真实的 `ctx.web`
-执行、把结果回传、继续生成带链接的回答。类型、接口、事件、配置 schema、包边界与组装方式
-已经定型，后续按包逐个填充实现即可。
+执行、把结果回传、继续生成带链接的回答。`agent` / `agent-loop` 两行已在 profile 中声明但
+禁用：vendored 代码在 tsx 下引用 `FiberState` const enum，加载即报错；CLI 仍自带工具循环。
+类型、接口、事件、配置 schema、包边界与组装方式已经定型。
 
 | 能力 | 包 | 状态 |
 | --- | --- | --- |
