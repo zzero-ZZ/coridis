@@ -25,8 +25,8 @@ import {
 import type { PickerState } from './picker.ts'
 import { KEPT, deleteSession, listSessions, loadSession, newSessionId, saveSession, sessionRows } from './sessions.ts'
 import type { SessionEventRecord, SessionRow } from './sessions.ts'
-import { chatLayout, historyLines, renderFrame, SWEEP_INTERVAL_MS } from './render.ts'
-import type { Block, ChatLayout, PickerRow, Row, Screen, Status, ViewState } from './render.ts'
+import { caretPosition, chatLayout, historyLines, renderFrame, SWEEP_INTERVAL_MS } from './render.ts'
+import type { Block, CaretPosition, ChatLayout, PickerRow, Row, Screen, Status, ViewState } from './render.ts'
 import { selectionIsEmpty, selectionText } from './selection.ts'
 import type { Point, Selection } from './selection.ts'
 import { RESET, t } from './theme.ts'
@@ -1326,11 +1326,12 @@ export class Tui {
 
   private render(): void {
     if (this.disposed) return
-    const frame = renderFrame(this.viewState(), {
+    const viewport = {
       cols: this.output.columns ?? 80,
       rows: this.output.rows ?? 24,
-    })
-    this.paint(frame)
+    }
+    const view = this.viewState()
+    this.paint(renderFrame(view, viewport), caretPosition(view, viewport))
   }
 
   /**
@@ -1414,21 +1415,24 @@ export class Tui {
   /**
    * Draw a frame, writing only the rows that differ from the last one. A full
    * repaint costs several kilobytes; over SSH that is what made typing lag.
+   * The final move puts the hidden terminal cursor on the composer caret:
+   * IME preedit and the candidate window anchor to it.
    */
-  private paint(frame: string[]): void {
+  private paint(frame: string[], caret: CaretPosition | null): void {
     const previous = this.lastFrame
     this.lastFrame = frame
     if (previous === null || previous.length !== frame.length) {
       this.write('\x1b[H' + frame.map(line => line + '\x1b[K').join('\r\n') + '\x1b[J')
-      return
+    } else {
+      let out = ''
+      for (let index = 0; index < frame.length; index++) {
+        const line = frame[index]!
+        if (line === previous[index]) continue
+        out += `\x1b[${index + 1};1H${line}\x1b[K`
+      }
+      if (out !== '') this.write(out)
     }
-    let out = ''
-    for (let index = 0; index < frame.length; index++) {
-      const line = frame[index]!
-      if (line === previous[index]) continue
-      out += `\x1b[${index + 1};1H${line}\x1b[K`
-    }
-    if (out !== '') this.write(out)
+    if (caret !== null) this.write(`\x1b[${caret.row};${caret.column}H`)
   }
 
   private quit(): void {

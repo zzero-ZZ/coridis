@@ -111,6 +111,14 @@ export interface ChatLayout {
   contentRight: number
 }
 
+/** Where the terminal's own cursor belongs while the composer is active. */
+export interface CaretPosition {
+  /** 1-based terminal row. */
+  row: number
+  /** 1-based terminal column. */
+  column: number
+}
+
 const SPINNER = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
 
 /* Wrapping is pure, and only the tail of a streaming reply changes between
@@ -173,6 +181,22 @@ export function chatLayout(viewport: Viewport): ChatLayout {
     historyTop: 3,
     contentLeft: leftPad + 4,
     contentRight: leftPad + width - 3,
+  }
+}
+
+/**
+ * The real terminal cursor is hidden while the frame is up, but IMEs still
+ * anchor their preedit and candidate window to it. Keep it on the composer
+ * caret so Chinese/Japanese input appears where the user is typing instead of
+ * wherever the last repaint happened to end (usually the bottom-right corner).
+ */
+export function caretPosition(view: ViewState, viewport: Viewport): CaretPosition | null {
+  if (view.screen !== 'chat') return null
+  const { cols, rows, width, leftPad } = frameMetrics(viewport)
+  const { caretColumn } = composerCursor(view.input, view.cursor, width - 6)
+  return {
+    row: Math.max(1, rows - 1),
+    column: Math.max(1, Math.min(cols, leftPad + 6 + caretColumn)),
   }
 }
 
@@ -691,14 +715,30 @@ function pushTool(
   )
 }
 
-function inputRow(view: ViewState, width: number): Row {
-  const chars = Array.from(view.input)
-  const cursor = Math.max(0, Math.min(view.cursor, chars.length))
-  const beforeWidth = displayWidth(chars.slice(0, cursor).join(''))
+/**
+ * Slice the input around the caret. The composer is single-line: once the
+ * text is wider than the frame, the window scrolls so the caret stays inside.
+ */
+function composerCursor(input: string, cursor: number, width: number): {
+  chars: string[]
+  taken: { text: string; start: number }
+  caretColumn: number
+} {
+  const chars = Array.from(input)
+  const clamped = Math.max(0, Math.min(cursor, chars.length))
+  const beforeWidth = displayWidth(chars.slice(0, clamped).join(''))
   const available = Math.max(1, width - 3)
   const scrollColumn = Math.max(0, beforeWidth - available)
-  const taken = takeColumns(view.input, scrollColumn, available)
-  const caretColumn = Math.max(0, Math.min(beforeWidth - taken.start, displayWidth(taken.text)))
+  const taken = takeColumns(input, scrollColumn, available)
+  return {
+    chars,
+    taken,
+    caretColumn: Math.max(0, Math.min(beforeWidth - taken.start, displayWidth(taken.text))),
+  }
+}
+
+function inputRow(view: ViewState, width: number): Row {
+  const { chars, taken, caretColumn } = composerCursor(view.input, view.cursor, width)
 
   if (chars.length === 0) {
     const hint = clipText('输入消息，Enter 发送，/help 查看命令', Math.max(0, width - 5))

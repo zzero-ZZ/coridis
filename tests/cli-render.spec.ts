@@ -8,10 +8,11 @@
 
 import assert from 'node:assert/strict'
 import { PassThrough } from 'node:stream'
+import type { Key } from 'node:readline'
 import test from 'node:test'
 import { Tui } from '../apps/cli/src/tui/app.ts'
 import type { ChatSource } from '../apps/cli/src/tui/chat.ts'
-import { renderFrame } from '../apps/cli/src/tui/render.ts'
+import { caretPosition, renderFrame } from '../apps/cli/src/tui/render.ts'
 import type { Screen } from '../apps/cli/src/tui/render.ts'
 import { displayWidth } from '../apps/cli/src/tui/text.ts'
 
@@ -84,5 +85,48 @@ test('launch, chat, and picker frames fit narrow terminals', () => {
       }
     }
   }
+  app.stop()
+})
+
+test('the hidden terminal cursor follows the composer caret for IME anchoring', () => {
+  const input = new PassThrough() as unknown as NodeJS.ReadStream
+  const sink = new PassThrough()
+  Object.assign(sink, { columns: 70, rows: 24 })
+  let output = ''
+  sink.on('data', (chunk: Buffer | string) => { output += chunk.toString() })
+  const app = new Tui(
+    { source, profile: 'cli', prompt: 'go' },
+    () => {},
+    { input, output: sink as unknown as NodeJS.WriteStream },
+  )
+  const chat = { ...app.viewState(), screen: 'chat' as const }
+
+  // The caret sits after "❯ " inside the frame: left margin 1, border 1,
+  // two rows of padding, then the prompt.
+  assert.deepEqual(caretPosition(chat, { cols: 70, rows: 24 }), { row: 23, column: 7 })
+  // Display cells, not code points: 你 is two cells wide.
+  assert.deepEqual(
+    caretPosition({ ...chat, input: '你好', cursor: 1 }, { cols: 70, rows: 24 }),
+    { row: 23, column: 9 },
+  )
+  assert.deepEqual(
+    caretPosition({ ...chat, input: '你好', cursor: 2 }, { cols: 70, rows: 24 }),
+    { row: 23, column: 11 },
+  )
+  // A long input scrolls so the caret stays on the last content cell.
+  assert.deepEqual(
+    caretPosition({ ...chat, input: 'a'.repeat(70), cursor: 70 }, { cols: 70, rows: 24 }),
+    { row: 23, column: 66 },
+  )
+  assert.equal(caretPosition({ ...chat, screen: 'splash' }, { cols: 70, rows: 24 }), null)
+
+  app.pressKey('a', {
+    name: 'a',
+    sequence: 'a',
+    ctrl: false,
+    meta: false,
+    shift: false,
+  } as Key)
+  assert.match(output, /\x1b\[23;8H$/, 'the repaint ends by parking the cursor on the caret')
   app.stop()
 })
