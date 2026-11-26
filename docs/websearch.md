@@ -8,14 +8,19 @@
 > 和一处必须改的硬编码。
 >
 > **P0 状态（2026-11-16）**：接缝可选字段、官方 DeepSeek 搜索 provider、chain 工厂表、
-> bundle 装配与离线测试均已落地；provider 又于 2026-11-26 模块减法删除（老师池无该端点、官方不认池内 key）。
-> `web-fetch-deepseek` 与 `intent` 透传仍属 P1。
+> bundle 装配与离线测试均已落地；provider 于 2026-11-26 曾被模块减法删除（老师池无该端点、
+> 官方不认池内 key），同日又以官方 key 重新接入。`web-fetch-deepseek` 与 `intent` 透传仍属 P1。
 >
 > **2026-11-26 再更新**：六个 web 包（接缝、fetch-http、tavily、scrape、chain、tool-web）
 > 已合并成单包 `@coridis/web` 的子路径（`/fetch/http`、`/search/tavily`、`/search/scrape`、
 > `/search/fallback`、`/tools`）；chain 由"并行合并 + 打分"换成"按 order 顺序降级、首个非空且相关的
 > 批次胜出（相关性闸只是词面布尔判断），但 `id → factory` 表仍保留。下文以单包视角重新解读
 > （`packages/web/<包>` → `packages/web/src/<子路径>`）。
+>
+> **2026-11-26 补记**：Serper 与官方 DeepSeek 搜索已重新接入（`src/search/serper.ts`、
+> `src/search/deepseek.ts`），默认顺序改为 `deepseek → tavily → serper → google → bing`。
+> DeepSeek 搜索必须用官方平台 key，放在 `DEEPSEEK_SEARCH_API_KEY`（与聊天用的
+> `DEEPSEEK_API_KEY` 分开，中转 key 不认该端点）；Serper 用 `SERPER_API_KEY`。
 
 ---
 
@@ -23,11 +28,11 @@
 
 | 问题 | 回答 |
 |---|---|
-| 代码放哪 | 官方 DeepSeek 搜索 provider 已删（2026-11-26）；`web-fetch-deepseek` 仍属 P1，不动 `tool-web` |
+| 代码放哪 | DeepSeek 搜索在 `src/search/deepseek.ts`（2026-11-26 重新接入）；Serper 在 `src/search/serper.ts`；`web-fetch-deepseek` 仍属 P1 |
 | 为什么不在工具里直接写 HTTP | 工具 schema 是给模型看的契约，换后端不该改契约 |
-| 怎么支持多家 | 每家一个包，`web-search-chain` 按顺序降级；DeepSeek 排第一 |
-| 现在最大阻塞 | `web-search-chain/src/index.ts` 的 `if (id === 'google') / else if (id === 'bing')` 硬编码 |
-| 凭据 | 复用 `DEEPSEEK_API_KEY`，"能聊天就能搜"，不需要第二把 key |
+| 怎么支持多家 | 每家一个子模块，`web/search/fallback` 按顺序降级；默认 DeepSeek 排第一 |
+| 现在最大阻塞 | 已解决：`id → factory` 表取代了 `if (id === 'google')` 硬编码（见 §4） |
+| 凭据 | DeepSeek 搜索用 `DEEPSEEK_SEARCH_API_KEY`（官方平台 key）；聊天与搜索不再共用一把 |
 
 ---
 
@@ -108,12 +113,17 @@ interface WebSearchSource   { title: string; url: string; summary?: string }
 
 ## 3. 文件结构
 
-### 3.1 官方 DeepSeek 搜索 provider —— 已删除（2026-11-26）
+### 3.1 官方 DeepSeek 搜索 provider —— 先删后接（2026-11-26）
 
 P0 时它按与 tavily 同构的结构落地（插件壳 / `protocol.ts` 纯函数 / HTTP 错误映射，
 `protocol.ts` 拆分是为了让协议解码可单测）。2026-11-26 模块减法整体删除：老师的 key 池
-（8.148.145.113:3000）没有该端点，官方也不认池内 token，请求必然 401。chain
-现在只组合 Tavily 与 Bing / Google 抓取，删除后的映射见 §10。
+（8.148.145.113:3000）没有该端点，官方也不认池内 token，请求必然 401。
+
+同日又以独立的 `src/search/deepseek.ts` 重新接入：`POST /v1/tools/search`，Bearer 鉴权，
+`count` 默认 10、上限 50，`need_content` 保持 false（正文交给 `web_fetch`）；`freshness`
+通过 query 的 `after:YYYY-MM-DD` 操作符透传。**必须使用官方平台 key**，放在
+`DEEPSEEK_SEARCH_API_KEY`；聊天走中转时 `DEEPSEEK_API_KEY` 是另一把 key，混用会 401。
+chain 现在组合 DeepSeek / Tavily / Serper 与 Bing / Google 抓取，删除期间的映射见 §10。
 
 ### 3.2 新增 `packages/web/web-fetch-deepseek`
 
@@ -240,16 +250,16 @@ DeepSeek 的 `need_content: true` 能在搜索结果里直接带回正文，看�
 
 ---
 
-## 9. 加第 4 家后端要动几步（可扩展性自检）
+## 9. 加一家新后端要动几步（可扩展性自检）
 
-以"加一个 Serper"为例，验证结构没设计错：
+Serper 已经按这套流程落地，可当作样例：
 
-1. `cp -r packages/web/web-search-tavily packages/web/web-search-serper`，改 `package.json` 的 name
-2. 改 `src/protocol.ts` 的请求/响应映射（只有这一处）
-3. `web-search-chain/src/index.ts` 的 factories 表加一行
-4. `cordis.patch.yml` 加一行 provider、`order` 里加 `serper`
+1. 新增 `packages/web/src/search/<name>.ts`：实现接缝的 `WebSearchProvider`，请求与响应映射都放在这里
+2. `src/search/fallback.ts` 的 `FACTORIES` 表加一行
+3. `apps/cli/src/tui/preset.ts` 的 `KNOWN_PROVIDERS` 与内置 preset 的 `searchOrder` 加 id
+4. `.env.example` 加 key 变量（如 `SERPER_API_KEY`）；`available()` 缺 key 时返回 false，chain 自动跳过
 
-**四步，全在 web 层，`tool-web` 与模型看到的 schema 零改动。** 如果某天加一家要改 `tool-web`，说明接缝漏了。
+**全在 web 层与预设白名单，`tools` 与模型看到的 schema 零改动。** 如果某天加一家要改 `tools`，说明接缝漏了。
 
 ---
 
@@ -257,7 +267,7 @@ DeepSeek 的 `need_content: true` 能在搜索结果里直接带回正文，看�
 
 | 阶段 | 内容 | 估量 |
 |---|---|---|
-| **P0** | 接缝加可选字段 → provider（need_content=false、单次重试、错误映射）→ chain factories → patch 装配 → `tests/` 固定 fixture 跑映射与 6 个错误分支；官方 DeepSeek provider 已于 2026-11-26 删除 | ~180 行 |
+| **P0** | 接缝加可选字段 → provider（need_content=false、单次重试、错误映射）→ chain factories → patch 装配 → `tests/` 固定 fixture 跑映射与 6 个错误分支；官方 DeepSeek provider 与 Serper 均已接入（DeepSeek 于 2026-11-26 删除后同日以官方 key 重新接入） | ~180 行 |
 | **P1** | `web-fetch-deepseek` + fetch 也做 chain（http 优先，deepseek 兜底）；`intent` 透传 `ori_question` | ~90 行 |
 | **P2** | 同 query 5 分钟内存缓存；`rerank_score < 1.5` 可选过滤；`authority` 参与排序 | ~60 行 |
 

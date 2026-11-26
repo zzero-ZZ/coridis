@@ -18,6 +18,8 @@ import type {
   WebSearchResult,
   WebSearchSource,
 } from '../index.ts'
+import { ConfigSchema as DeepSeekConfigSchema, DeepSeekSearchProvider } from './deepseek.ts'
+import type { Config as DeepSeekConfig } from './deepseek.ts'
 import {
   BingConfigSchema,
   BingSearchProvider,
@@ -25,6 +27,8 @@ import {
   GoogleSearchProvider,
 } from './scrape.ts'
 import type { BingConfig, GoogleConfig } from './scrape.ts'
+import { ConfigSchema as SerperConfigSchema, SerperSearchProvider } from './serper.ts'
+import type { Config as SerperConfig } from './serper.ts'
 import { ConfigSchema as TavilyConfigSchema, TavilySearchProvider } from './tavily.ts'
 import type { Config as TavilyConfig } from './tavily.ts'
 
@@ -47,8 +51,10 @@ export interface Config {
 }
 
 export const ConfigSchema = z.object({
-  // Tavily has a real index, so it leads; the HTML scrapers are the backup.
-  order: z.array(z.string()).default(['tavily', 'google', 'bing']),
+  // Keyed indexes lead; the HTML scrapers are the last resort because they are
+  // the ones that get soft-blocked. DeepSeek's own index first, then Tavily,
+  // then Serper's Google results.
+  order: z.array(z.string()).default(['deepseek', 'tavily', 'serper', 'google', 'bing']),
   providers: z.dict(z.object({
     timeoutMs: z.number(),
     baseURL: z.string(),
@@ -212,8 +218,14 @@ type ProviderFactory = (overrides: Overrides) => WebSearchProvider
  * and so `order` entries can never silently fall through a missing branch.
  */
 const FACTORIES: Readonly<Record<string, ProviderFactory>> = {
+  deepseek: overrides => new DeepSeekSearchProvider(
+    DeepSeekConfigSchema({ ...overrides }) as Required<DeepSeekConfig>,
+  ),
   tavily: overrides => new TavilySearchProvider(
     TavilyConfigSchema({ ...overrides }) as Required<TavilyConfig>,
+  ),
+  serper: overrides => new SerperSearchProvider(
+    SerperConfigSchema({ ...overrides }) as Required<SerperConfig>,
   ),
   google: overrides => new GoogleSearchProvider(
     GoogleConfigSchema({ ...overrides }) as Required<GoogleConfig>,

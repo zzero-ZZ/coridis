@@ -6,8 +6,8 @@ coridis 的目标不是"一个功能齐全的 agent"，而是**一副可以不�
 
 除 Web 链路（搜索 / 抓取）与 CLI 里的模型驱动工具循环外，当前实现体仍为
 `notImplemented(...)`。本文描述的是**已经定型的设计**，不是已完成的行为；Web 链路的
-实际行为见 `@coridis/web` 单包（子路径 `/fetch/http`、`/search/tavily`、`/search/scrape`、
-`/search/fallback`、`/tools`）。
+实际行为见 `@coridis/web` 单包（子路径 `/fetch/http`、`/search/deepseek`、`/search/tavily`、
+`/search/serper`、`/search/scrape`、`/search/fallback`、`/tools`）。
 
 ---
 
@@ -42,7 +42,7 @@ export default apply
 | 层 | 例子 | 职责 |
 | --- | --- | --- |
 | 服务定义 | `@coridis/web` → `WebRuntime extends Service` | 持有 `ctx.web`，维护提供者表，按规则选路 |
-| 服务提供者 | `@coridis/web/fetch/http`、`@coridis/web/search/{tavily,scrape,fallback}` | 实现某个 `WebFetchProvider` / `WebSearchProvider`；fallback 链按 order 顺序降级，首个非空批次胜出 |
+| 服务提供者 | `@coridis/web/fetch/http`、`@coridis/web/search/{deepseek,tavily,serper,scrape,fallback}` | 实现某个 `WebFetchProvider` / `WebSearchProvider`；fallback 链按 order 顺序降级，首个非空且相关的批次胜出 |
 | 消费者 | `@coridis/web/tools` | 只调用 `ctx.web.fetch()` / `ctx.web.search()` |
 
 现有接缝：
@@ -167,7 +167,7 @@ bundle 顺序（apps/cli/package.json 的 coridis.profile.bundles）
   都会让启动直接报错，不会被静默忽略。文件里只支持 `${CORIDIS_HOME}` 与 `${CWD}`
   两个占位符，在读入后做字符串替换；不再执行 `!!js`。
 
-每个插件行有稳定的 `id`。`web` 行内置了整条 web 栈（fetch、三个搜索后端、降级链与
+每个插件行有稳定的 `id`。`web` 行内置了整条 web 栈（fetch、五个搜索后端、降级链与
 web 工具），改接缝选路仍是改这一行 `config`：
 
 ```yaml
@@ -197,7 +197,7 @@ web 工具），改接缝选路仍是改这一行 `config`：
 | （已删；直接用 vendored `src/core/agent-loop`） | `src/core/agent-loop` |
 | `packages/llm`（合并 openai + anthropic 两个方言） | `packages/llm/llm-{openai,anthropic}` |
 | `packages/fs/{fs,fs-local,tool-fs}` | `packages/fs/{fs,fs-local,tool-fs}` |
-| `packages/web`（`src/fetch/http`、`src/search/{tavily,scrape,fallback}`、`src/tools`） | `packages/web/...` |
+| `packages/web`（`src/fetch/http`、`src/search/{deepseek,tavily,serper,scrape,fallback}`、`src/tools`） | `packages/web/...` |
 | （已并入 `packages/boot/app-boot`）`base/cordis.patch.yml` | `packages/bundle/base` |
 | `packages/boot/app-boot` | `packages/boot/app-boot` |
 | `apps/cli` | `apps/cli` |

@@ -42,7 +42,7 @@ export const DEFAULT_PRESET_NAME = 'default'
 /** Tools the CLI can mount. A preset naming anything else gets no such tool. */
 const KNOWN_TOOLS = new Set(['web_search', 'web_fetch'])
 /** Providers the chain knows; the order is passed through as the try order. */
-const KNOWN_PROVIDERS = new Set(['tavily', 'google', 'bing'])
+const KNOWN_PROVIDERS = new Set(['deepseek', 'tavily', 'serper', 'google', 'bing'])
 
 /**
  * News persona: the original sports/news sourcing rules, unchanged, plus the
@@ -103,15 +103,17 @@ const BUILT_IN: readonly AgentPreset[] = [
     tools: ['web_search', 'web_fetch'],
     // The order's single source of truth is the fallback ConfigSchema; a
     // preset may only override it. Same value here keeps the CLI profile on
-    // the documented default: Tavily's index first, scrapers as backup.
-    searchOrder: ['tavily', 'google', 'bing'],
+    // the documented default: keyed indexes first, scrapers as the last resort.
+    searchOrder: ['deepseek', 'tavily', 'serper', 'google', 'bing'],
   },
   {
     name: 'news',
     persona: NEWS_PERSONA,
     tools: ['web_search', 'web_fetch'],
-    // The news index leads; scraped community pages only back it up on miss.
-    searchOrder: ['tavily', 'google', 'bing'],
+    // Same order as the default: DeepSeek honours after: for recency, Tavily
+    // has a news index, and Serper takes a Google tbs window; only the
+    // scrapers have no date filter, so they stay last.
+    searchOrder: ['deepseek', 'tavily', 'serper', 'google', 'bing'],
   },
   {
     name: 'chat',

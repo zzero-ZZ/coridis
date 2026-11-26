@@ -7,7 +7,7 @@
 
 核心接缝（`llm`、`session`、`tools`、`system-prompt`）是 vendored 上游 `src/core/**` 的薄壳：
 直接 `export *` / `export { default }`，不再维护手写骨架。已可用的实现集中在**Web 能力与对话链路**：
-`ctx.web.fetch` 的 HTTP 抓取、`ctx.web.search` 的 Tavily 与 Bing / Google 抓取按 order 顺序降级、
+`ctx.web.fetch` 的 HTTP 抓取、`ctx.web.search` 的 DeepSeek / Tavily / Serper 与 Bing / Google 抓取按 order 顺序降级、
 `@coridis/llm-adapters` 的两套流式请求（含工具声明与 `tool_calls` 解析），以及 CLI 里的最小工具循环——
 模型请求 `web_search` / `web_fetch` 时通过真实的 `ctx.web` 执行、把结果回传、继续生成带链接的回答。
 vendored 上游的 `agent` / `agent-loop` 未启用（tsx 下引用 `FiberState` const enum，加载即报错），
@@ -25,7 +25,7 @@ CLI 仍自带工具循环。类型、接口、事件、配置 schema、包边界
 | 本地文件提供者 | `@coridis/fs-local` | 注册逻辑 ✅，读取实现 ⛔ |
 | `read` 工具 | `@coridis/tool-fs` | 工具声明 ✅，执行实现 ⛔ |
 | Web 接缝 | `@coridis/web` | 搜索接口 / fetch 选路 ✅，`searchReady` ⛔ |
-| Web 能力实现 | `@coridis/web`（`/fetch/http`、`/search/{tavily,scrape,fallback}`、`/tools` 子路径） | 抓取 + 三后端搜索 + 降级链 + web 工具 ✅ |
+| Web 能力实现 | `@coridis/web`（`/fetch/http`、`/search/{deepseek,tavily,serper,scrape,fallback}`、`/tools` 子路径） | 抓取 + 五后端搜索 + 降级链 + web 工具 ✅ |
 | 组合 bundle | `@coridis/app-boot`（`base/cordis.patch.yml`） | patch 清单 ✅ |
 | Profile 组装与启动 | `@coridis/app-boot` | 类型 / 层次模型 ✅，实现 ⛔ |
 | CLI | `@coridis/cli` | 入口 ✅，终端界面 ✅，DeepSeek 流式对话 ✅，模型自主搜索 ✅ |
@@ -35,7 +35,7 @@ CLI 仍自带工具循环。类型、接口、事件、配置 schema、包边界
 ```bash
 ./.local/bin/pnpm install
 ./.local/bin/pnpm run typecheck   # 骨架必须能通过编译
-cp .env.example .env              # 填入 DEEPSEEK_API_KEY；TAVILY_API_KEY 可选（chain 优先）
+cp .env.example .env              # 填入 DEEPSEEK_API_KEY；DEEPSEEK_SEARCH_API_KEY / TAVILY_API_KEY / SERPER_API_KEY 可选（多后端降级）
 
 coridis                           # 终端界面
 coridis -p '你好'                  # 一次性提问，适合管道
@@ -54,10 +54,10 @@ coridis --dump-config             # 只看组合后的插件行
 
 界面直接通过 OpenAI 兼容适配器连接 DeepSeek；没有凭据时回退到模拟源。CLI 启动时
 装配一个真实的 Cordis 上下文：`ctx.web` 挂上 `web/search/fallback` 降级链
-（按 preset 的 `searchOrder` 依次尝试 Tavily → Google → Bing，首个非空且与查询词相关的批次胜出，
+（按 preset 的 `searchOrder` 依次尝试 DeepSeek → Tavily → Serper → Google → Bing，首个非空且与查询词相关的批次胜出，
 非空但离题的批次会记一行 `off-topic … trying next` 换下一家；全部离题时返回命中词最多的那批兜底）与
 `web/fetch/http`，模型按需调用 `web_search` / `web_fetch`。至少有一把搜索凭据时这两个工具才对模型可见；
-只有 DeepSeek key 时链会跳过 Tavily 直接走 Bing / Google 抓取。这条循环目前住在 CLI 里：
+缺少哪家的 key 就自动跳过哪家，三家 keyed 后端都缺时靠 Bing / Google 抓取兜底。这条循环目前住在 CLI 里：
 最多 8 轮工具调用，耗尽后追加一次不带工具的收尾请求，保证用户拿到完整回答；
 Esc 可随时中止（signal 一路传到搜索与抓取），坏参数或提供者失败
 会作为工具错误回传给模型而不是中断对话。每次 `web_fetch` 的正文会写入
@@ -65,7 +65,7 @@ Esc 可随时中止（signal 一路传到搜索与抓取），坏参数或提供
 非 2xx、空壳和连接失败也会记录失败原因。
 
 搜索支持时效窗口：模型在问“今天/最新/刚刚”时会带 `freshness`（`day` / `week` / `month` /
-`year`），Tavily 换成 news 索引按天数过滤；
+`year`），DeepSeek 追加 `after:`、Tavily 换成 news 索引按天数过滤、Serper 带 `tbs` 时间窗；
 结果里带 `published_date` 时会在工具输出中显示日期，模型据此判断是否“旧闻新发”。插件组合仍只用于 `--dump-config`，
 vendored 上游的通用 agent / agent-loop 未启用，CLI 自带 8 轮工具循环。
 
@@ -86,7 +86,9 @@ packages/
       text.ts                 文本清理（cleanText / htmlToText）
       fetch/http.ts           HTTP 抓取提供者
       fetch/auth.ts           按 host 的登录 Cookie 白名单
+      search/deepseek.ts      DeepSeek 搜索提供者（官方 /v1/tools/search）
       search/tavily.ts        Tavily 搜索提供者
+      search/serper.ts        Serper（Google 结果 JSON API）搜索提供者
       search/scrape.ts        Bing / Google HTML 抓取
       search/fallback.ts      按 order 降级的搜索链
       tools.ts                模型可见的 web_search / web_fetch 工具
@@ -124,7 +126,7 @@ flowchart LR
   subgraph providers["提供者"]
     llmOpenai["两个协议的模型适配器<br/>@coridis/llm-adapters"]
     fsLocal["本地文件提供者<br/>@coridis/fs-local"]
-    webStack["Web 能力实现<br/>@coridis/web：fetch/http · search/tavily · search/scrape · search/fallback · tools"]
+    webStack["Web 能力实现<br/>@coridis/web：fetch/http · search/deepseek · search/tavily · search/serper · search/scrape · search/fallback · tools"]
   end
 
   subgraph consumers["消费者 / 执行"]

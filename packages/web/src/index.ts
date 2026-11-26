@@ -4,7 +4,7 @@
  * each provider lives in a subpath of this package.
  *
  * The seam module doubles as the single `web` row of the base bundle patch:
- * its `apply` mounts the whole stack — runtime, http fetch, the three search
+ * its `apply` mounts the whole stack — runtime, http fetch, the search
  * providers, the chain, and the model-facing tools — with the exact defaults
  * the pre-merge bundle patch declared as six rows under one `insert`.
  * @module @coridis/web
@@ -269,7 +269,9 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     // the row config may override it, nothing here may carry its own default.
     ...(config.order === undefined ? {} : { order: config.order }),
     providers: {
+      deepseek: { timeoutMs: 20_000 },
       tavily: { timeoutMs: 30_000 },
+      serper: { timeoutMs: 10_000 },
       google: { timeoutMs: 5_000 },
       bing: { timeoutMs: 8_000 },
     },
