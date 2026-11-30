@@ -12,7 +12,7 @@
 > 官方不认池内 key），同日又以官方 key 重新接入。`web-fetch-deepseek` 与 `intent` 透传仍属 P1。
 >
 > **2026-11-26 再更新**：六个 web 包（接缝、fetch-http、tavily、scrape、chain、tool-web）
-> 已合并成单包 `@coridis/web` 的子路径（`/fetch/http`、`/search/tavily`、`/search/scrape`、
+> 已合并成单包 `@zz-harmness/web` 的子路径（`/fetch/http`、`/search/tavily`、`/search/scrape`、
 > `/search/fallback`、`/tools`）；chain 由"并行合并 + 打分"换成"按 order 顺序降级、首个非空且相关的
 > 批次胜出（相关性闸只是词面布尔判断），但 `id → factory` 表仍保留。下文以单包视角重新解读
 > （`packages/web/<包>` → `packages/plugins/web/src/<子路径>`）。
@@ -30,7 +30,7 @@
 |---|---|
 | 代码放哪 | DeepSeek 搜索在 `src/search/deepseek.ts`（2026-11-26 重新接入）；Serper 在 `src/search/serper.ts`；`web-fetch-deepseek` 仍属 P1 |
 | 为什么不在工具里直接写 HTTP | 工具 schema 是给模型看的契约，换后端不该改契约 |
-| 怎么支持多家 | 每家一个子模块；默认按 order 顺序降级，`CORIDIS_SEARCH_MODE=fusion` 时并行 RRF 融合（见 §12） |
+| 怎么支持多家 | 每家一个子模块；默认按 order 顺序降级，`ZZ_HARMNESS_SEARCH_MODE=fusion` 时并行 RRF 融合（见 §12） |
 | 现在最大阻塞 | 已解决：`id → factory` 表取代了 `if (id === 'google')` 硬编码（见 §4） |
 | 凭据 | DeepSeek 搜索用 `DEEPSEEK_SEARCH_API_KEY`（官方平台 key）；聊天与搜索不再共用一把 |
 
@@ -280,7 +280,7 @@ P0 做完就能回答老师那句话："接口已接、多家可切、加新家�
 ## 12. 并行融合（2026-11-30，opt-in）
 
 默认行为没有变：`mode` 缺省为 `fallback`，仍按 `order` 顺序降级。融合是显式开关
-`CORIDIS_SEARCH_MODE=fusion`（或 chain 配置里 `mode: fusion`）后的第二套策略，
+`ZZ_HARMNESS_SEARCH_MODE=fusion`（或 chain 配置里 `mode: fusion`）后的第二套策略，
 出问题可随时改回环境变量或回滚到 `pre-fusion` 检查点。
 
 `packages/plugins/web/src/web-search/fusion.ts` 的 `FusionSearchProvider`：
@@ -301,7 +301,7 @@ P0 做完就能回答老师那句话："接口已接、多家可切、加新家�
 - **输出上限**：优先 `request.maxResults`，否则 `maxResults`（默认 12）；
   被相关性过滤或截断时 `truncated: true`。
 
-配置面在 `web/search/fallback` 的 `ConfigSchema`（profile 里走 `@coridis/web` 整栈时，
+配置面在 `web/search/fallback` 的 `ConfigSchema`（profile 里走 `@zz-harmness/web` 整栈时，
 web 行用 `searchMode: fusion` 透传）：
 
 ```yaml
@@ -328,13 +328,13 @@ fusion 约 3.5～5s，通常 3～4 家返回，Tavily 偶发 5s 超时。融合�
 **运行时切换**：CLI 里点击顶栏的 `融合 关` / `融合 开` 按钮（或按 `Ctrl+F`）在 fallback / fusion
 之间切换，只改变下一次搜索的策略；已经发出的搜索按原策略跑完，工具栈、会话和当前对话都不重建。
 按钮本身显示当前状态：`融合 关` 为顺序降级，`融合 开` 为并行融合；窄终端放不下时按钮会先收起，
-此时仍可用 `Ctrl+F`。切换不写入磁盘，重启后回到 `CORIDIS_SEARCH_MODE` 或配置里的默认值。
+此时仍可用 `Ctrl+F`。切换不写入磁盘，重启后回到 `ZZ_HARMNESS_SEARCH_MODE` 或配置里的默认值。
 
 ---
 
 ## 11. 给实现者的一段话（可直接粘贴）
 
-> 仓库 `~/agent-harmness/coridis`，本轮只改 `packages/web/**` 与 `packages/bundle/base/cordis.patch.yml`，`src/core/**` 禁改。
+> 仓库 `~/agent-harmness/zz-harmness`，本轮只改 `packages/web/**` 与 `packages/bundle/base/cordis.patch.yml`，`src/core/**` 禁改。
 >
 > 1. `packages/web/web/src/index.ts`：给 `WebSearchSource` 加可选字段 `excerpt` `score` `publishedAt` `siteName`，别改已有字段。
 > 2. ~~第 2～6 步（官方 DeepSeek 搜索 provider：协议、HTTP 错误分支、patch 行、离线测试）已于 2026-11-26 模块减法整体删除~~——老师池没有该端点、官方不认池内 key，必然 401。
@@ -345,12 +345,12 @@ fusion 约 3.5～5s，通常 3～4 家返回，Tavily 偶发 5s 超时。融合�
 ## 13. 站点围栏（2026-11-30）
 
 用来把模型限制在指定站点，例如只比较淘宝和京东的报价，避免它跑去拼多多、
-闲鱼或其它聚合站。配置面是 CLI 环境变量 `CORIDIS_SEARCH_SITES`，逗号或空格
+闲鱼或其它聚合站。配置面是 CLI 环境变量 `ZZ_HARMNESS_SEARCH_SITES`，逗号或空格
 分隔；裸主机、`www.` 主机、完整 URL、`*.host` 都会归一化为主机名，子域名自动
 包含：
 
 ```bash
-CORIDIS_SEARCH_SITES=taobao.com,jd.com
+ZZ_HARMNESS_SEARCH_SITES=taobao.com,jd.com
 ```
 
 - **接缝**：`WebSearchRequest.sites?: readonly string[]`；判定口径集中在

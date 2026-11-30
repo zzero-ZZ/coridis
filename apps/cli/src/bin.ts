@@ -2,7 +2,7 @@
 /**
  * Executable shim. All behavior lives in `./index.ts` so that tests can call
  * `main()` without spawning a process.
- * @module @coridis/cli/bin
+ * @module @zz-harmness/cli/bin
  */
 
 import { main } from './index.ts'

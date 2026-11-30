@@ -4,8 +4,8 @@
  */
 
 import { Context } from 'cordis'
-import WebRuntime from '@coridis/web'
-import * as ScrapePlugin from '@coridis/web/search/scrape'
+import WebRuntime from '@zz-harmness/web'
+import * as ScrapePlugin from '@zz-harmness/web/search/scrape'
 
 const ctx = new Context()
 await ctx.plugin(WebRuntime, { searchProvider: 'bing' })

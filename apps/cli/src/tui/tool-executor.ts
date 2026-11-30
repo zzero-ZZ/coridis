@@ -9,8 +9,8 @@
  * call in model order, and the CLI never advertises concurrency to the loop.
  */
 
-import type { ContentBlock, ToolCallBlock } from '@coridis/core/llm'
-import { projectToolSchema } from '@coridis/core/tools'
+import type { ContentBlock, ToolCallBlock } from '@zz-harmness/core/llm'
+import { projectToolSchema } from '@zz-harmness/core/tools'
 import type {
   ToolBatchInput,
   ToolBatchResult,
@@ -20,7 +20,7 @@ import type {
   ToolExecutionToken,
   ToolExecutor,
   ToolRunContext,
-} from '@coridis/core/tools'
+} from '@zz-harmness/core/tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { clipText } from './text.ts'
 
@@ -143,7 +143,7 @@ export function toolResultDetail(
 }
 
 /**
- * Local presentation for the web tools. `@coridis/web/tools` stays untouched:
+ * Local presentation for the web tools. `@zz-harmness/web/tools` stays untouched:
  * its specs describe the model contract, while the terminal's short status
  * wording lives here, next to the view that renders it.
  */

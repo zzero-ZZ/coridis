@@ -1,5 +1,5 @@
 {
-  "name": "@coridis/providers",
+  "name": "@zz-harmness/providers",
   "version": "0.0.1",
   "private": true,
   "type": "module",
@@ -23,7 +23,7 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
-    "@coridis/core": "*",
+    "@zz-harmness/core": "*",
     "schemastery": "^3.18.0"
   },
   "peerDependencies": {

@@ -2,28 +2,28 @@
  * The CLI's assembly layer: profile-independent wiring for web access, tool
  * scopes, presets, and the model route. The TUI in `tui/chat.ts` consumes these
  * helpers and keeps only the conversation loop.
- * @module @coridis/cli/boot
+ * @module @zz-harmness/cli/boot
  */
 
 import { Context } from 'cordis'
-import { HarnessError } from '@coridis/util'
-import { createWebFetchTool, createWebSearchTool } from '@coridis/web/tools'
-import type { Config as ToolWebConfig } from '@coridis/web/tools'
-import { normalizeSites } from '@coridis/web/search/shared'
-import WebRuntime from '@coridis/web'
-import * as HttpFetchPlugin from '@coridis/web/fetch/http'
-import * as ChainPlugin from '@coridis/web/search/fallback'
-import ToolsService from '@coridis/core/tools'
-import type { ToolDefinition } from '@coridis/core/tools'
-import SystemPrompt from '@coridis/core/system-prompt'
-import { createScope } from '@coridis/core/scope'
-import type { ScopeKey } from '@coridis/core/scope'
+import { HarnessError } from '@zz-harmness/util'
+import { createWebFetchTool, createWebSearchTool } from '@zz-harmness/web/tools'
+import type { Config as ToolWebConfig } from '@zz-harmness/web/tools'
+import { normalizeSites } from '@zz-harmness/web/search/shared'
+import WebRuntime from '@zz-harmness/web'
+import * as HttpFetchPlugin from '@zz-harmness/web/fetch/http'
+import * as ChainPlugin from '@zz-harmness/web/search/fallback'
+import ToolsService from '@zz-harmness/core/tools'
+import type { ToolDefinition } from '@zz-harmness/core/tools'
+import SystemPrompt from '@zz-harmness/core/system-prompt'
+import { createScope } from '@zz-harmness/core/scope'
+import type { ScopeKey } from '@zz-harmness/core/scope'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { ToolCallId } from '@coridis/core/llm'
-import type { ToolSchema } from '@coridis/core/llm'
+import { ToolCallId } from '@zz-harmness/core/llm'
+import type { ToolSchema } from '@zz-harmness/core/llm'
 import { authDirectory } from './auth.ts'
-import { DEFAULT_PRESET_NAME, resolvePreset } from '@coridis/core/preset'
-import type { AgentPreset } from '@coridis/core/preset'
+import { DEFAULT_PRESET_NAME, resolvePreset } from '@zz-harmness/core/preset'
+import type { AgentPreset } from '@zz-harmness/core/preset'
 import type { ChatSource, ToolOutcome } from './tui/chat.ts'
 import { CliToolExecutor, withCliPresentation } from './tui/tool-executor.ts'
 
@@ -41,14 +41,14 @@ export const BROWSER_USER_AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/5
  * sequential fallback chain, so the default CLI behavior does not change until
  * the user opts in.
  */
-export const SEARCH_MODE_ENV = 'CORIDIS_SEARCH_MODE'
+export const SEARCH_MODE_ENV = 'ZZ_HARMNESS_SEARCH_MODE'
 
 /**
  * Optional host allowlist for the model's web tools. Comma- or
  * whitespace-separated hosts; unset or empty leaves the web unrestricted.
  * Read when the tool stack is built, which is after `.env` has been loaded.
  */
-export const SEARCH_SITES_ENV = 'CORIDIS_SEARCH_SITES'
+export const SEARCH_SITES_ENV = 'ZZ_HARMNESS_SEARCH_SITES'
 
 /**
  * Sources kept after the providers are merged. Wider than a single backend's
@@ -77,7 +77,7 @@ export function searchSites(): string[] {
 
 /**
  * Tool bounds for a model-facing stack. Unlike {@link WEB_TOOL_CONFIG}, this
- * picks up `CORIDIS_SEARCH_SITES` at call time, so `.env` is honored; the
+ * picks up `ZZ_HARMNESS_SEARCH_SITES` at call time, so `.env` is honored; the
  * manual `/fetch` path deliberately keeps using the unrestricted constant.
  */
 export function webToolConfig(): Required<ToolWebConfig> {
@@ -92,7 +92,7 @@ export function llmCredentialsPresent(apiKeyEnv: string = DEFAULT_KEY_ENV): bool
 
 /**
  * Mount the CLI's web stack: one search provider (the sequential chain by
- * default, the parallel fusion strategy when `CORIDIS_SEARCH_MODE=fusion`),
+ * default, the parallel fusion strategy when `ZZ_HARMNESS_SEARCH_MODE=fusion`),
  * plus the local HTTP fetch. Mounting the chain's children individually as well
  * would leave five usable search providers and make `ctx.web` selection
  * ambiguous.
@@ -203,7 +203,7 @@ function searchConfigured(): boolean {
  * below it — the scopes can then register and execute through `ctx.tools`.
  */
 const ScopeServices = {
-  name: 'coridis.preset-services',
+  name: 'zz-harmness.preset-services',
   inject: ['tools'],
   apply() {},
 }
@@ -380,8 +380,8 @@ export async function selectChatSource(mock: boolean = false): Promise<ChatSourc
   const { createLlmChatSource } = await import('./tui/chat.ts')
   // An explicit endpoint wins, so a gateway or a local stub can stand in for
   // the hosted route without touching the defaults here.
-  const baseURL = process.env.CORIDIS_LLM_BASE_URL
-  const model = process.env.CORIDIS_LLM_MODEL
+  const baseURL = process.env.ZZ_HARMNESS_LLM_BASE_URL
+  const model = process.env.ZZ_HARMNESS_LLM_MODEL
   return await createLlmChatSource({
     ...(baseURL === undefined || baseURL === '' ? {} : { baseURL }),
     ...(model === undefined || model === '' ? {} : { model }),

@@ -1,7 +1,7 @@
 /**
  * Model seam: the vendored upstream runtime and adapter contract, re-exported
- * under the `@coridis/core/llm` name. No local implementation lives here.
- * @module @coridis/core/llm
+ * under the `@zz-harmness/core/llm` name. No local implementation lives here.
+ * @module @zz-harmness/core/llm
  */
 
 export * from '@deepseek-ai/dsh-llm'

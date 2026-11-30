@@ -8,16 +8,16 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Context } from 'cordis'
-import WebRuntime from '@coridis/web'
-import * as ChainPlugin from '@coridis/web/search/fallback'
+import WebRuntime from '@zz-harmness/web'
+import * as ChainPlugin from '@zz-harmness/web/search/fallback'
 import {
   ConfigSchema,
   DeepSeekSearchProvider,
   mapDeepSeekResults,
-} from '@coridis/web/search/deepseek'
-import type { Config } from '@coridis/web/search/deepseek'
+} from '@zz-harmness/web/search/deepseek'
+import type { Config } from '@zz-harmness/web/search/deepseek'
 
-const KEY_ENV = 'CORIDIS_TEST_DEEPSEEK_SEARCH_KEY'
+const KEY_ENV = 'ZZ_HARMNESS_TEST_DEEPSEEK_SEARCH_KEY'
 
 function provider(overrides: Config = {}): DeepSeekSearchProvider {
   return new DeepSeekSearchProvider(ConfigSchema({

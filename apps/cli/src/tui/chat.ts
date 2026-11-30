@@ -2,19 +2,19 @@
  * The conversation seam. The terminal view knows only this interface: send a
  * transcript, iterate events. A real provider bridge replaces
  * `createMockChatSource` and nothing in the view changes.
- * @module @coridis/cli/tui/chat
+ * @module @zz-harmness/cli/tui/chat
  */
 
 import { createHash } from 'node:crypto'
 import { appendFile, mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Context } from 'cordis'
-import { AnthropicAdapter } from '@coridis/providers/anthropic'
-import { OpenAiCompatibleAdapter } from '@coridis/providers/openai'
-import { createAssistantMessage, createToolResultMessage } from '@coridis/core/llm'
-import type { GenerateOptions, ToolCallBlock } from '@coridis/core/llm'
+import { AnthropicAdapter } from '@zz-harmness/providers/anthropic'
+import { OpenAiCompatibleAdapter } from '@zz-harmness/providers/openai'
+import { createAssistantMessage, createToolResultMessage } from '@zz-harmness/core/llm'
+import type { GenerateOptions, ToolCallBlock } from '@zz-harmness/core/llm'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import type { ToolDefinition, ToolExecutionResult } from '@coridis/core/tools'
+import type { ToolDefinition, ToolExecutionResult } from '@zz-harmness/core/tools'
 import {
   DEFAULT_BASE_URL,
   DEFAULT_KEY_ENV,
@@ -26,7 +26,7 @@ import {
   switchPreset,
 } from '../boot.ts'
 import type { ActivePreset, PresetStack } from '../boot.ts'
-import type { AgentPreset } from '@coridis/core/preset'
+import type { AgentPreset } from '@zz-harmness/core/preset'
 import { CitationLedger } from './citations.ts'
 import type { CitationSource } from './citations.ts'
 import { clipText } from './text.ts'
@@ -102,7 +102,7 @@ export interface LlmSourceOptions {
   /**
    * Wire protocol the endpoint speaks. `anthropic` posts native Messages
    * requests, which keep `tool_use` intact on relays whose OpenAI shim flattens
-   * tool calls into text. Defaults to the `CORIDIS_LLM_PROTOCOL` value.
+   * tool calls into text. Defaults to the `ZZ_HARMNESS_LLM_PROTOCOL` value.
    */
   protocol?: LlmProtocol
   /** System prompt prepended to every request, overriding the preset persona. */
@@ -122,9 +122,9 @@ export type LlmProtocol = 'openai' | 'anthropic'
 /** Upper bound for one reply; Messages requires the field, OpenAI ignores it. */
 const ANTHROPIC_MAX_TOKENS = 8192
 
-/** Read `CORIDIS_LLM_PROTOCOL`, defaulting to the OpenAI-compatible dialect. */
+/** Read `ZZ_HARMNESS_LLM_PROTOCOL`, defaulting to the OpenAI-compatible dialect. */
 function defaultProtocol(): LlmProtocol {
-  return process.env.CORIDIS_LLM_PROTOCOL === 'anthropic' ? 'anthropic' : 'openai'
+  return process.env.ZZ_HARMNESS_LLM_PROTOCOL === 'anthropic' ? 'anthropic' : 'openai'
 }
 
 /** Local calendar date, used both in the prompt and the output folder. */
@@ -147,7 +147,7 @@ function dateStamp(date: Date): string {
 function systemPrompt(model: string, preset: AgentPreset): string {
   const today = dateStamp(new Date())
   const lines = [
-    `你是 coridis 的命令行助手，运行在 ${model} 上。被问到身份或模型时直接照这句回答。`,
+    `你是 zz-harmness 的命令行助手，运行在 ${model} 上。被问到身份或模型时直接照这句回答。`,
     '回答简短直接，先给结论；不要在开头复述用户的问题。',
     '输出纯文本，不要使用 Markdown 表格或代码块围栏。',
     `今天是 ${today}。涉及“最近/最新/今天”的问题以这个日期为准，不要为确认日期反复搜索。`,
@@ -426,7 +426,7 @@ async function settleToolOutcome(
       else file = await recordFetch(args, text, options)
     } catch (error) {
       // A full disk must not turn a successful read into a failed tool call.
-      process.stderr.write(`[coridis] 抓取落盘失败: ${describeError(error)}\n`)
+      process.stderr.write(`[zz-harmness] 抓取落盘失败: ${describeError(error)}\n`)
     }
   }
   return { text, detail, isError: result.isError, ...(file === undefined ? {} : { file }) }
@@ -526,11 +526,11 @@ async function appendIndex(entry: Record<string, unknown>): Promise<void> {
 
 /**
  * Keep run artifacts under the repository the CLI was started from. Tests and
- * repeatable runs point `CORIDIS_OUTPUT_DIR` at a disposable directory, so
+ * repeatable runs point `ZZ_HARMNESS_OUTPUT_DIR` at a disposable directory, so
  * fixtures can never be mistaken for data a real run produced.
  */
 function outputDirectory(): string {
-  const override = process.env.CORIDIS_OUTPUT_DIR
+  const override = process.env.ZZ_HARMNESS_OUTPUT_DIR
   if (override !== undefined && override !== '') return override
   return join(process.cwd(), 'output', dateStamp(new Date()))
 }
@@ -624,7 +624,7 @@ function replyFor(prompt: string, messages: readonly ChatMessage[]): string {
   if (prompt.toLowerCase().includes('cordis') || prompt.includes('插件')) {
     return [
       'Cordis 的基本单位是插件：inject 声明依赖，apply 里注册能力，ctx.effect 负责可逆释放。',
-      'coridis 把接缝和提供者分开。换模型、换搜索源，都只是换一行装配，不动上层。',
+      'zz-harmness 把接缝和提供者分开。换模型、换搜索源，都只是换一行装配，不动上层。',
     ].join('\n\n')
   }
 

@@ -11,10 +11,10 @@ import {
   ConfigSchema,
   TavilySearchProvider,
   mapTavilyResults,
-} from '@coridis/web/search/tavily'
-import type { Config } from '@coridis/web/search/tavily'
+} from '@zz-harmness/web/search/tavily'
+import type { Config } from '@zz-harmness/web/search/tavily'
 
-const KEY_ENV = 'CORIDIS_TEST_TAVILY_KEY'
+const KEY_ENV = 'ZZ_HARMNESS_TEST_TAVILY_KEY'
 
 function provider(overrides: Config = {}): TavilySearchProvider {
   return new TavilySearchProvider(ConfigSchema({

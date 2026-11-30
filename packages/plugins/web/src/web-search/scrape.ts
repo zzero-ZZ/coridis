@@ -2,7 +2,7 @@
  * Keyless HTML search providers for `ctx.web`. Bing and Google both publish
  * their results as server-rendered markup, so one transport serves both; only
  * the URL, headers, and per-provider selectors differ.
- * @module @coridis/web/search/scrape
+ * @module @zz-harmness/web/search/scrape
  */
 
 import type { Context } from 'cordis'

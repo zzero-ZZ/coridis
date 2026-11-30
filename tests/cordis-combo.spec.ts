@@ -5,7 +5,7 @@ import WebRuntime, {
   type WebSearchProvider,
   type WebSearchRequest,
   type WebSearchResult,
-} from '@coridis/web'
+} from '@zz-harmness/web'
 
 class MockSearchProvider implements WebSearchProvider {
   readonly id = 'mock'

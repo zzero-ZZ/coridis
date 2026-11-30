@@ -1,8 +1,8 @@
 /**
  * Shared primitives: branded identifiers, the JSON value vocabulary, and the
  * harness error base class. Nothing here depends on Cordis or on any other
- * coridis package, so every layer may import it.
- * @module @coridis/util
+ * zz-harmness package, so every layer may import it.
+ * @module @zz-harmness/util
  */
 
 import { readFile } from 'node:fs/promises'
@@ -74,5 +74,5 @@ export async function readJson<T>(file: string | URL): Promise<T | undefined> {
  * @param what - the unimplemented capability, for the error message.
  */
 export function notImplemented(what: string): never {
-  throw new HarnessError(`coridis: ${what} is not implemented yet`, 'NOT_IMPLEMENTED')
+  throw new HarnessError(`zz-harmness: ${what} is not implemented yet`, 'NOT_IMPLEMENTED')
 }

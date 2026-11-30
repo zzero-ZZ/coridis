@@ -10,7 +10,7 @@
  * the view can decide whether a click landed on the header or a picker row.
  * X10 coordinates are byte offsets and therefore only reliable below 224;
  * SGR is the preferred encoding whenever the terminal supports it.
- * @module @coridis/cli/tui/mouse
+ * @module @zz-harmness/cli/tui/mouse
  */
 
 /** xterm SGR mouse report: button, column, row, then `M` press / `m` release. */

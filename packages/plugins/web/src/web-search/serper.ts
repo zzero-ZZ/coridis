@@ -2,7 +2,7 @@
  * Serper.dev search provider for `ctx.web`: Google's organic results as JSON,
  * one API key, one request per query. The key is read from the environment at
  * request time, like Tavily's.
- * @module @coridis/web/search/serper
+ * @module @zz-harmness/web/search/serper
  */
 
 import type { Context } from 'cordis'

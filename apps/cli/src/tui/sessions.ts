@@ -1,14 +1,14 @@
 /**
- * Conversation store: one JSON file per session under `~/.coridis/sessions`.
+ * Conversation store: one JSON file per session under `~/.zz-harmness/sessions`.
  * The view appends a snapshot after every completed turn, so `/sessions` can
  * list earlier runs and `/resume` can reopen one with its transcript intact.
- * @module @coridis/cli/tui/sessions
+ * @module @zz-harmness/cli/tui/sessions
  */
 
 import { mkdir, readdir, unlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { readJson } from '@coridis/util'
+import { readJson } from '@zz-harmness/util'
 import type { Block } from './render.ts'
 
 /** One durable view event, replayed by `/resume`. */
@@ -43,10 +43,10 @@ export const KEPT = 200
 
 /** Directory holding the session files, overridable for tests. */
 function root(): string {
-  const override = process.env.CORIDIS_HOME
+  const override = process.env.ZZ_HARMNESS_HOME
   const base = override !== undefined && override !== ''
     ? override
-    : join(homedir(), '.coridis')
+    : join(homedir(), '.zz-harmness')
   return join(base, 'sessions')
 }
 

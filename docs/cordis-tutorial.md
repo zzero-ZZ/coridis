@@ -3,8 +3,8 @@
 ## 场景
 
 目标是一个持续从网络采集信息的 Agent：它要并发抓取多个页面，把抓取能力封装成可复用的
-服务，并在插件卸载时停止所有后台任务。coridis 的 `WebRuntime` 和
-`HttpFetchProvider` 就是按这个思路拆分的：`@coridis/web` 只定义接缝，具体 HTTP 实现是
+服务，并在插件卸载时停止所有后台任务。zz-harmness 的 `WebRuntime` 和
+`HttpFetchProvider` 就是按这个思路拆分的：`@zz-harmness/web` 只定义接缝，具体 HTTP 实现是
 另一个插件，消费者通过 `ctx.web` 使用能力。
 
 下面两个示例都遵循项目的插件约定：`name` / `inject` / `Config` + `ConfigSchema` /
@@ -26,7 +26,7 @@
 ```ts
 import { Context, Service } from 'cordis'
 import z from 'schemastery'
-import type { WebFetchResult } from '@coridis/web'
+import type { WebFetchResult } from '@zz-harmness/web'
 
 declare module 'cordis' {
   interface Context {
@@ -78,8 +78,8 @@ export default CrawlService
 
 ```ts
 import { Context } from 'cordis'
-import WebRuntime from '@coridis/web'
-import * as HttpFetchPlugin from '@coridis/web/fetch/http'
+import WebRuntime from '@zz-harmness/web'
+import * as HttpFetchPlugin from '@zz-harmness/web/fetch/http'
 import CrawlService from './crawl-service.ts'
 
 const ctx = new Context()

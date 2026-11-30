@@ -14,9 +14,9 @@ import { join } from 'node:path'
 import test, { after, before } from 'node:test'
 import { Context } from 'cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import { createWebFetchTool, createWebSearchTool } from '@coridis/web/tools'
-import type { Config as ToolWebConfig } from '@coridis/web/tools'
-import WebRuntime from '@coridis/web'
+import { createWebFetchTool, createWebSearchTool } from '@zz-harmness/web/tools'
+import type { Config as ToolWebConfig } from '@zz-harmness/web/tools'
+import WebRuntime from '@zz-harmness/web'
 import type {
   WebFetchProvider,
   WebFetchRequest,
@@ -25,11 +25,11 @@ import type {
   WebSearchRequest,
   WebSearchResult,
   WebSearchSource,
-} from '@coridis/web'
+} from '@zz-harmness/web'
 import { createLlmChatSource, executeTool } from '../apps/cli/src/tui/chat.ts'
 import type { ChatEvent, ChatSource } from '../apps/cli/src/tui/chat.ts'
 
-const KEY_ENV = 'CORIDIS_TEST_LLM_KEY'
+const KEY_ENV = 'ZZ_HARMNESS_TEST_LLM_KEY'
 process.env[KEY_ENV] = 'test-key'
 
 /** Keys that make the chain's keyed search backends available. */
@@ -44,11 +44,11 @@ const SEARCH_KEY_ENVS = [
 // fixture rows into genuine data, so the whole file runs against a temp dir.
 let outputDir = ''
 before(async () => {
-  outputDir = await mkdtemp(join(tmpdir(), 'coridis-cli-loop-'))
-  process.env.CORIDIS_OUTPUT_DIR = outputDir
+  outputDir = await mkdtemp(join(tmpdir(), 'zz-harmness-cli-loop-'))
+  process.env.ZZ_HARMNESS_OUTPUT_DIR = outputDir
 })
 after(async () => {
-  delete process.env.CORIDIS_OUTPUT_DIR
+  delete process.env.ZZ_HARMNESS_OUTPUT_DIR
   await rm(outputDir, { recursive: true, force: true })
 })
 

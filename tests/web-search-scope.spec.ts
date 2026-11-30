@@ -9,9 +9,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Context } from 'cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import { ConfigSchema, createWebFetchTool, createWebSearchTool } from '@coridis/web/tools'
-import type { Config as ToolWebConfig } from '@coridis/web/tools'
-import WebRuntime from '@coridis/web'
+import { ConfigSchema, createWebFetchTool, createWebSearchTool } from '@zz-harmness/web/tools'
+import type { Config as ToolWebConfig } from '@zz-harmness/web/tools'
+import WebRuntime from '@zz-harmness/web'
 import type {
   WebFetchProvider,
   WebFetchRequest,
@@ -20,9 +20,9 @@ import type {
   WebSearchRequest,
   WebSearchResult,
   WebSearchSource,
-} from '@coridis/web'
-import { ChainSearchProvider } from '@coridis/web/search/fallback'
-import { FusionSearchProvider } from '@coridis/web/search/fusion'
+} from '@zz-harmness/web'
+import { ChainSearchProvider } from '@zz-harmness/web/search/fallback'
+import { FusionSearchProvider } from '@zz-harmness/web/search/fusion'
 import { SEARCH_SITES_ENV, searchSites } from '../apps/cli/src/boot.ts'
 import { executeTool } from '../apps/cli/src/tui/chat.ts'
 
@@ -277,7 +277,7 @@ test('the tool config defaults to no site scope', () => {
   assert.deepEqual(resolved.sites, [])
 })
 
-test('CORIDIS_SEARCH_SITES accepts commas, spaces, and URLs', () => {
+test('ZZ_HARMNESS_SEARCH_SITES accepts commas, spaces, and URLs', () => {
   const saved = process.env[SEARCH_SITES_ENV]
   process.env[SEARCH_SITES_ENV] = ' https://www.taobao.com/item/1, jd.com '
   try {

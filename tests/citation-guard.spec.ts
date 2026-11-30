@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import type { ToolExecutionResult } from '@coridis/core/tools'
+import type { ToolExecutionResult } from '@zz-harmness/core/tools'
 import { CitationLedger, extractUrls } from '../apps/cli/src/tui/citations.ts'
 
 function success(value: unknown): ToolExecutionResult {

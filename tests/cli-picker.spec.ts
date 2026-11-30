@@ -29,12 +29,12 @@ import type { Block } from '../apps/cli/src/tui/render.ts'
  * previous home is restored on the way out.
  */
 async function useHome(): Promise<() => Promise<void>> {
-  const previous = process.env.CORIDIS_HOME
-  const home = await mkdtemp(join(tmpdir(), 'coridis-picker-'))
-  process.env.CORIDIS_HOME = home
+  const previous = process.env.ZZ_HARMNESS_HOME
+  const home = await mkdtemp(join(tmpdir(), 'zz-harmness-picker-'))
+  process.env.ZZ_HARMNESS_HOME = home
   return async () => {
-    if (previous === undefined) delete process.env.CORIDIS_HOME
-    else process.env.CORIDIS_HOME = previous
+    if (previous === undefined) delete process.env.ZZ_HARMNESS_HOME
+    else process.env.ZZ_HARMNESS_HOME = previous
     await rm(home, { recursive: true, force: true })
   }
 }

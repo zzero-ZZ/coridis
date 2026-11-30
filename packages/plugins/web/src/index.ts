@@ -7,12 +7,12 @@
  * its `apply` mounts the whole stack — runtime, http fetch, the search
  * providers, the chain, and the model-facing tools — with the exact defaults
  * the pre-merge bundle patch declared as six rows under one `insert`.
- * @module @coridis/web
+ * @module @zz-harmness/web
  */
 
 import { Service, type Context } from 'cordis'
 import z from 'schemastery'
-import { HarnessError } from '@coridis/util'
+import { HarnessError } from '@zz-harmness/util'
 import * as HttpFetchModule from './web-fetch/http.ts'
 import * as TavilyModule from './web-search/tavily.ts'
 import * as ScrapeModule from './web-search/scrape.ts'

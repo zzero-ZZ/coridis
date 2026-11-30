@@ -1,7 +1,7 @@
 /**
  * Width-aware text helpers for the terminal view. Everything here works on
  * plain text; styling is applied later by the renderer.
- * @module @coridis/cli/tui/text
+ * @module @zz-harmness/cli/tui/text
  */
 
 /** East Asian wide and fullwidth ranges, plus the common emoji blocks. */

@@ -8,8 +8,8 @@
 
 ```ts
 import { Context } from 'cordis'
-import ToolRegistry from '@coridis/core/tools'
-import * as NativeExecutor from '@coridis/tool-executor-native'
+import ToolRegistry from '@zz-harmness/core/tools'
+import * as NativeExecutor from '@zz-harmness/tool-executor-native'
 
 const ctx = new Context()
 await ctx.plugin(ToolRegistry)

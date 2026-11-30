@@ -146,9 +146,9 @@ test('highlight inverts only the selected cells and survives embedded resets', (
 })
 
 test('a left-button drag selects the transcript and Ctrl+C copies it', async () => {
-  const previous = process.env.CORIDIS_HOME
-  const home = await mkdtemp(join(tmpdir(), 'coridis-selection-'))
-  process.env.CORIDIS_HOME = home
+  const previous = process.env.ZZ_HARMNESS_HOME
+  const home = await mkdtemp(join(tmpdir(), 'zz-harmness-selection-'))
+  process.env.ZZ_HARMNESS_HOME = home
   try {
     const { app, output } = makeApp([{ kind: 'assistant', text: 'hello world', streaming: false }])
     await selectBody(app, 2, 6)
@@ -169,16 +169,16 @@ test('a left-button drag selects the transcript and Ctrl+C copies it', async () 
     assert.match(app.viewState().clipboardNotice ?? '', /已复制 4 字/)
     app.stop()
   } finally {
-    if (previous === undefined) delete process.env.CORIDIS_HOME
-    else process.env.CORIDIS_HOME = previous
+    if (previous === undefined) delete process.env.ZZ_HARMNESS_HOME
+    else process.env.ZZ_HARMNESS_HOME = previous
     await rm(home, { recursive: true, force: true })
   }
 })
 
 test('right-click neither copies nor clears the selection', async () => {
-  const previous = process.env.CORIDIS_HOME
-  const home = await mkdtemp(join(tmpdir(), 'coridis-selection-'))
-  process.env.CORIDIS_HOME = home
+  const previous = process.env.ZZ_HARMNESS_HOME
+  const home = await mkdtemp(join(tmpdir(), 'zz-harmness-selection-'))
+  process.env.ZZ_HARMNESS_HOME = home
   try {
     const { app, output } = makeApp([{ kind: 'assistant', text: 'hello world', streaming: false }])
     await selectBody(app, 2, 7)
@@ -196,8 +196,8 @@ test('right-click neither copies nor clears the selection', async () => {
     assert.equal(app.viewState().clipboardNotice, null)
     app.stop()
   } finally {
-    if (previous === undefined) delete process.env.CORIDIS_HOME
-    else process.env.CORIDIS_HOME = previous
+    if (previous === undefined) delete process.env.ZZ_HARMNESS_HOME
+    else process.env.ZZ_HARMNESS_HOME = previous
     await rm(home, { recursive: true, force: true })
   }
 })

@@ -2,7 +2,7 @@
  * Plain HTTP(S) fetch provider for `ctx.web`. URL syntax and scheme are
  * validated, but SSRF/destination checks and connection pinning are not yet
  * implemented, so this provider is not safe for untrusted model output.
- * @module @coridis/web/fetch/http
+ * @module @zz-harmness/web/fetch/http
  */
 
 import type { Context } from 'cordis'
@@ -37,7 +37,7 @@ export interface Config {
 export const ConfigSchema = z.object({
   timeoutMs: z.number().default(30_000),
   maxBytes: z.number().default(1_000_000),
-  userAgent: z.string().default('coridis/0.0.1'),
+  userAgent: z.string().default('zz-harmness/0.0.1'),
   authDir: z.string().default(''),
 })
 
@@ -67,7 +67,7 @@ export class HttpFetchProvider implements WebFetchProvider {
       const headers: Record<string, string> = { 'user-agent': this.config.userAgent }
       // The whitelist comes first and by construction: `readCookie` only
       // answers for an exact `<authDir>/<host>.json`, so a host the user never
-      // ran `coridis auth` for is sent no credentials at all.
+      // ran `zz-harmness auth` for is sent no credentials at all.
       const cookie = await readCookie(this.config.authDir, url.hostname)
       if (cookie !== undefined) headers.cookie = cookie
 

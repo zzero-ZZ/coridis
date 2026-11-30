@@ -5,13 +5,13 @@
  *
  * The view owns the state, so every command receives a narrow host interface
  * instead of reaching into the Tui class.
- * @module @coridis/cli/tui/console
+ * @module @zz-harmness/cli/tui/console
  */
 
 import type { Block } from './render.ts'
 import type { PresetSwitch } from './chat.ts'
 import { deliverCopy } from './clipboard.ts'
-import { listPresets } from '@coridis/core/preset'
+import { listPresets } from '@zz-harmness/core/preset'
 import { formatSessions, listSessions, loadSession } from './sessions.ts'
 import type { SessionEventRecord } from './sessions.ts'
 

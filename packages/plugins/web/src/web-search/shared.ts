@@ -3,7 +3,7 @@
  * extraction, and the relevance check that keeps a well-formed but off-topic
  * batch from winning a search. Pure functions only — the strategies own their
  * order and error contracts.
- * @module @coridis/web/search/shared
+ * @module @zz-harmness/web/search/shared
  */
 
 import type { WebSearchSource } from '../index.ts'

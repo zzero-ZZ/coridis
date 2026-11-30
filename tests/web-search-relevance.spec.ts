@@ -8,8 +8,8 @@
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { WebSearchProvider, WebSearchSource } from '@coridis/web'
-import { ChainSearchProvider } from '@coridis/web/search/fallback'
+import type { WebSearchProvider, WebSearchSource } from '@zz-harmness/web'
+import { ChainSearchProvider } from '@zz-harmness/web/search/fallback'
 
 /** A child provider that answers with a fixed batch, counting its calls. */
 function fake(

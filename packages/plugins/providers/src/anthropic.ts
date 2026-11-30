@@ -3,15 +3,15 @@
  * speaking the native `/v1/messages` SSE protocol, where tool calls arrive as
  * `tool_use` blocks rather than OpenAI's `tool_calls` deltas. This matters for
  * relays whose OpenAI-compatible shim flattens tool calls into plain text.
- * Lives at the `@coridis/providers/anthropic` subpath; the plugin face is
+ * Lives at the `@zz-harmness/providers/anthropic` subpath; the plugin face is
  * the pre-merge Anthropic adapter unchanged.
- * @module @coridis/providers/anthropic
+ * @module @zz-harmness/providers/anthropic
  */
 
 import type { Context } from 'cordis'
 import z from 'schemastery'
-import { LlmAdapter, ToolCallId } from '@coridis/core/llm'
-import type { ContentBlock, GenerateOptions, StreamChunk, TokenUsage } from '@coridis/core/llm'
+import { LlmAdapter, ToolCallId } from '@zz-harmness/core/llm'
+import type { ContentBlock, GenerateOptions, StreamChunk, TokenUsage } from '@zz-harmness/core/llm'
 import { ConfigSchema as makeConfigSchema, apply as register, textOf } from './shared.ts'
 import type { Config as BaseConfig } from './shared.ts'
 

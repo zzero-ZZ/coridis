@@ -124,9 +124,9 @@ test('Ctrl+Z groups a typing burst and Ctrl+Y redoes it', () => {
 })
 
 test('Ctrl+A selects the draft, typing replaces it, and Ctrl+C copies it', async () => {
-  const previous = process.env.CORIDIS_HOME
-  const home = await mkdtemp(join(tmpdir(), 'coridis-composer-'))
-  process.env.CORIDIS_HOME = home
+  const previous = process.env.ZZ_HARMNESS_HOME
+  const home = await mkdtemp(join(tmpdir(), 'zz-harmness-composer-'))
+  process.env.ZZ_HARMNESS_HOME = home
   try {
     const { app, output } = makeApp()
     type(app, 'hello world')
@@ -148,16 +148,16 @@ test('Ctrl+A selects the draft, typing replaces it, and Ctrl+C copies it', async
     assert.equal(app.viewState().inputSelection, null)
     app.stop()
   } finally {
-    if (previous === undefined) delete process.env.CORIDIS_HOME
-    else process.env.CORIDIS_HOME = previous
+    if (previous === undefined) delete process.env.ZZ_HARMNESS_HOME
+    else process.env.ZZ_HARMNESS_HOME = previous
     await rm(home, { recursive: true, force: true })
   }
 })
 
 test('Ctrl+X cuts the draft selection and Ctrl+Z brings it back', async () => {
-  const previous = process.env.CORIDIS_HOME
-  const home = await mkdtemp(join(tmpdir(), 'coridis-composer-'))
-  process.env.CORIDIS_HOME = home
+  const previous = process.env.ZZ_HARMNESS_HOME
+  const home = await mkdtemp(join(tmpdir(), 'zz-harmness-composer-'))
+  process.env.ZZ_HARMNESS_HOME = home
   try {
     const { app, output } = makeApp()
     type(app, 'hello world')
@@ -172,16 +172,16 @@ test('Ctrl+X cuts the draft selection and Ctrl+Z brings it back', async () => {
     assert.equal(app.viewState().input, 'hello world')
     app.stop()
   } finally {
-    if (previous === undefined) delete process.env.CORIDIS_HOME
-    else process.env.CORIDIS_HOME = previous
+    if (previous === undefined) delete process.env.ZZ_HARMNESS_HOME
+    else process.env.ZZ_HARMNESS_HOME = previous
     await rm(home, { recursive: true, force: true })
   }
 })
 
 test('Ctrl+A with an empty draft selects the transcript for Ctrl+C', async () => {
-  const previous = process.env.CORIDIS_HOME
-  const home = await mkdtemp(join(tmpdir(), 'coridis-composer-'))
-  process.env.CORIDIS_HOME = home
+  const previous = process.env.ZZ_HARMNESS_HOME
+  const home = await mkdtemp(join(tmpdir(), 'zz-harmness-composer-'))
+  process.env.ZZ_HARMNESS_HOME = home
   try {
     const { app, output } = makeApp([{ kind: 'assistant', text: 'hello world', streaming: false }])
     press(app, 'a', { ctrl: true })
@@ -193,8 +193,8 @@ test('Ctrl+A with an empty draft selects the transcript for Ctrl+C', async () =>
     assert.equal(app.viewState().selection, null)
     app.stop()
   } finally {
-    if (previous === undefined) delete process.env.CORIDIS_HOME
-    else process.env.CORIDIS_HOME = previous
+    if (previous === undefined) delete process.env.ZZ_HARMNESS_HOME
+    else process.env.ZZ_HARMNESS_HOME = previous
     await rm(home, { recursive: true, force: true })
   }
 })

@@ -32,4 +32,4 @@ await ctx.fiber.dispose()
   的监听器收到事件。
 - 用 `bindScopeParent(child, parent)` 建立父子关系；一个 key 只能绑定一次父级。
 - 该模块来自上游参考源码（`src/core/scope`），导入路径仍是 `@deepseek-ai/*`，
-  不参与 coridis 的构建；业务包使用 `cordis` 的 `Context`。
+  不参与 zz-harmness 的构建；业务包使用 `cordis` 的 `Context`。

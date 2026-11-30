@@ -3,7 +3,7 @@
  * provider. One official platform key per request; relay keys used for chat do
  * not authenticate here, so the key lives in its own env variable. `after:`
  * carries the seam's freshness window into the query.
- * @module @coridis/web/search/deepseek
+ * @module @zz-harmness/web/search/deepseek
  */
 
 import type { Context } from 'cordis'

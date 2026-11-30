@@ -2,14 +2,14 @@
  * OpenAI-compatible chat-completions adapter. Registers one route on `ctx.llm`
  * so any endpoint speaking the same wire protocol (OpenAI, DeepSeek, vLLM,
  * Ollama gateways) works without a second package. Lives at the
- * `@coridis/providers/openai` subpath; the plugin face is the pre-merge
+ * `@zz-harmness/providers/openai` subpath; the plugin face is the pre-merge
  * OpenAI-compatible adapter unchanged.
- * @module @coridis/providers/openai
+ * @module @zz-harmness/providers/openai
  */
 
 import type { Context } from 'cordis'
-import { LlmAdapter, ToolCallId } from '@coridis/core/llm'
-import type { ContentBlock, GenerateOptions, StreamChunk } from '@coridis/core/llm'
+import { LlmAdapter, ToolCallId } from '@zz-harmness/core/llm'
+import type { ContentBlock, GenerateOptions, StreamChunk } from '@zz-harmness/core/llm'
 import { ConfigSchema as makeConfigSchema, apply as register, textOf } from './shared.ts'
 import type { Config } from './shared.ts'
 

@@ -8,7 +8,7 @@
  * `renderFrame` turns a whole `ViewState` into exact terminal lines, so the
  * look can be inspected without a terminal. Gold carries structure, ivory
  * carries prose, and the brown panel is confined to the user's own block.
- * @module @coridis/cli/tui/render
+ * @module @zz-harmness/cli/tui/render
  */
 
 import { displayWidth, clipText, takeColumns, wrapText } from './text.ts'
@@ -154,10 +154,13 @@ const FONT: Readonly<Record<string, readonly string[]>> = {
   A: [' ██ ', '█  █', '████', '█  █'],
   G: ['████', '█   ', '█  █', '████'],
   E: ['████', '█   ', '███ ', '████'],
+  H: ['█  █', '█  █', '████', '█  █'],
+  M: ['██ █', '█ ██', '█  █', '█  █'],
   N: ['█  █', '██ █', '█ ██', '█  █'],
   T: ['████', '  █ ', '  █ ', '  █ '],
+  Z: ['████', '  █ ', ' █  ', '████'],
 }
-const WORDMARK = 'CORIDIS-AGENT'
+const WORDMARK = 'ZZ-HARMNESS'
 
 /** Clamp the requested viewport and derive the centered frame width. */
 function frameMetrics(viewport: Viewport): { cols: number; rows: number; width: number; leftPad: number } {
@@ -272,9 +275,10 @@ function bannerRows(content: number, phase: number | null): Row[] {
   let gap = 0
   if (content >= 77) gap = 2
   else if (content >= 64) gap = 1
-  if (content < 13 * 4 + 12 * gap) return [letterspacedWordmark(content)]
-
   const glyphs = [...WORDMARK].map(ch => FONT[ch] ?? FONT['-']!)
+  if (content < WORDMARK.length * 4 + (WORDMARK.length - 1) * gap) {
+    return [letterspacedWordmark(content)]
+  }
   const words: string[][] = glyphs[0]!.map(() => [])
   for (const glyph of glyphs) {
     for (let line = 0; line < glyph.length; line++) words[line]!.push(glyph[line]!)
@@ -314,13 +318,13 @@ function litInk(ratio: number, pos: number, phase: number | null): string {
 }
 
 function letterspacedWordmark(content: number): Row {
-  const text = clipText('C O R I D I S - A G E N T', content)
+  const text = clipText([...WORDMARK].join(' '), content)
   return center({ plain: text, styled: `${t.goldLight}${text}${RESET}` }, content)
 }
 
 function subtitleRow(content: number): Row {
   const leftPlain = '◆ Concise Guide'
-  const rightPlain = 'CORIDIS v0.1.0 · built on deepseek-harness'
+  const rightPlain = 'ZZ-HARMNESS v0.1.0 · built on deepseek-harness'
   let plain = leftPlain
   let styled = `${t.gold}◆ ${t.goldLight}Concise Guide${RESET}`
   const gap = content - displayWidth(leftPlain) - displayWidth(rightPlain)
@@ -564,7 +568,9 @@ function pickerStatus(view: ViewState, width: number): string {
 }
 
 function chatTop(view: ViewState, width: number): string {
-  const brand = width >= 45 ? ' C O R I D I S ' : ' CORIDIS '
+  // The letterspaced mark needs a wide frame; below 70 columns the unspaced
+  // name still leaves room for the profile/model meta.
+  const brand = width >= 70 ? ' Z Z - H A R M N E S S ' : ' ZZ-HARMNESS '
   let meta = `profile ${view.profile} · model ${view.sourceLabel}`
   const base = 2 + displayWidth(brand) + 2
   if (base + displayWidth(meta) + 2 > width) meta = `profile ${view.profile}`
@@ -590,7 +596,10 @@ export function historyLines(view: ViewState, width: number): Row[] {
   }
   const assistantLabel = (): void => {
     if (assistantTurn) return
-    push('◆ C O R I D I S', `${t.goldLight}◆ C O R I D I S${RESET}`)
+    // The letterspaced mark is decorative; narrow frames use the plain name so
+    // the label never exceeds the content width.
+    const label = width >= 45 ? 'Z Z - H A R M N E S S' : 'ZZ-HARMNESS'
+    push(`◆ ${label}`, `${t.goldLight}◆ ${label}${RESET}`)
     assistantTurn = true
   }
 

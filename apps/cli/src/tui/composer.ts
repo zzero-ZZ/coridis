@@ -3,7 +3,7 @@
  * the snapshot shape used by undo/redo. Everything is pure so the key
  * handling in `app.ts` and the drawing in `render.ts` agree on what a
  * selection covers, and tests can exercise the logic without a terminal.
- * @module @coridis/cli/tui/composer
+ * @module @zz-harmness/cli/tui/composer
  */
 
 import { displayWidth } from './text.ts'

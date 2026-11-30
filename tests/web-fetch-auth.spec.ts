@@ -16,8 +16,8 @@ import {
   HttpFetchProvider,
   readCookie,
   writeCookie,
-} from '@coridis/web/fetch/http'
-import type { Config } from '@coridis/web/fetch/http'
+} from '@zz-harmness/web/fetch/http'
+import type { Config } from '@zz-harmness/web/fetch/http'
 
 interface Seen {
   cookie?: string
@@ -60,7 +60,7 @@ async function startServer(): Promise<{
 }
 
 async function makeHome(t: { after: (fn: () => Promise<void>) => void }): Promise<string> {
-  const home = await mkdtemp(join(tmpdir(), 'coridis-fetch-auth-'))
+  const home = await mkdtemp(join(tmpdir(), 'zz-harmness-fetch-auth-'))
   t.after(() => rm(home, { recursive: true, force: true }))
   return home
 }

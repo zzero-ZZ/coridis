@@ -1,10 +1,10 @@
 # AGENTS.md
 
-本文件是 coridis 仓库的协作约定。开始改动前先读它。
+本文件是 zz-harmness 仓库的协作约定。开始改动前先读它。
 
 ## 项目
 
-coridis 是参考 deepseek-harness 架构风格、基于 Cordis 插件体系的最小 agent harness。
+zz-harmness 是参考 deepseek-harness 架构风格、基于 Cordis 插件体系的最小 agent harness。
 当前以骨架为主：未实现的函数统一用 `notImplemented()` 显式抛错。
 
 ## 沟通
@@ -22,7 +22,7 @@ coridis 是参考 deepseek-harness 架构风格、基于 Cordis 插件体系的�
 
 - 一切都是 Cordis 插件：`name` / `inject` / `Config` + `ConfigSchema` / `apply(ctx, config)`。
 - 注册即副作用，统一放进 `ctx.effect()`。
-- 消费者只依赖接缝包（`@coridis/core/llm`、`@coridis/web` 等），不 import 具体提供者。
+- 消费者只依赖接缝包（`@zz-harmness/core/llm`、`@zz-harmness/web` 等），不 import 具体提供者。
 - 未实现的函数统一 `throw notImplemented('...')`，信息里带上足以定位的参数。
 - ESM + NodeNext（`target: ES2024`）；相对导入带 `.ts` 扩展名；严格模式；类型导入用 `import type`。
 

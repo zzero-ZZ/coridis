@@ -1,12 +1,12 @@
 /**
- * `coridis auth <host>`: keep a pasted Cookie header for one site so the HTTP
+ * `zz-harmness auth <host>`: keep a pasted Cookie header for one site so the HTTP
  * fetch provider can read pages behind a login.
  *
  * It deliberately stops at "store what the user pasted": no account/password
  * POST, no browser automation. The user logs in with their own browser, copies
  * the Cookie header from devtools, and the value only ever travels back to the
  * same host name.
- * @module @coridis/cli/auth
+ * @module @zz-harmness/cli/auth
  */
 
 import { homedir } from 'node:os'
@@ -14,24 +14,24 @@ import { join } from 'node:path'
 import { stdin, stdout } from 'node:process'
 import { createInterface } from 'node:readline/promises'
 import { Writable } from 'node:stream'
-import { readCookie, writeCookie } from '@coridis/web/fetch/http'
+import { readCookie, writeCookie } from '@zz-harmness/web/fetch/http'
 
-const AUTH_USAGE = `用法: coridis auth <host> [--home <dir>]
+const AUTH_USAGE = `用法: zz-harmness auth <host> [--home <dir>]
 
   保存某个站点的 Cookie，供 web_fetch 读取需要登录的页面。
   先在浏览器里自行登录，再从开发者工具复制请求头里的 Cookie 值。
 
-  --home <dir>   覆盖 coridis home 目录（默认 ~/.coridis）
+  --home <dir>   覆盖 zz-harmness home 目录（默认 ~/.zz-harmness）
   -h, --help     显示本帮助并退出
 `
 
 /**
  * Directory holding one `<host>.json` per authorized site.
- * @param home - explicit home override; absent means `$CORIDIS_HOME` or `~/.coridis`.
+ * @param home - explicit home override; absent means `$ZZ_HARMNESS_HOME` or `~/.zz-harmness`.
  */
 export function authDirectory(home?: string): string {
-  const override = process.env.CORIDIS_HOME
-  const base = home ?? (override !== undefined && override !== '' ? override : join(homedir(), '.coridis'))
+  const override = process.env.ZZ_HARMNESS_HOME
+  const base = home ?? (override !== undefined && override !== '' ? override : join(homedir(), '.zz-harmness'))
   return join(base, 'auth')
 }
 

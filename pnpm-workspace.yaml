@@ -6,7 +6,7 @@ packages:
   - 'apps/*'
 
 # Workspace packages depend on each other with "*"; link them locally instead
-# of resolving @coridis/* from the registry.
+# of resolving @zz-harmness/* from the registry.
 linkWorkspacePackages: true
 
 # tsx needs esbuild's postinstall to fetch its platform binary.

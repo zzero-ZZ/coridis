@@ -5,7 +5,7 @@
  *
  * Output is never a raw `#RRGGBB`: every color is converted to ANSI truecolor
  * when the terminal supports it, otherwise to the nearest xterm-256 index.
- * @module @coridis/cli/tui/theme
+ * @module @zz-harmness/cli/tui/theme
  */
 
 /** Brand palette, exactly as drawn in the style sheet. */

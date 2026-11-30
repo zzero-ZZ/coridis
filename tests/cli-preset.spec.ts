@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { after, before } from 'node:test'
 import { Context } from 'cordis'
-import WebRuntime from '@coridis/web'
+import WebRuntime from '@zz-harmness/web'
 import type {
   WebFetchProvider,
   WebFetchRequest,
@@ -21,24 +21,24 @@ import type {
   WebSearchRequest,
   WebSearchResult,
   WebSearchSource,
-} from '@coridis/web'
+} from '@zz-harmness/web'
 import { createLlmChatSource } from '../apps/cli/src/tui/chat.ts'
 import type { ChatEvent, ChatSource } from '../apps/cli/src/tui/chat.ts'
 import { runConsoleCommand } from '../apps/cli/src/tui/console.ts'
 import type { ConsoleHost, RestoredSession } from '../apps/cli/src/tui/console.ts'
-import { listPresets, loadPreset } from '@coridis/core/preset'
+import { listPresets, loadPreset } from '@zz-harmness/core/preset'
 import { saveSession } from '../apps/cli/src/tui/sessions.ts'
 
-const KEY_ENV = 'CORIDIS_TEST_PRESET_KEY'
+const KEY_ENV = 'ZZ_HARMNESS_TEST_PRESET_KEY'
 process.env[KEY_ENV] = 'test-key'
 
 let home = ''
 before(async () => {
-  home = await mkdtemp(join(tmpdir(), 'coridis-preset-'))
-  process.env.CORIDIS_HOME = home
+  home = await mkdtemp(join(tmpdir(), 'zz-harmness-preset-'))
+  process.env.ZZ_HARMNESS_HOME = home
 })
 after(async () => {
-  delete process.env.CORIDIS_HOME
+  delete process.env.ZZ_HARMNESS_HOME
   await rm(home, { recursive: true, force: true })
 })
 

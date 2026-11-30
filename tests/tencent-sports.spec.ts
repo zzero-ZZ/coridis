@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { Context } from 'cordis'
-import WebRuntime from '@coridis/web'
-import * as HttpFetchPlugin from '@coridis/web/fetch/http'
+import WebRuntime from '@zz-harmness/web'
+import * as HttpFetchPlugin from '@zz-harmness/web/fetch/http'
 import TurndownService from 'turndown'
 
 // A static Tencent News sports article. Tencent returns 501 to non-browser
@@ -45,7 +45,7 @@ test('fetch a Tencent Sports article through ctx.web', async (t) => {
   assert.ok(headline, 'expected a markdown headline')
 
   // Keep the artifact pair out of the repository; this test only inspects it.
-  const outputDir = await mkdtemp(join(tmpdir(), 'coridis-tencent-'))
+  const outputDir = await mkdtemp(join(tmpdir(), 'zz-harmness-tencent-'))
   t.after(() => rm(outputDir, { recursive: true, force: true }))
 
   const name = safeFileName(articleUrl)

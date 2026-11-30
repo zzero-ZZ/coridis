@@ -8,16 +8,16 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Context } from 'cordis'
-import WebRuntime from '@coridis/web'
-import * as ChainPlugin from '@coridis/web/search/fallback'
+import WebRuntime from '@zz-harmness/web'
+import * as ChainPlugin from '@zz-harmness/web/search/fallback'
 import {
   ConfigSchema,
   SerperSearchProvider,
   mapSerperResults,
-} from '@coridis/web/search/serper'
-import type { Config } from '@coridis/web/search/serper'
+} from '@zz-harmness/web/search/serper'
+import type { Config } from '@zz-harmness/web/search/serper'
 
-const KEY_ENV = 'CORIDIS_TEST_SERPER_KEY'
+const KEY_ENV = 'ZZ_HARMNESS_TEST_SERPER_KEY'
 
 function provider(overrides: Config = {}): SerperSearchProvider {
   return new SerperSearchProvider(ConfigSchema({

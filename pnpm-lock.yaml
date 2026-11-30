@@ -56,19 +56,19 @@ importers:
 
   apps/cli:
     dependencies:
-      '@coridis/app-boot':
+      '@zz-harmness/app-boot':
         specifier: '*'
         version: link:../../packages/boot/app-boot
-      '@coridis/core':
+      '@zz-harmness/core':
         specifier: '*'
         version: link:../../packages/core
-      '@coridis/providers':
+      '@zz-harmness/providers':
         specifier: '*'
         version: link:../../packages/plugins/providers
-      '@coridis/util':
+      '@zz-harmness/util':
         specifier: '*'
         version: link:../../packages/utils
-      '@coridis/web':
+      '@zz-harmness/web':
         specifier: '*'
         version: link:../../packages/plugins/web
       cordis:
@@ -80,7 +80,7 @@ importers:
 
   packages/boot/app-boot:
     dependencies:
-      '@coridis/util':
+      '@zz-harmness/util':
         specifier: '*'
         version: link:../../utils
       cordis:
@@ -92,7 +92,7 @@ importers:
 
   packages/core:
     dependencies:
-      '@coridis/util':
+      '@zz-harmness/util':
         specifier: '*'
         version: link:../utils
       cordis:
@@ -104,7 +104,7 @@ importers:
 
   packages/plugins/providers:
     dependencies:
-      '@coridis/core':
+      '@zz-harmness/core':
         specifier: '*'
         version: link:../../core
       cordis:
@@ -116,10 +116,10 @@ importers:
 
   packages/plugins/web:
     dependencies:
-      '@coridis/core':
+      '@zz-harmness/core':
         specifier: '*'
         version: link:../../core
-      '@coridis/util':
+      '@zz-harmness/util':
         specifier: '*'
         version: link:../../utils
       cordis:
