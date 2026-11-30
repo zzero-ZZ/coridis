@@ -56,6 +56,8 @@ export interface ViewState {
   turns: number
   /** Active agent preset name, shown in the header bar. */
   presetName: string
+  /** Search strategy, shown next to the preset when fusion is on. */
+  searchMode?: 'fallback' | 'fusion'
   /** Saved conversations available in the picker; shown in the header bar. */
   savedSessions: number
   /** Rows the picker shows when `screen` is `picker`; empty otherwise. */
@@ -467,7 +469,7 @@ function headerBar(view: ViewState, width: number): string {
   const model = headerModel(view.savedSessions, width)
   const clock = new Date()
   const time = `${String(clock.getHours()).padStart(2, '0')}:${String(clock.getMinutes()).padStart(2, '0')}`
-  const preset = `preset ${view.presetName}`
+  const preset = `preset ${view.presetName}${view.searchMode === 'fusion' ? ' · 融合' : ''}`
   // The left block is the session label plus, when it fits, the new-topic
   // label. The model decides which pieces narrow frames can keep, and the hit
   // tests resolve against the same model.

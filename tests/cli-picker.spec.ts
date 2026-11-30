@@ -134,6 +134,37 @@ test('header renders the session count, preset, and current time', () => {
   app.stop()
 })
 
+test('Ctrl+F toggles search mode and the header marks fusion', async () => {
+  let mode: 'fallback' | 'fusion' = 'fallback'
+  const toggling: ChatSource = {
+    label: 'test-model',
+    preset: 'default',
+    get searchMode() {
+      return mode
+    },
+    setSearchMode(next) {
+      mode = next
+      return mode
+    },
+    async *stream() {
+      yield { type: 'done' as const }
+    },
+  }
+  const app = makeTui(['切换'], toggling)
+
+  await press(app, '\x06')  // Ctrl+F
+  assert.equal(mode, 'fusion')
+  assert.equal(app.viewState().searchMode, 'fusion')
+  const fusionHeader = plain(renderFrame(app.viewState(), { cols: 80, rows: 24 })[0]!)
+  assert.match(fusionHeader, /preset default · 融合/)
+
+  await press(app, '\x06')
+  assert.equal(mode, 'fallback')
+  const fallbackHeader = plain(renderFrame(app.viewState(), { cols: 80, rows: 24 })[0]!)
+  assert.doesNotMatch(fallbackHeader, /融合/)
+  app.stop()
+})
+
 test('header label occupies the columns the hit test expects', () => {
   for (const cols of [60, 80, 100, 140]) {
     const left = frameLeftPad(cols)

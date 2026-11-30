@@ -169,6 +169,11 @@ export class WebRuntime extends Service {
     return this.registerProvider(this.searchProviders, provider)
   }
 
+  /** A registered search provider by id, for runtime control and diagnostics. */
+  getSearchProvider(id: string): WebSearchProvider | undefined {
+    return this.searchProviders.get(id)
+  }
+
   /** Register a fetch provider. @returns its disposer. */
   registerFetchProvider(provider: WebFetchProvider): () => void {
     return this.registerProvider(this.fetchProviders, provider)

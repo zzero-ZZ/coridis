@@ -21,6 +21,8 @@ import {
   DEFAULT_MODEL,
   createSharedStack,
   openPreset,
+  searchModeOf as searchModeOfStack,
+  setSearchMode as setSearchModeOnStack,
   switchPreset,
 } from '../boot.ts'
 import type { ActivePreset, PresetStack } from '../boot.ts'
@@ -61,6 +63,10 @@ export interface ChatSource {
   readonly tools?: readonly string[] | undefined
   /** Active preset, absent for sources that do not compose tools. */
   readonly preset?: string
+  /** Current search strategy, when the source owns a switchable web stack. */
+  readonly searchMode?: 'fallback' | 'fusion'
+  /** Switch the search strategy; returns what was applied, if anything. */
+  setSearchMode?(mode: 'fallback' | 'fusion'): 'fallback' | 'fusion' | undefined
   /** Rebuild the tool composition; the transcript is the caller's business. */
   setPreset?(name: string): Promise<PresetSwitch>
   /**
@@ -185,6 +191,10 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
         timeoutMs,
       })
 
+  // A runtime toggle survives preset switches: each preset mounts its own web
+  // stack, so the chosen strategy is re-applied to the new one.
+  let searchModeOverride: 'fallback' | 'fusion' | undefined
+
   return {
     label: model,
     // Absent when there is no web registry at all (no credential); empty when
@@ -195,9 +205,18 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
     get preset() {
       return active.preset.name
     },
+    get searchMode() {
+      return searchModeOfStack(active.stack.web) ?? 'fallback'
+    },
+    setSearchMode(mode) {
+      const applied = setSearchModeOnStack(active.stack.web, mode)
+      if (applied !== undefined) searchModeOverride = applied
+      return applied
+    },
     async setPreset(name: string): Promise<PresetSwitch> {
       const { next, problem } = await switchPreset(active, shared, name)
       active = next
+      if (searchModeOverride !== undefined) setSearchModeOnStack(next.stack.web, searchModeOverride)
       return {
         name: next.preset.name,
         tools: next.tools.map(tool => tool.name),

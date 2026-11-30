@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { WebSearchProvider, WebSearchSource } from '@coridis/web'
-import { ConfigSchema } from '@coridis/web/search/fallback'
+import { ConfigSchema, SwitchableSearchProvider } from '@coridis/web/search/fallback'
 import { FusionSearchProvider } from '@coridis/web/search/fusion'
 
 const QUIET = (): void => {}
@@ -233,4 +233,22 @@ test('config defaults to fallback and fills the fusion tuning', () => {
 
   const fusion = ConfigSchema({ mode: 'fusion' }) as unknown as { mode: string }
   assert.equal(fusion.mode, 'fusion')
+})
+
+test('the switchable provider starts in fallback and toggles at runtime', async () => {
+  const calls: string[] = []
+  const switchable = new SwitchableSearchProvider([
+    fake('tavily', [{ title: '今晚中超比分', url: 'https://a.example/1' }], calls),
+    fake('bing', [{ title: '中超直播', url: 'https://b.example/1' }], calls),
+  ], { mode: 'fallback', logger: QUIET })
+
+  assert.equal(switchable.searchMode, 'fallback')
+  await switchable.search({ queries: ['今晚中超比分'] })
+  assert.deepEqual(calls, ['tavily'], 'fallback returns at the first relevant batch')
+
+  calls.length = 0
+  assert.equal(switchable.setSearchMode('fusion'), 'fusion')
+  assert.equal(switchable.searchMode, 'fusion')
+  await switchable.search({ queries: ['今晚中超比分'] })
+  assert.deepEqual(calls, ['tavily', 'bing'], 'fusion queries every backend')
 })

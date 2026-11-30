@@ -78,10 +78,7 @@ export function llmCredentialsPresent(apiKeyEnv: string = DEFAULT_KEY_ENV): bool
 export async function createWebContext(order: readonly string[]): Promise<Context> {
   const mode = process.env[SEARCH_MODE_ENV] === 'fusion' ? 'fusion' : 'fallback'
   const ctx = new Context()
-  await ctx.plugin(WebRuntime, {
-    searchProvider: mode === 'fusion' ? 'fusion' : 'chain',
-    fetchProvider: 'http',
-  })
+  await ctx.plugin(WebRuntime, { searchProvider: 'chain', fetchProvider: 'http' })
   await ctx.plugin(HttpFetchPlugin, {
     timeoutMs: 30_000,
     maxBytes: 1_000_000,
@@ -90,6 +87,25 @@ export async function createWebContext(order: readonly string[]): Promise<Contex
   })
   await ctx.plugin(ChainPlugin, { order: [...order], providers: {}, mode })
   return ctx
+}
+
+/** The mode-aware search chain mounted by {@link createWebContext}. */
+function searchSwitch(web: Context | undefined): ChainPlugin.SwitchableSearchProvider | undefined {
+  const provider = web?.web.getSearchProvider('chain')
+  return provider instanceof ChainPlugin.SwitchableSearchProvider ? provider : undefined
+}
+
+/** Current search strategy of a mounted web stack, when it has one. */
+export function searchModeOf(web: Context | undefined): ChainPlugin.SearchMode | undefined {
+  return searchSwitch(web)?.searchMode
+}
+
+/** Switch the search strategy; returns what was applied, if anything. */
+export function setSearchMode(
+  web: Context | undefined,
+  mode: ChainPlugin.SearchMode,
+): ChainPlugin.SearchMode | undefined {
+  return searchSwitch(web)?.setSearchMode(mode)
 }
 
 /** The two web tools bound to one web context, keyed by tool name. */

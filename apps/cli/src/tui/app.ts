@@ -71,6 +71,7 @@ const HELP = [
   '点击顶部「会话」或按 Ctrl+G  选择历史会话',
   '会话列表里按 d 两次删除选中会话（Esc 取消）',
   '点击顶部「＋新话题」或按 Ctrl+N  开新话题（保留当前 preset）',
+  'Ctrl+F  切换搜索模式（顺序降级 / 并行融合）',
   '↑ ↓ 翻阅输入历史',
   'Ctrl+Z 撤销 · Ctrl+Y 重做 · Ctrl+A 全选（输入框为空时全选对话）',
   'Ctrl+←/→ 按词移动 · Shift+←/→/Home/End 扩展输入选区',
@@ -612,6 +613,33 @@ export class Tui {
   }
 
   /**
+   * Flip the search strategy without rebuilding the web stack. A search
+   * already in flight keeps the strategy it started with; the next tool call
+   * reads the new mode.
+   */
+  private toggleSearchMode(): void {
+    if (this.source.setSearchMode === undefined) {
+      this.blocks.push({ kind: 'notice', text: '当前没有可切换的搜索栈（缺少搜索凭据或未挂载 web 工具）。' })
+      this.render()
+      return
+    }
+    const next = (this.source.searchMode ?? 'fallback') === 'fusion' ? 'fallback' : 'fusion'
+    const applied = this.source.setSearchMode(next)
+    if (applied === undefined) {
+      this.blocks.push({ kind: 'notice', text: '搜索模式切换失败：当前没有可用的搜索栈。' })
+      this.render()
+      return
+    }
+    this.blocks.push({
+      kind: 'notice',
+      text: applied === 'fusion'
+        ? '搜索模式已切到融合：下一次搜索会并行查询所有可用后端。'
+        : '搜索模式已切回顺序降级：下一次搜索按顺序尝试后端。',
+    })
+    this.render()
+  }
+
+  /**
    * Keep readline from also turning the bytes we just consumed into keypress
    * events. The listener runs before readline's parser for the same chunk, so
    * a microtask reset is enough for complete chunks; an open paste or an
@@ -746,6 +774,12 @@ export class Tui {
     // no conflict with readline's history: ↑/↓ are the history bindings here.
     if (key.ctrl && key.name === 'n') {
       this.startNewTopic()
+      return
+    }
+    // Ctrl+F toggles the search strategy for subsequent searches. The web
+    // tools resolve `ctx.web.search` per call, so no stack rebuild is needed.
+    if (key.ctrl && key.name === 'f') {
+      this.toggleSearchMode()
       return
     }
 
@@ -1672,6 +1706,7 @@ export class Tui {
       date: this.date,
       turns: this.turns,
       presetName: this.source.preset ?? DEFAULT_PRESET_NAME,
+      searchMode: this.source.searchMode ?? 'fallback',
       savedSessions: this.savedSessions.length,
       pickerRows: pageRows,
       pickerTitle: picker === null

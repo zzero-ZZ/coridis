@@ -156,6 +156,65 @@ export class ChainSearchProvider implements WebSearchProvider {
   }
 }
 
+/**
+ * Keep the seam's provider id stable (`chain`) while switching strategies at
+ * runtime. The CLI binds its tools to this provider once; flipping the mode
+ * changes the next search without rebuilding the web context or tool stack.
+ */
+export class SwitchableSearchProvider implements WebSearchProvider {
+  readonly id = 'chain'
+
+  private mode: SearchMode
+  private readonly fallback: ChainSearchProvider
+  private readonly fusion: FusionSearchProvider
+  private readonly logger: (message: string) => void
+
+  /**
+   * @param children - providers shared by both strategies.
+   * @param config - initial mode, fusion tuning, and the log sink.
+   */
+  constructor(
+    children: WebSearchProvider[],
+    config: {
+      mode?: SearchMode
+      fusion?: FusionConfig
+      logger?: (message: string) => void
+    } = {},
+  ) {
+    this.mode = config.mode ?? 'fallback'
+    this.logger = config.logger ?? (message => { console.debug(message) })
+    this.fallback = new ChainSearchProvider(children, this.logger)
+    this.fusion = new FusionSearchProvider(children, {
+      ...(config.fusion ?? {}),
+      logger: this.logger,
+    })
+  }
+
+  available(): boolean {
+    return this.fallback.available()
+  }
+
+  /** Strategy used by the next search. */
+  get searchMode(): SearchMode {
+    return this.mode
+  }
+
+  /** Switch strategies for subsequent calls; an in-flight search is unaffected. */
+  setSearchMode(mode: SearchMode): SearchMode {
+    if (mode !== this.mode) {
+      this.mode = mode
+      this.logger(`[web-search-chain] mode -> ${mode}`)
+    }
+    return this.mode
+  }
+
+  async search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult> {
+    return this.mode === 'fusion'
+      ? this.fusion.search(request, signal)
+      : this.fallback.search(request, signal)
+  }
+}
+
 /** Shape shared by every child provider's config. */
 type Overrides = { timeoutMs?: number; baseURL?: string }
 type ProviderFactory = (overrides: Overrides) => WebSearchProvider
@@ -207,9 +266,11 @@ export function apply(ctx: Context, config: Config): void {
     children.push(factory(resolved.providers[id] ?? {}))
   }
 
-  const provider = resolved.mode === 'fusion'
-    ? new FusionSearchProvider(children, { ...resolved.fusion, logger })
-    : new ChainSearchProvider(children, logger)
+  const provider = new SwitchableSearchProvider(children, {
+    mode: resolved.mode,
+    fusion: resolved.fusion,
+    logger,
+  })
   ctx.effect(() => ctx.web.registerSearchProvider(provider), 'web-search-chain.registerSearchProvider()')
 }
 
