@@ -9,6 +9,7 @@ import { Context } from 'cordis'
 import { HarnessError } from '@coridis/util'
 import { createWebFetchTool, createWebSearchTool } from '@coridis/web/tools'
 import type { Config as ToolWebConfig } from '@coridis/web/tools'
+import { normalizeSites } from '@coridis/web/search/shared'
 import WebRuntime from '@coridis/web'
 import * as HttpFetchPlugin from '@coridis/web/fetch/http'
 import * as ChainPlugin from '@coridis/web/search/fallback'
@@ -43,6 +44,13 @@ export const BROWSER_USER_AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/5
 export const SEARCH_MODE_ENV = 'CORIDIS_SEARCH_MODE'
 
 /**
+ * Optional host allowlist for the model's web tools. Comma- or
+ * whitespace-separated hosts; unset or empty leaves the web unrestricted.
+ * Read when the tool stack is built, which is after `.env` has been loaded.
+ */
+export const SEARCH_SITES_ENV = 'CORIDIS_SEARCH_SITES'
+
+/**
  * Sources kept after the providers are merged. Wider than a single backend's
  * top eight so both news rows and community rows survive the cut; the model
  * still only reads the handful it fetches.
@@ -51,12 +59,29 @@ const DEFAULT_SEARCH_RESULTS = 12
 /** Per-page ceiling handed to the fetch tool; keeps a page from flooding context. */
 const DEFAULT_FETCH_BYTES = 200_000
 
-/** Bounds shared by both web tools. */
+/** Bounds shared by both web tools; `sites: []` means unrestricted. */
 export const WEB_TOOL_CONFIG: Required<ToolWebConfig> = {
   search: true,
   fetch: true,
   searchMaxResults: DEFAULT_SEARCH_RESULTS,
   fetchMaxBytes: DEFAULT_FETCH_BYTES,
+  sites: [],
+}
+
+/** The host allowlist configured for this process, normalized for display. */
+export function searchSites(): string[] {
+  const raw = process.env[SEARCH_SITES_ENV]
+  if (raw === undefined || raw.trim() === '') return []
+  return normalizeSites(raw.split(/[,\s]+/))
+}
+
+/**
+ * Tool bounds for a model-facing stack. Unlike {@link WEB_TOOL_CONFIG}, this
+ * picks up `CORIDIS_SEARCH_SITES` at call time, so `.env` is honored; the
+ * manual `/fetch` path deliberately keeps using the unrestricted constant.
+ */
+export function webToolConfig(): Required<ToolWebConfig> {
+  return { ...WEB_TOOL_CONFIG, sites: searchSites() }
 }
 
 /** Whether the configured credential is present, so callers can fall back. */
@@ -109,13 +134,16 @@ export function setSearchMode(
 }
 
 /** The two web tools bound to one web context, keyed by tool name. */
-export function createTools(web: Context): Map<string, ToolDefinition> {
+export function createTools(
+  web: Context,
+  config: Required<ToolWebConfig> = webToolConfig(),
+): Map<string, ToolDefinition> {
   const available = new Map<string, ToolDefinition>()
   for (const tool of [
     // Local presentation keeps the status line's wording here; tool-web keeps
     // owning the model contract.
-    withCliPresentation(createWebSearchTool(web, WEB_TOOL_CONFIG)),
-    withCliPresentation(createWebFetchTool(web, WEB_TOOL_CONFIG)),
+    withCliPresentation(createWebSearchTool(web, config)),
+    withCliPresentation(createWebFetchTool(web, config)),
   ]) {
     available.set(tool.name, tool)
   }
@@ -317,7 +345,9 @@ export async function switchPreset(
 /**
  * Fetch one URL on the user's behalf, without involving the model. It runs the
  * same `web_fetch` tool body as a model call, so the page lands in the same
- * `output/<date>/` folder and `index.jsonl` as any other read.
+ * `output/<date>/` folder and `index.jsonl` as any other read. The site scope
+ * is deliberately not applied: the user typed the URL, so `/fetch` stays
+ * unrestricted even when the model's tools are scoped.
  */
 export async function crawlPage(url: string, signal: AbortSignal): Promise<ToolOutcome> {
   const { executeTool } = await import('./tui/chat.ts')

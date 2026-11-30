@@ -9,8 +9,9 @@ import type { Context } from 'cordis'
 import z from 'schemastery'
 import type {} from '@coridis/core/system-prompt'
 import type { ToolDefinition, ToolRunContext } from '@coridis/core/tools'
-import { htmlToText, truncate } from './index.ts'
-import type { FreshnessWindow, WebFetchResult } from './index.ts'
+import { WebError, htmlToText, truncate } from './index.ts'
+import type { FreshnessWindow, WebFetchResult, WebSearchSource } from './index.ts'
+import { hostAllowed, normalizeSites, stripSiteOperators } from './web-search/shared.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'tool-web'
@@ -28,6 +29,12 @@ export interface Config {
   searchMaxResults?: number
   /** Cap on body bytes returned by one fetch. */
   fetchMaxBytes?: number
+  /**
+   * Host allowlist applied to both tools. When non-empty, search rewrites its
+   * queries with `site:` constraints and drops hits outside these hosts, and
+   * fetch refuses URLs outside them. Empty leaves the web unrestricted.
+   */
+  sites?: string[]
 }
 
 export const ConfigSchema = z.object({
@@ -35,6 +42,7 @@ export const ConfigSchema = z.object({
   fetch: z.boolean().default(true),
   searchMaxResults: z.number().default(8),
   fetchMaxBytes: z.number().default(200_000),
+  sites: z.array(z.string()).default([]),
 })
 
 /** A tool declaration minus `execute`, which needs plugin-local state. */
@@ -152,18 +160,33 @@ export const webFetchToolSpec: ToolSpec = {
  * @param config - resolved plugin config.
  */
 export function createWebSearchTool(ctx: Context, config: Required<Config>): ToolDefinition {
+  const sites = normalizeSites(config.sites)
   return {
     ...webSearchToolSpec,
+    ...(sites.length === 0
+      ? {}
+      : { description: `${webSearchToolSpec.description} Results are restricted to: ${sites.join(', ')}.` }),
     async execute(args: unknown, exec: ToolRunContext) {
       const { queries, maxResults, freshness } = parseSearchArgs(args, config)
       // Provider errors (WebError included) are left for the executor to
       // report; wrapping them here would hide the provider's code.
-      const result = await ctx.web.search(
-        { queries, maxResults, ...(freshness === undefined ? {} : { freshness }) },
-        exec.signal,
-      )
+      const result = await ctx.web.search({
+        queries: sites.length === 0 ? queries : queries.map(query => scopeQuery(query, sites)),
+        maxResults,
+        ...(freshness === undefined ? {} : { freshness }),
+        ...(sites.length === 0 ? {} : { sites }),
+      }, exec.signal)
+      // Providers behind the seam are not required to honor `sites`; the tool
+      // is the last line of defense and drops anything off-scope itself.
+      const sources = filterSources(result.sources, sites)
+      if (sites.length > 0 && result.sources.length > 0 && sources.length === 0) {
+        throw new WebError(
+          `no search sources within allowed sites: ${sites.join(', ')}`,
+          'WEB_SEARCH_SCOPE_EMPTY',
+        )
+      }
       return {
-        results: result.sources.slice(0, maxResults).map(source => ({
+        results: sources.slice(0, maxResults).map(source => ({
           title: source.title,
           url: source.url,
           // Carried for `render` only: the output schema stays unchanged, but
@@ -183,14 +206,43 @@ export function createWebSearchTool(ctx: Context, config: Required<Config>): Too
  * @param config - resolved plugin config.
  */
 export function createWebFetchTool(ctx: Context, config: Required<Config>): ToolDefinition {
+  const sites = normalizeSites(config.sites)
   return {
     ...webFetchToolSpec,
+    ...(sites.length === 0
+      ? {}
+      : { description: `${webFetchToolSpec.description} Only URLs on these sites are allowed: ${sites.join(', ')}.` }),
     async execute(args: unknown, exec: ToolRunContext) {
       const { url, maxBytes } = parseFetchArgs(args, config)
+      if (!hostAllowed(url, sites)) {
+        throw new Error(
+          `blocked by site scope: ${new URL(url).hostname} is not in ${sites.join(', ')}`,
+        )
+      }
       const result = await ctx.web.fetch({ url, maxBytes }, exec.signal)
       return { content: withFetchNotice(result, maxBytes) }
     },
   }
+}
+
+/**
+ * Append the allowlist to a query as a `site:` group. Operators the model
+ * supplied are removed first: the configured scope, not the model's guess,
+ * decides which hosts may answer.
+ */
+function scopeQuery(query: string, sites: readonly string[]): string {
+  const group = sites.map(site => `site:${site}`).join(' OR ')
+  const base = stripSiteOperators(query)
+  return base === '' ? `(${group})` : `${base} (${group})`
+}
+
+/** Keep only sources on the allowed hosts; a no-op without a scope. */
+function filterSources(
+  sources: readonly WebSearchSource[],
+  sites: readonly string[],
+): readonly WebSearchSource[] {
+  if (sites.length === 0) return sources
+  return sources.filter(source => hostAllowed(source.url, sites))
 }
 
 interface SearchArgs {

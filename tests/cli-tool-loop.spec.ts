@@ -63,6 +63,7 @@ const TOOL_CONFIG: Required<ToolWebConfig> = {
   fetch: true,
   searchMaxResults: 8,
   fetchMaxBytes: 200_000,
+  sites: [],
 }
 
 class FakeSearchProvider implements WebSearchProvider {

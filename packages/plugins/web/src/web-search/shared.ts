@@ -51,13 +51,38 @@ const STOP_WORDS = new Set([
   'your', 'we', 'our', 'they', 'their', 'i', 's', 're',
 ])
 
+/** Query syntax that constrains the request rather than describing its topic. */
+const QUERY_OPERATORS = /-?\b(?:site|after|before|lang):[^\s()]+/gi
+const SITE_OPERATORS = /-?\b(?:site):[^\s()]+/gi
+
+function tidy(query: string): string {
+  return query.replace(/\s+/g, ' ').trim()
+}
+
+/**
+ * Drop every search operator from a query. Operators such as `site:taobao.com`
+ * are about where to look, not what to look for; leaving them in the relevance
+ * terms makes every hit on that host look on-topic.
+ */
+export function stripQueryOperators(query: string): string {
+  return tidy(query.replace(QUERY_OPERATORS, ' '))
+}
+
+/**
+ * Drop only `site:` constraints. The configured allowlist decides which hosts
+ * may answer, so a model-supplied `site:` must not narrow or contradict it.
+ */
+export function stripSiteOperators(query: string): string {
+  return tidy(query.replace(SITE_OPERATORS, ' '))
+}
+
 /**
  * Terms the relevance gate looks for: Chinese runs become 2-grams (the
  * smallest unit that still carries meaning without a segmenter), Latin words
  * drop single characters and stop words; at most 12 terms.
  */
 export function termsOf(query: string): string[] {
-  const text = query.toLowerCase()
+  const text = stripQueryOperators(query).toLowerCase()
   const terms: string[] = []
   for (const run of text.match(/[㐀-鿿豈-﫿]+/g) ?? []) {
     for (let index = 0; index + 2 <= run.length; index++) terms.push(run.slice(index, index + 2))
@@ -104,4 +129,64 @@ export function sourceRelevance(source: WebSearchSource, terms: readonly string[
     if (termMatches(text, term)) hits++
   }
   return hits / terms.length
+}
+
+/**
+ * Normalize a host allowlist. Entries may be bare hosts, `www.` hosts, URLs, or
+ * `*.host`; each is lowercased, reduced to its host, and deduplicated. An empty
+ * or unusable list means "no scope" rather than "block everything" — a typo in
+ * the environment variable must not silently disable web access.
+ */
+export function normalizeSites(sites: readonly string[] | undefined): string[] {
+  if (sites === undefined || sites.length === 0) return []
+  const normalized = new Set<string>()
+  for (const raw of sites) {
+    if (typeof raw !== 'string') continue
+    let value = raw.trim().toLowerCase()
+    if (value === '') continue
+    if (value.includes('://')) {
+      try {
+        value = new URL(value).hostname
+      } catch {
+        continue
+      }
+    } else {
+      value = value.split(/[/?#]/)[0] ?? ''
+    }
+    value = value
+      .replace(/^\*\./, '')
+      .replace(/^\.+/, '')
+      .replace(/^www\./, '')
+      .replace(/:\d+$/, '')
+      .replace(/\.+$/, '')
+    if (value === '' || !value.includes('.') || !/^[a-z0-9.-]+$/.test(value)) continue
+    normalized.add(value)
+  }
+  return [...normalized]
+}
+
+/**
+ * Whether a URL belongs to one of the allowed hosts. A site admits itself and
+ * every subdomain (`item.taobao.com` for `taobao.com`); a lookalike such as
+ * `evil-taobao.com` does not match. An empty allowlist admits everything;
+ * an unparseable URL never passes a configured one.
+ */
+export function hostAllowed(url: string, sites: readonly string[]): boolean {
+  if (sites.length === 0) return true
+  let host: string
+  try {
+    host = new URL(url).hostname.toLowerCase().replace(/\.+$/, '')
+  } catch {
+    return false
+  }
+  return sites.some(site => host === site || host.endsWith(`.${site}`))
+}
+
+/** Keep only the sources whose host passes {@link hostAllowed}. */
+export function filterBySites(
+  sources: readonly WebSearchSource[],
+  sites: readonly string[],
+): WebSearchSource[] {
+  if (sites.length === 0) return [...sources]
+  return sources.filter(source => hostAllowed(source.url, sites))
 }

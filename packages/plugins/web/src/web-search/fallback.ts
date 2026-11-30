@@ -31,7 +31,7 @@ import { ConfigSchema as SerperConfigSchema, SerperSearchProvider } from './serp
 import type { Config as SerperConfig } from './serper.ts'
 import { ConfigSchema as TavilyConfigSchema, TavilySearchProvider } from './tavily.ts'
 import type { Config as TavilyConfig } from './tavily.ts'
-import { clipForLog, dedupeByUrl, isRelevant, termsOf } from './shared.ts'
+import { clipForLog, dedupeByUrl, filterBySites, isRelevant, normalizeSites, termsOf } from './shared.ts'
 import { FusionSearchProvider } from './fusion.ts'
 import type { FusionConfig } from './fusion.ts'
 
@@ -85,11 +85,13 @@ export const ConfigSchema = z.object({
 /**
  * Query the children in order and return the first batch that is both non-empty
  * and relevant, deduplicated by canonical URL. A child that fails, comes back
- * empty, or answers off-topic is skipped with a one-line diagnostic; when every
- * child is off-topic the batch matching the most query terms is returned as
- * best-effort, and only when every child fails or returns nothing does the call
- * throw — so the tool loop keeps its error contract instead of reading a silent
- * empty list.
+ * empty, answers off-topic, or only returns hosts outside `request.sites` is
+ * skipped with a one-line diagnostic; when every child is off-topic the batch
+ * matching the most query terms is returned as best-effort, and only when every
+ * child fails or returns nothing does the call throw — so the tool loop keeps
+ * its error contract instead of reading a silent empty list. Out-of-scope
+ * sources never enter the best-effort pool: a scope miss is reported as
+ * `WEB_SEARCH_SCOPE_EMPTY`.
  */
 export class ChainSearchProvider implements WebSearchProvider {
   readonly id = 'chain'
@@ -109,16 +111,27 @@ export class ChainSearchProvider implements WebSearchProvider {
 
   async search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult> {
     const terms = termsOf(request.queries.join(' '))
+    const sites = normalizeSites(request.sites)
     let bestEffort: { id: string; sources: WebSearchSource[]; matched: number; truncated: boolean } | undefined
+    let scopeRejected = false
 
     for (const child of this.children) {
       if (!child.available()) continue
       const started = Date.now()
       try {
         const result = await child.search(request, signal)
-        const sources = dedupeByUrl(result.sources)
+        const deduped = dedupeByUrl(result.sources)
+        const sources = filterBySites(deduped, sites)
         if (sources.length === 0) {
-          this.logger(`[web-search-chain] ${child.id} empty in ${Date.now() - started}ms; trying next`)
+          if (deduped.length > 0) {
+            scopeRejected = true
+            this.logger(
+              `[web-search-chain] ${child.id} out-of-scope in ${Date.now() - started}ms`
+              + ` (0 of ${deduped.length} within ${sites.join(', ')}); trying next`,
+            )
+          } else {
+            this.logger(`[web-search-chain] ${child.id} empty in ${Date.now() - started}ms; trying next`)
+          }
           continue
         }
         // How many distinct query terms this batch covers at all; 0 means
@@ -151,6 +164,12 @@ export class ChainSearchProvider implements WebSearchProvider {
         sources: bestEffort.sources,
         ...(bestEffort.truncated ? { truncated: true as const } : {}),
       }
+    }
+    if (scopeRejected) {
+      throw new WebError(
+        `no search sources within allowed sites: ${sites.join(', ')}`,
+        'WEB_SEARCH_SCOPE_EMPTY',
+      )
     }
     throw new WebError('all search providers failed', 'WEB_SEARCH_ALL_FAILED')
   }

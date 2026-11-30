@@ -53,6 +53,12 @@ export interface WebSearchRequest {
    * providers that cannot ignore the field instead of failing the call.
    */
   readonly freshness?: FreshnessWindow
+  /**
+   * Host allowlist. Search strategies drop hits whose host is neither a listed
+   * domain nor a subdomain of one; omit or leave empty for unrestricted search.
+   * Names may be bare hosts or URLs (`taobao.com`, `https://item.jd.com/…`).
+   */
+  readonly sites?: readonly string[]
 }
 
 /** Recency window accepted by {@link WebSearchRequest}. */
@@ -63,9 +69,18 @@ export interface WebSearchAttempt {
   readonly provider: string
   /**
    * `skipped` means the provider reported itself unavailable; `aborted` means
-   * the caller cancelled the search before the backend answered.
+   * the caller cancelled the search before the backend answered;
+   * `out-of-scope` means it answered but every hit was outside `sites`.
    */
-  readonly outcome: 'hit' | 'empty' | 'off-topic' | 'failed' | 'timeout' | 'aborted' | 'skipped'
+  readonly outcome:
+    | 'hit'
+    | 'empty'
+    | 'off-topic'
+    | 'out-of-scope'
+    | 'failed'
+    | 'timeout'
+    | 'aborted'
+    | 'skipped'
   readonly elapsedMs: number
   /** Sources this backend contributed after its own dedupe; 0 on failure. */
   readonly resultCount: number
@@ -138,6 +153,8 @@ export interface Config {
    * order sequentially, `fusion` queries every backend in parallel.
    */
   searchMode?: 'fallback' | 'fusion'
+  /** Host allowlist forwarded to the model-facing tools; empty means no scope. */
+  sites?: string[]
 }
 
 export const ConfigSchema = z.object({
@@ -145,6 +162,7 @@ export const ConfigSchema = z.object({
   fetchProvider: z.string(),
   order: z.array(z.string()),
   searchMode: z.union([z.const('fallback'), z.const('fusion')]),
+  sites: z.array(z.string()),
 })
 
 /**
@@ -292,5 +310,11 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       bing: { timeoutMs: 8_000 },
     },
   })
-  await ctx.plugin(ToolWebModule, { search: true, fetch: true, searchMaxResults: 8, fetchMaxBytes: 200_000 })
+  await ctx.plugin(ToolWebModule, {
+    search: true,
+    fetch: true,
+    searchMaxResults: 8,
+    fetchMaxBytes: 200_000,
+    ...(config.sites === undefined ? {} : { sites: config.sites }),
+  })
 }

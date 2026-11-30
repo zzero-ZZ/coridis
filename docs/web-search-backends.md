@@ -339,3 +339,42 @@ fusion 约 3.5～5s，通常 3～4 家返回，Tavily 偶发 5s 超时。融合�
 > 1. `packages/web/web/src/index.ts`：给 `WebSearchSource` 加可选字段 `excerpt` `score` `publishedAt` `siteName`，别改已有字段。
 > 2. ~~第 2～6 步（官方 DeepSeek 搜索 provider：协议、HTTP 错误分支、patch 行、离线测试）已于 2026-11-26 模块减法整体删除~~——老师池没有该端点、官方不认池内 key，必然 401。
 > 3. 收尾跑 `./.local/bin/pnpm run typecheck` 和 `./.local/bin/pnpm test`，`./.local/bin/pnpm exec tsx apps/cli/src/bin.ts --dump-config` 确认 provider 行出现、chain order 正确。
+
+---
+
+## 13. 站点围栏（2026-11-30）
+
+用来把模型限制在指定站点，例如只比较淘宝和京东的报价，避免它跑去拼多多、
+闲鱼或其它聚合站。配置面是 CLI 环境变量 `CORIDIS_SEARCH_SITES`，逗号或空格
+分隔；裸主机、`www.` 主机、完整 URL、`*.host` 都会归一化为主机名，子域名自动
+包含：
+
+```bash
+CORIDIS_SEARCH_SITES=taobao.com,jd.com
+```
+
+- **接缝**：`WebSearchRequest.sites?: readonly string[]`；判定口径集中在
+  `web-search/shared.ts` 的 `normalizeSites` / `hostAllowed` / `filterBySites`
+  ——`item.taobao.com` 匹配 `taobao.com`，`evil-taobao.com` 不匹配。
+- **fallback**：每批结果先去重、再按 host 过滤；整批越界记
+  `out-of-scope … trying next` 换下一家；所有后端都越界时抛
+  `WEB_SEARCH_SCOPE_EMPTY`，站外结果不会进入 best-effort 池。
+- **fusion**：过滤发生在 URL 合并与相关性判断之前；`attempts[]` 的 outcome
+  增加 `out-of-scope`；全池为空且至少一家越界时同样抛
+  `WEB_SEARCH_SCOPE_EMPTY`。
+- **工具层**：`tool-web` 的 `sites` 配置（`ConfigSchema` 默认 `[]`）让
+  `web_search` 在每条查询后追加 `(site:a OR site:b)`——模型自带的 `site:`
+  会先被移除，配置优先——并在返回前再过滤一次；`web_fetch` 对站外 URL 直接
+  抛 `blocked by site scope`，不会发起请求。工具 description 会补上可访问
+  站点，模型因此知道范围。
+- **CLI**：`createTools` 默认走 `webToolConfig()`，在 `.env` 加载后读取环境
+  变量；手动 `/fetch` 仍使用不受限的 `WEB_TOOL_CONFIG`，因为 URL 是用户自己
+  给的。
+- **不保证站点可抓**：围栏只决定「去哪搜/读」。淘宝、京东对未登录或非浏览器
+  请求常返回登录页/校验页，实时价格还可能只存在于 JS 渲染的页面里；抓不到时
+  应如实说明，而不是换成站外来源凑答案。
+
+离线用例在 `tests/web-search-scope.spec.ts`：fallback 跳过整批越界并继续、
+lookalike 域名不通过、全部越界抛 scope 错误、fusion 的 `out-of-scope` 标记与
+scope 错误、`web_search` 的查询改写与二次过滤、`web_fetch` 的站外拒绝与子域名
+放行、配置默认 `sites: []`。

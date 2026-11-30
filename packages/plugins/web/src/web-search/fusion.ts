@@ -21,7 +21,9 @@ import {
   canonicalUrl,
   clipForLog,
   dedupeByUrl,
+  filterBySites,
   isRelevant,
+  normalizeSites,
   sourceRelevance,
   termsOf,
 } from './shared.ts'
@@ -127,6 +129,7 @@ export class FusionSearchProvider implements WebSearchProvider {
   async search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult> {
     const searchId = randomUUID()
     const terms = termsOf(request.queries.join(' '))
+    const sites = normalizeSites(request.sites)
 
     const outcomes = await Promise.all(this.children.map((child): Promise<ChildOutcome> => {
       if (!child.available()) {
@@ -142,7 +145,7 @@ export class FusionSearchProvider implements WebSearchProvider {
           truncated: false,
         })
       }
-      return this.runOne(child, request, terms, signal)
+      return this.runOne(child, request, terms, sites, signal)
     }))
 
     const candidates = new Map<string, Candidate>()
@@ -173,6 +176,16 @@ export class FusionSearchProvider implements WebSearchProvider {
 
     const all = [...candidates.values()]
     if (all.length === 0) {
+      // Distinguish "the whole web had nothing" from "the allowed sites had
+      // nothing": the latter is actionable (the scope may be too narrow).
+      const outOfScope = outcomes.some(outcome => outcome.attempt.outcome === 'out-of-scope')
+      if (outOfScope) {
+        this.logger(`[web-search-fusion] ${searchId} no sources within ${sites.join(', ')}`)
+        throw new WebError(
+          `no search sources within allowed sites: ${sites.join(', ')}`,
+          'WEB_SEARCH_SCOPE_EMPTY',
+        )
+      }
       this.logger(`[web-search-fusion] ${searchId} no provider returned sources`)
       throw new WebError('all search providers failed', 'WEB_SEARCH_ALL_FAILED')
     }
@@ -217,6 +230,7 @@ export class FusionSearchProvider implements WebSearchProvider {
     child: WebSearchProvider,
     request: WebSearchRequest,
     terms: readonly string[],
+    sites: readonly string[],
     signal?: AbortSignal,
   ): Promise<ChildOutcome> {
     const started = Date.now()
@@ -244,14 +258,17 @@ export class FusionSearchProvider implements WebSearchProvider {
 
     try {
       const result = await Promise.race([call, timeout, aborted])
-      const sources = dedupeByUrl(result.sources)
+      const deduped = dedupeByUrl(result.sources)
+      const sources = filterBySites(deduped, sites)
       const elapsedMs = Date.now() - started
       const matched = terms.filter(term => isRelevant(sources, [term])).length
-      const outcome = sources.length === 0
-        ? 'empty'
-        : terms.length > 0 && matched === 0
-          ? 'off-topic'
-          : 'hit'
+      const outcome = deduped.length > 0 && sources.length === 0
+        ? 'out-of-scope'
+        : sources.length === 0
+          ? 'empty'
+          : terms.length > 0 && matched === 0
+            ? 'off-topic'
+            : 'hit'
       this.logger(`[web-search-fusion] ${child.id} ${outcome} in ${elapsedMs}ms, ${sources.length} sources`)
       return {
         provider: child.id,
