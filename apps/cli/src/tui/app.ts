@@ -9,6 +9,8 @@ import { emitKeypressEvents } from 'node:readline'
 import type { Key } from 'node:readline'
 import { crawlPage } from '../boot.ts'
 import type { ChatEvent, ChatMessage, ChatSource, PresetSwitch, ToolOutcome } from './chat.ts'
+import type { CitationSource } from './citations.ts'
+import { formatSources } from './citations.ts'
 import { deliverCopy } from './clipboard.ts'
 import {
   inputSelectionIsEmpty,
@@ -1340,8 +1342,11 @@ export class Tui {
         failed = true
       }
     } finally {
-      const last = this.blocks[this.blocks.length - 1]
-      if (last?.kind === 'assistant') last.streaming = false
+      // The sources notice can land after the last answer, so clear the flag
+      // on every assistant block instead of only the final block.
+      for (const block of this.blocks) {
+        if (block.kind === 'assistant') block.streaming = false
+      }
       if (controller.signal.aborted) {
         this.blocks.push({ kind: 'notice', text: '已中止本次回复。' })
         this.status = { kind: 'idle' }
@@ -1458,6 +1463,10 @@ export class Tui {
         this.status = { kind: 'streaming' }
         return
       }
+      case 'sources': {
+        this.applyCitations(event.sources, event.unverified)
+        return
+      }
       case 'error': {
         this.blocks.push({ kind: 'error', message: event.message })
         this.status = { kind: 'error' }
@@ -1466,6 +1475,31 @@ export class Tui {
       case 'done':
         return
     }
+  }
+
+  /**
+   * Show what the tools actually returned and call out URLs the model wrote
+   * that no tool produced. A link the model typed is a guess, so it is shown
+   * as a warning rather than silently passed off as a source.
+   */
+  private applyCitations(
+    sources: readonly CitationSource[],
+    unverified: readonly string[],
+  ): void {
+    if (unverified.length > 0) {
+      this.blocks.push({
+        kind: 'error',
+        message: '未核对链接：以下 URL 不是本轮工具返回的，可能是自行编写的，请勿直接采信。'
+          + `\n${unverified.join('\n')}`,
+      })
+    }
+    if (sources.length > 0) {
+      this.blocks.push({
+        kind: 'notice',
+        text: `来源（本轮工具实际返回）：\n${formatSources(sources)}`,
+      })
+    }
+    this.status = { kind: 'idle' }
   }
 
   private transcript(): ChatMessage[] {

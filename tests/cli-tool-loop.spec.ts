@@ -229,6 +229,11 @@ test('the loop searches, fetches a source, and streams the cited answer', async 
     { type: 'tool', phase: 'end', name: 'web_fetch', detail: `正文 ${SAMPLE_PAGE_RESULT.length} 字` },
     { type: 'text', delta: '查到了：' },
     { type: 'text', delta: '见 https://cordis.example/docs' },
+    {
+      type: 'sources',
+      sources: [{ title: 'Cordis 文档', url: 'https://cordis.example/docs' }],
+      unverified: [],
+    },
     { type: 'done' },
   ])
 
@@ -263,6 +268,40 @@ test('the loop searches, fetches a source, and streams the cited answer', async 
 
   assert.deepEqual(web.search.requests, [{ queries: ['cordis 插件'], maxResults: 3 }])
   assert.deepEqual(web.fetch.requests, [{ url: 'https://cordis.example/docs', maxBytes: 200_000 }])
+})
+
+test('the loop flags URLs no tool returned and accepts equivalent spellings', async (t) => {
+  const server = await startServer(index => {
+    if (index === 0) {
+      return toolTurn('call_1', 'web_search', '{"queries":["cordis"]}')
+    }
+    return sse([
+      { choices: [{ delta: { content: '真来源 https://www.cordis.example/docs/ ，' } }] },
+      { choices: [{ delta: { content: '另有 https://made-up.example/report。' } }] },
+      { choices: [{ delta: {}, finish_reason: 'stop' }] },
+    ])
+  })
+  t.after(() => server.close())
+
+  const web = await makeWeb()
+  t.after(() => web.ctx.fiber.dispose())
+
+  const source = await createLlmChatSource({
+    baseURL: server.baseURL,
+    apiKeyEnv: KEY_ENV,
+    model: 'test-model',
+    web: web.ctx,
+  })
+
+  const events = await collect(source, '查一下 Cordis')
+  const report = events.find(event => event.type === 'sources')
+  assert.deepEqual(report, {
+    type: 'sources',
+    sources: [{ title: 'Cordis 文档', url: 'https://cordis.example/docs' }],
+    // www., the trailing slash, and the fullwidth stop are normalized away;
+    // the made-up host is exactly what the warning exists to catch.
+    unverified: ['https://made-up.example/report'],
+  })
 })
 
 test('malformed tool arguments become a tool result instead of crashing the loop', async (t) => {
@@ -332,9 +371,14 @@ test('the loop answers after MAX_TOOL_ROUNDS with one tool-free wrap-up request'
     content: '工具调用轮数已用尽。只根据上面已拿到的信息给出完整结论，明确说明哪些没拿到。',
   })
 
-  assert.deepEqual(events.slice(-3), [
+  assert.deepEqual(events.slice(-4), [
     { type: 'text', delta: '基于已抓到的信息：' },
     { type: 'text', delta: '仅找到 1 条来源。' },
+    {
+      type: 'sources',
+      sources: [{ title: 'Cordis 文档', url: 'https://cordis.example/docs' }],
+      unverified: [],
+    },
     { type: 'done' },
   ])
   assert.equal(

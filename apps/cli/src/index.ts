@@ -11,6 +11,7 @@ import { DEFAULT_KEY_ENV, selectChatSource } from './boot.ts'
 import { loadDotEnv } from './env.ts'
 import { runTui } from './tui/app.ts'
 import type { ChatSource } from './tui/chat.ts'
+import { formatSources } from './tui/citations.ts'
 
 /** Parsed command line. */
 export interface CliOptions {
@@ -168,6 +169,19 @@ async function runOneShot(prompt: string, source: ChatSource): Promise<void> {
         wrote = true
       } else if (event.type === 'tool') {
         if (event.phase === 'start') process.stderr.write(`[${event.name}] ${event.detail}\n`)
+      } else if (event.type === 'sources') {
+        // Sources have to be visible in a pipe too: the prompt tells the model
+        // not to type URLs, so this list is where the real links live.
+        if (event.unverified.length > 0) {
+          process.stderr.write(
+            '未核对链接（不是本轮工具返回的，请勿直接采信）：\n'
+            + `${event.unverified.join('\n')}\n`,
+          )
+        }
+        if (event.sources.length > 0) {
+          process.stdout.write(`\n来源（本轮工具实际返回）：\n${formatSources(event.sources)}\n`)
+          wrote = true
+        }
       } else {
         process.stderr.write(`${event.message}\n`)
         process.exitCode = 1

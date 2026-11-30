@@ -27,6 +27,8 @@ import {
 } from '../boot.ts'
 import type { ActivePreset, PresetStack } from '../boot.ts'
 import type { AgentPreset } from '@coridis/core/preset'
+import { CitationLedger } from './citations.ts'
+import type { CitationSource } from './citations.ts'
 import { clipText } from './text.ts'
 import {
   CliToolExecutor,
@@ -45,6 +47,8 @@ export interface ChatMessage {
 export type ChatEvent =
   | { type: 'text'; delta: string }
   | { type: 'tool'; phase: 'start' | 'end'; name: string; detail: string }
+  /** URLs the tools actually returned, plus URLs the answer made up. */
+  | { type: 'sources'; sources: readonly CitationSource[]; unverified: readonly string[] }
   | { type: 'error'; message: string }
   | { type: 'done' }
 
@@ -149,6 +153,13 @@ function systemPrompt(model: string, preset: AgentPreset): string {
     `今天是 ${today}。涉及“最近/最新/今天”的问题以这个日期为准，不要为确认日期反复搜索。`,
   ]
   if (preset.persona.trim() !== '') lines.push(preset.persona.trim())
+  // This overrides any persona instruction to quote full URLs (including the
+  // built-in news/default text). A URL the model types is a guess; the view
+  // lists the URLs the tools actually returned after the answer instead.
+  lines.push(
+    '引用来源时不要手写 URL：写来源标题和站点名即可，终端会把本轮工具实际返回的链接列在回答末尾。'
+    + '只有用户明确要链接时，才可以从工具结果里原样复制；不得拼接、补全或猜测 URL。',
+  )
   return lines.join('\n')
 }
 
@@ -236,6 +247,11 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
           source: { provider, model },
         }))
 
+      // The view lists the sources the tools really returned and warns about
+      // URLs the model wrote on its own; both are collected across the turn.
+      const citations = new CitationLedger()
+      let answerText = ''
+
       try {
         let exhausted = true
         for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
@@ -258,6 +274,7 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
             if (signal.aborted) return
             if (chunk.type === 'text-delta') {
               text += chunk.text
+              answerText += chunk.text
               yield { type: 'text', delta: chunk.text }
             } else if (chunk.type === 'block-end' && chunk.block.type === 'tool-call') {
               calls.push(chunk.block)
@@ -298,6 +315,9 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
             // execution still goes through core's executor seam.
             const batch = await toolWeb.tools.execute({ calls: [call], signal, agent: agentKey })
             const result = batch.results[0]?.result
+            if (result !== undefined) {
+              citations.recordToolResult(call.name, parseArguments(call.arguments), result)
+            }
             const outcome = result === undefined
               ? failure(`${call.name} failed: executor returned no result`)
               : await settleToolOutcome(tool, call, result)
@@ -331,9 +351,15 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
           for await (const chunk of adapter.stream(request)) {
             if (signal.aborted) return
             if (chunk.type === 'text-delta') {
+              answerText += chunk.text
               yield { type: 'text', delta: chunk.text }
             }
           }
+        }
+
+        const report = citations.report(answerText)
+        if (report.sources.length > 0 || report.unverified.length > 0) {
+          yield { type: 'sources', sources: report.sources, unverified: report.unverified }
         }
       } catch (error) {
         // A user interrupt is not a failure worth a red line in the view.

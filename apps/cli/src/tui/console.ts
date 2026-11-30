@@ -136,6 +136,11 @@ async function presetList(current: string): Promise<string> {
   ].join('\n')
 }
 
+/** The appended source list, as opposed to notices like an aborted turn. */
+function isSourceNotice(block: Block): block is Extract<Block, { kind: 'notice' }> {
+  return block.kind === 'notice' && block.text.startsWith('来源（本轮工具实际返回）：')
+}
+
 /** Copy the conversation out of the alternate screen and into the clipboard. */
 async function copy(argument: string | undefined, host: ConsoleHost): Promise<string> {
   const answers = host.blocks.filter((block): block is Extract<Block, { kind: 'assistant' }> => (
@@ -144,19 +149,27 @@ async function copy(argument: string | undefined, host: ConsoleHost): Promise<st
   let blocks: Block[]
   let what: string
   if (argument === 'all') {
-    blocks = host.blocks.filter(block => block.kind === 'user' || block.kind === 'assistant')
+    // Source lists carry the links now that the model does not type URLs;
+    // leaving them out would make a copied conversation lose its citations.
+    blocks = host.blocks.filter(block => (
+      block.kind === 'user' || block.kind === 'assistant' || isSourceNotice(block)
+    ))
     what = '整段对话'
   } else {
     const back = argument === undefined ? 1 : Number(argument)
     if (!Number.isInteger(back) || back < 1) return '用法：/copy [n|all]'
     const target = answers[answers.length - back]
     if (target === undefined) return `没有倒数第 ${back} 条回答可复制`
-    blocks = [target]
+    const after = host.blocks[host.blocks.indexOf(target) + 1]
+    blocks = after !== undefined && isSourceNotice(after) ? [target, after] : [target]
     what = back === 1 ? '最近一条回答' : `倒数第 ${back} 条回答`
   }
 
   const text = blocks
-    .map(block => (block.kind === 'user' ? `> ${block.text}` : block.kind === 'assistant' ? block.text : ''))
+    .map(block => {
+      if (block.kind === 'user') return `> ${block.text}`
+      return block.kind === 'assistant' || block.kind === 'notice' ? block.text : ''
+    })
     .filter(part => part !== '')
     .join('\n\n')
   if (text.trim() === '') return '还没有可复制的回答'
