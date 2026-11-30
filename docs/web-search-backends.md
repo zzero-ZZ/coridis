@@ -30,7 +30,7 @@
 |---|---|
 | 代码放哪 | DeepSeek 搜索在 `src/search/deepseek.ts`（2026-11-26 重新接入）；Serper 在 `src/search/serper.ts`；`web-fetch-deepseek` 仍属 P1 |
 | 为什么不在工具里直接写 HTTP | 工具 schema 是给模型看的契约，换后端不该改契约 |
-| 怎么支持多家 | 每家一个子模块，`web/search/fallback` 按顺序降级；默认 DeepSeek 排第一 |
+| 怎么支持多家 | 每家一个子模块；默认按 order 顺序降级，`CORIDIS_SEARCH_MODE=fusion` 时并行 RRF 融合（见 §12） |
 | 现在最大阻塞 | 已解决：`id → factory` 表取代了 `if (id === 'google')` 硬编码（见 §4） |
 | 凭据 | DeepSeek 搜索用 `DEEPSEEK_SEARCH_API_KEY`（官方平台 key）；聊天与搜索不再共用一把 |
 
@@ -273,8 +273,50 @@ Serper 已经按这套流程落地，可当作样例：
 
 P0 做完就能回答老师那句话："接口已接、多家可切、加新家不改工具层"。
 
-**不做的事**：多引擎并行赛马（费用翻倍）、provider 内做 LLM 重排（DeepSeek 已给 `rerank_score`）、
-分页（接口没有分页参数）。
+**不做的事**：默认路径仍不做多引擎并行赛马（费用与尾延迟翻倍）；并行融合已作为 opt-in 落地（§12），不做 provider 内 LLM 重排（DeepSeek 已给 `rerank_score`）、分页（接口没有分页参数）。
+
+---
+
+## 12. 并行融合（2026-11-30，opt-in）
+
+默认行为没有变：`mode` 缺省为 `fallback`，仍按 `order` 顺序降级。融合是显式开关
+`CORIDIS_SEARCH_MODE=fusion`（或 chain 配置里 `mode: fusion`）后的第二套策略，
+出问题可随时改回环境变量或回滚到 `pre-fusion` 检查点。
+
+`packages/plugins/web/src/web-search/fusion.ts` 的 `FusionSearchProvider`：
+
+- **并行召回**：所有 `available()` 的子后端同时查询，不再由第一个成功者短路。
+- **超时隔离**：每个后端 2.5s（`providerTimeoutMs`）、整体 4s（`totalTimeoutMs`，
+  实际单后端取两者较小值）；超时只丢掉该后端的票，不影响其它批次。
+- **合并去重**：按 canonical URL 合并，同一 URL 只保留首次出现的元数据。
+- **排序**：RRF（`k=60`）+ 共识加成（每多一家返回该 URL 加 `consensusBonus`）+
+  相关性加成（命中查询词比例 × `relevanceBonus`）；同一后端内部的原始名次参与 RRF。
+- **离题处理**：只要池子里有命中查询词的结果，零命中的离题结果会被丢弃；
+  全部后端都离题时仍返回整池作为 best-effort，不抛错。
+- **契约**：全部后端失败/为空才抛 `WEB_SEARCH_ALL_FAILED`；结果额外带
+  `searchId` 与 `attempts[]`（每家后端的 `outcome`、耗时、结果数、失败摘要），
+  `WebSearchResult` 的两个字段都是可选的，fallback 路径不填。
+- **输出上限**：优先 `request.maxResults`，否则 `maxResults`（默认 12）；
+  被相关性过滤或截断时 `truncated: true`。
+
+配置面在 `web/search/fallback` 的 `ConfigSchema`：
+
+```yaml
+mode: fusion            # 默认 fallback
+fusion:
+  providerTimeoutMs: 2500
+  totalTimeoutMs: 4000
+  rrfK: 60
+  consensusBonus: 0.005
+  relevanceBonus: 0.01
+  maxResults: 12
+  weights: { deepseek: 1.2, tavily: 1 }   # 可选，按后端放大/缩小 RRF 票
+```
+
+离线用例在 `tests/web-search-fusion.spec.ts`：并行调用、URL 合并与共识排序、
+离题过滤/best-effort、失败隔离与日志截断、整体超时、结果上限、全失败、
+不可用后端跳过、调用方中止，以及 `ConfigSchema` 默认值。**默认 `pnpm test`
+仍然不联网**；开融合只是把这次 `web_search` 变成并行请求，费用约为单后端的 2～5 倍。
 
 ---
 

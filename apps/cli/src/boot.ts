@@ -36,6 +36,13 @@ export const BROWSER_USER_AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/5
   + '(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
 
 /**
+ * Search strategy switch. Absent or any value other than `fusion` keeps the
+ * sequential fallback chain, so the default CLI behavior does not change until
+ * the user opts in.
+ */
+export const SEARCH_MODE_ENV = 'CORIDIS_SEARCH_MODE'
+
+/**
  * Sources kept after the providers are merged. Wider than a single backend's
  * top eight so both news rows and community rows survive the cut; the model
  * still only reads the handful it fetches.
@@ -59,23 +66,29 @@ export function llmCredentialsPresent(apiKeyEnv: string = DEFAULT_KEY_ENV): bool
 }
 
 /**
- * Mount the CLI's web stack: the chain as the single search provider, plus the
- * local HTTP fetch. Mounting the chain's children individually as well would
- * leave five usable search providers and make `ctx.web` selection ambiguous.
+ * Mount the CLI's web stack: one search provider (the sequential chain by
+ * default, the parallel fusion strategy when `CORIDIS_SEARCH_MODE=fusion`),
+ * plus the local HTTP fetch. Mounting the chain's children individually as well
+ * would leave five usable search providers and make `ctx.web` selection
+ * ambiguous.
  *
  * The order comes from the preset, so news and default can disagree about
  * which backend reads a Chinese question best without a second web stack.
  */
 export async function createWebContext(order: readonly string[]): Promise<Context> {
+  const mode = process.env[SEARCH_MODE_ENV] === 'fusion' ? 'fusion' : 'fallback'
   const ctx = new Context()
-  await ctx.plugin(WebRuntime, { searchProvider: 'chain', fetchProvider: 'http' })
+  await ctx.plugin(WebRuntime, {
+    searchProvider: mode === 'fusion' ? 'fusion' : 'chain',
+    fetchProvider: 'http',
+  })
   await ctx.plugin(HttpFetchPlugin, {
     timeoutMs: 30_000,
     maxBytes: 1_000_000,
     userAgent: BROWSER_USER_AGENT,
     authDir: authDirectory(),
   })
-  await ctx.plugin(ChainPlugin, { order: [...order], providers: {} })
+  await ctx.plugin(ChainPlugin, { order: [...order], providers: {}, mode })
   return ctx
 }
 

@@ -1,6 +1,6 @@
 # 项目状态
 
-> 更新：2026-11-26 · 用法：开工先读本文件；收工更新后再提交。更细的历史见 `git log`。
+> 更新：2026-11-30 · 用法：开工先读本文件；收工更新后再提交。更细的历史见 `git log`。
 
 ## 已完成
 
@@ -21,6 +21,7 @@
 - 搜索提供者：DeepSeek 官方搜索 API、Tavily API、Serper（Google 结果 JSON API）、Bing HTML、Google HTML。
 - Web 模块减法（2026-11-26）：六个 web 包合并成单包 `@coridis/web` 的子路径（`fetch/http`、`search/deepseek`、`search/tavily`、`search/serper`、`search/scrape`、`search/fallback`、`tools`）；bundle patch 的 web 行由 `apply` 一次挂载整套栈（原六行配置搬进代码）。搜索链从「并行合并 + 打分」换成「按 `searchOrder` 顺序降级」：逐个尝试可用后端，首个「非空且相关」批次胜出（canonicalURL 去重后返回）；失败/空结果只记一行日志并试下一家；非空但离题记 `off-topic … trying next` 换下一家；全部离题返回命中词最多的一批兜底，全部失败/空才抛 `WEB_SEARCH_ALL_FAILED`。相关性闸只是布尔判断（中文 2-gram / 英文分词 vs title+url+摘要），打分、每站上限、并行合并等机制保持删除。顺序默认 `['deepseek','tavily','serper','google','bing']`，唯一真源是 fallback 的 ConfigSchema，preset 与 web 行只能覆盖、不能另设默认。DeepSeek 搜索用 `DEEPSEEK_SEARCH_API_KEY`（官方平台 key，与聊天用的 `DEEPSEEK_API_KEY` 分开：中转 key 不认 `/v1/tools/search`），Serper 用 `SERPER_API_KEY`；离线用例见 `tests/web-search-relevance.spec.ts`、`tests/web-search-deepseek.spec.ts`、`tests/web-search-serper.spec.ts`。
 - 搜索工具可见性修复（2026-11-26）：`web_search` / `web_fetch` 的挂载判断改为看真正的搜索 key（`DEEPSEEK_SEARCH_API_KEY` / `TAVILY_API_KEY` / `SERPER_API_KEY`），不再把聊天用的 `DEEPSEEK_API_KEY` 当作搜索凭据；只配 Serper 或 DeepSeek 搜索 key 时工具会出现，只配聊天 key 时不会误挂。离线用例见 `tests/cli-tool-loop.spec.ts`。
+- 多后端并行融合（2026-11-30，opt-in）：`@coridis/web/search/fusion` 新增 `FusionSearchProvider`，所有可用后端同时召回，按 canonical URL 合并后用 RRF（`k=60`）+ 共识加成 + 查询词相关性加成排序；每后端 2.5s、整体 4s 超时，失败/超时只丢该后端的票，全部失败才抛 `WEB_SEARCH_ALL_FAILED`。结果额外带 `searchId` / `attempts[]` 诊断（`WebSearchResult` 可选字段，fallback 不填）。chain 配置加 `mode: fallback | fusion`，**默认仍是 `fallback`**；CLI 用 `CORIDIS_SEARCH_MODE=fusion` 打开。离线用例见 `tests/web-search-fusion.spec.ts`。
 - `web/tools`：模型可见的 `web_search` / `web_fetch`，输出带来源站名、`published_date`、抓取状态前缀与失败原因（路径即原 `tool-web`）。
 - 抓取正文落盘到 `output/<日期>/<host>-<hash>.md`，同目录 `index.jsonl` 追加索引；失败也会记录原因。
 
@@ -48,7 +49,7 @@
 - `docs/architecture.md`、`docs/cordis-tutorial.md`、`docs/llm/*`：架构、Cordis 概念与各核心模块最小示例。
 - `docs/web-search-backends.md`：搜索接缝与多后端方案讨论稿，已记录 P0 落地状态（原名 `docs/websearch.md`）。
 - `docs/tui-style.md` 与 TUI 截图；`AGENTS.md` 记录协作、风格与测试约定。
-- 离线测试覆盖 fetch / auth / 搜索链 / 搜索相关性闸 / DeepSeek 与 Serper 映射 / Tavily 映射 / CLI 工具循环 / 预设 / CLI 鼠标 / CLI 选区复制 / CLI 输入框编辑 / CLI 宽窄终端布局 / CLI 会话选择器 / Cordis 组合 / LLM 工具调用；live 测试单独保留。`pnpm test` 用通配 `tests/*.spec.ts`，共 19 个文件、108 项（含 tencent-sports）。
+- 离线测试覆盖 fetch / auth / 搜索链 / 搜索融合 / 搜索相关性闸 / DeepSeek 与 Serper 映射 / Tavily 映射 / CLI 工具循环 / 预设 / CLI 鼠标 / CLI 选区复制 / CLI 输入框编辑 / CLI 宽窄终端布局 / CLI 会话选择器 / Cordis 组合 / LLM 工具调用；live 测试单独保留。`pnpm test` 用通配 `tests/*.spec.ts`，共 20 个文件、119 项（含 tencent-sports）。
 - 会话选择器与顶栏的离线用例在 `tests/cli-picker.spec.ts`（header 命中、点击展开、点击第 3 行打开第 3 个会话、Esc 不改动、相对时间四段、短列表不翻页、滚轮移动选中、恢复后同 id 续写、两个顶栏标签命中区间互不重叠、窄宽度收起新话题且不溢出、点击「＋新话题」换新 id 且保留 preset、新旧会话分别落盘、`d` 两次删除、其它键取消上膛、删除当前会话开新话题、点击上膛行确认删除），需显式运行。
 - 选区与剪贴板的离线用例在 `tests/cli-selection.spec.ts`（反向拖选归一化、宽字符不切半、跨行文本与行尾填充、反色高亮跨 SGR 重置、真实 `Tui` 左键拖选 + Ctrl+C、右键不复制也不清选区、单击不残留选区、Esc 清空、拖出上边界与拖选中滚轮扩到隐藏历史）；鼠标编码在 `tests/cli-mouse.spec.ts`；输入框编辑的用例在 `tests/cli-composer.spec.ts`（显示列选区、按词边界、连续输入合并为一步撤销、重做、Ctrl+A 全选草稿/空草稿全选对话、Ctrl+C 复制草稿、Ctrl+X 剪切并可撤销、Shift 扩选、Ctrl+W/K/U、粘贴作为一步撤销）；启动卡 / 聊天 / 选择器在 20～40 列窄终端下不溢出、在 140/200 列宽终端下铺满（每侧 1 列边距）、隐藏光标停在输入框 caret（含中文宽字符与长输入滚动）的用例在 `tests/cli-render.spec.ts`。
 
@@ -61,15 +62,15 @@
 2. **接回 vendored agent / agent-loop**——`src/core/agent{,loop}` 的代码在 tsx 下引用 `FiberState` const enum，加载即 `SyntaxError`，所以上游主循环未启用、CLI 自带循环；接回后把 CLI 的 8 轮工具循环迁过去，并接上 `@coridis/core/session` 持久化，CLI 只保留界面与交互。
 3. **Web 能力 P1 / P2**——P1：`web-fetch-deepseek` 与 fetch chain、把原问题作为 `intent` 透传；P2：同 query 短期缓存、按 `rerank_score` 过滤、`authority` 参与排序。
 4. **PRD 验收回归**——按验收标准跑一次多源事件时间线：至少两个独立来源、每节点真实 URL、抓取失败换源、旧闻与“未获取到”如实标注，并记录结果。
-5. **测试补强**——`pnpm test` 改为通配 `tests/*.spec.ts`，共 19 个文件（108 项），`tencent-sports.spec.ts` 已纳入；需要真实网络与 `TAVILY_API_KEY` 的 `web-search-live.spec.ts` 移到 `tests/live/`，由 `pnpm run test:live` 单独跑。
+5. **测试补强**——`pnpm test` 改为通配 `tests/*.spec.ts`，共 20 个文件（119 项），`tencent-sports.spec.ts` 已纳入；需要真实网络与 `TAVILY_API_KEY` 的 `web-search-live.spec.ts` 移到 `tests/live/`，由 `pnpm run test:live` 单独跑。
 
 ## 已知坑
 
 - **不要改 `src/core/**`**：这是 vendored 上游核心，类型检查会覆盖它；改动应落在 `packages/**`、`apps/**`、`tests/**`。消费者也不能 import 具体提供者，只能依赖接缝。
 - **核心接缝收在一个包里**：消费者用 `@coridis/core/{llm,session,system-prompt,tools,preset,scope}`，模型适配器用 `@coridis/providers/{openai,anthropic}`。package.json 的 dependencies 只能写包名（`@coridis/core`、`@coridis/providers`），不能写子路径——pnpm 会把 `@coridis/core/llm` 当成非法依赖名拒绝安装。
-- **测试靠通配发现、live 单独跑**：`pnpm test` 跑 `tests/*.spec.ts`（当前 19 个文件、108 项，含需要真实网络的 `tencent-sports.spec.ts`）；`tests/live/web-search-live.spec.ts` 需要真实网络与 `TAVILY_API_KEY`，用 `pnpm run test:live` 单独执行。
+- **测试靠通配发现、live 单独跑**：`pnpm test` 跑 `tests/*.spec.ts`（当前 20 个文件、119 项，含需要真实网络的 `tencent-sports.spec.ts`）；`tests/live/web-search-live.spec.ts` 需要真实网络与 `TAVILY_API_KEY`，用 `pnpm run test:live` 单独执行。
 - **网络可达性不是程序错误**：ESPN 返回 202 空壳、AP 403、BBC / Reuters / Guardian 超时、懂球帝 567、微博热搜正文由 JS 渲染；遇到这些应换源，不要反复重试同一站点。腾讯对非浏览器 UA 返回 501，抓取时需带浏览器 UA。
-- **搜索是一次多后端降级，不是赛马**：每次 `web_search` 按 preset 的 `searchOrder` 依次尝试后端（默认 DeepSeek → Tavily → Serper → Google → Bing），首个「非空且相关」批次胜出、不再查询后续后端，耗时等于第一个成功者。非空但不含任何查询词（离题）的后端会被 `off-topic … trying next` 跳过继续换下一家——这正是「问网络热梗答得不着边」的修复：不能因为 bing 返回了非空页面就短路，后面的 keyed 后端必须有机会出场；全部后端都离题时才返回命中词最多的 best-effort。日志里 `tavily failed … trying next` 只是该后端这次没答，链会自动换下一家；要换首选就调 preset 的 `searchOrder`。
+- **搜索默认是顺序降级，融合是 opt-in**：每次 `web_search` 默认按 preset 的 `searchOrder` 依次尝试后端（默认 DeepSeek → Tavily → Serper → Google → Bing），首个「非空且相关」批次胜出、不再查询后续后端，耗时等于第一个成功者。非空但不含任何查询词（离题）的后端会被 `off-topic … trying next` 跳过继续换下一家——这正是「问网络热梗答得不着边」的修复：不能因为 bing 返回了非空页面就短路，后面的 keyed 后端必须有机会出场；全部后端都离题时才返回命中词最多的 best-effort。日志里 `tavily failed … trying next` 只是该后端这次没答，链会自动换下一家；要换首选就调 preset 的 `searchOrder`。设 `CORIDIS_SEARCH_MODE=fusion`（或 chain 配置 `mode: fusion`）改为并行融合：所有可用后端同时召回，canonical URL 合并后按 RRF + 共识 + 相关性排序，单后端 2.5s / 整体 4s 超时，失败只丢一票；日志前缀是 `[web-search-fusion]`，结果带 `searchId` / `attempts[]`。开融合后一次搜索会真的打 2～5 家后端，费用随之上升。
 - **没有搜索凭据就没有搜索工具**：`DEEPSEEK_SEARCH_API_KEY`、`TAVILY_API_KEY` 或 `SERPER_API_KEY` 至少一个存在时 `web_search` / `web_fetch` 才对模型可见；聊天用的 `DEEPSEEK_API_KEY` 不算搜索凭据（中转 key 不认搜索接口）。缺 key 的后端会被跳过，chain 仍可靠 Bing / Google 抓取兜底。
 - **中转站可能吞掉工具调用**：部分网关的 OpenAI 兼容口把 `tool_calls` 压成正文文本（`<tool_call>{...}</tool_call>` 或 `<tool><parameter ...>`），表现为「模型说要搜、界面只显示这坨文本、工具一次没执行」。判断方法：看响应里 `finish_reason` 是不是 `tool_calls`、有没有 `delta.tool_calls`。遇到就设 `CORIDIS_LLM_PROTOCOL=anthropic` 走 `/v1/messages`，那边是原生 `tool_use`，实测稳定。
 - **中转站的 key 只用于对话**：中转 key 配进 `DEEPSEEK_API_KEY` 只走 LLM 对话；DeepSeek 搜索重新接入官方 `/v1/tools/search`，但必须把官方平台 key 配进 `DEEPSEEK_SEARCH_API_KEY`，混用中转 key 会 401。chain 还可用 Tavily / Serper / Bing / Google。
