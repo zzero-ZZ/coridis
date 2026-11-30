@@ -71,7 +71,7 @@ const HELP = [
   '点击顶部「会话」或按 Ctrl+G  选择历史会话',
   '会话列表里按 d 两次删除选中会话（Esc 取消）',
   '点击顶部「＋新话题」或按 Ctrl+N  开新话题（保留当前 preset）',
-  'Ctrl+F  切换搜索模式（顺序降级 / 并行融合）',
+  '点击顶栏「融合」按钮或按 Ctrl+F  切换搜索模式（顺序降级 / 并行融合）',
   '↑ ↓ 翻阅输入历史',
   'Ctrl+Z 撤销 · Ctrl+Y 重做 · Ctrl+A 全选（输入框为空时全选对话）',
   'Ctrl+←/→ 按词移动 · Shift+←/→/Home/End 扩展输入选区',
@@ -370,7 +370,7 @@ export class Tui {
     const count = this.savedSessions.length
     if (this.screen === 'picker') {
       if (event.kind !== 'press' || event.button !== 0) return
-      if (headerHit(event.x, event.y, count, cols) !== undefined) {
+      if (headerHit(event.x, event.y, count, cols, this.source.searchMode) !== undefined) {
         this.closePicker()
         return
       }
@@ -406,9 +406,10 @@ export class Tui {
         if (inTranscript && this.beginSelection(event.x, event.y)) return
         this.selection = null
         this.selecting = false
-        const hit = headerHit(event.x, event.y, count, cols)
+        const hit = headerHit(event.x, event.y, count, cols, this.source.searchMode)
         if (hit === 'sessions') void this.openPicker()
         else if (hit === 'new') this.startNewTopic()
+        else if (hit === 'mode') this.toggleSearchMode()
         else this.render()
         return
       }
@@ -1706,7 +1707,7 @@ export class Tui {
       date: this.date,
       turns: this.turns,
       presetName: this.source.preset ?? DEFAULT_PRESET_NAME,
-      searchMode: this.source.searchMode ?? 'fallback',
+      ...(this.source.searchMode === undefined ? {} : { searchMode: this.source.searchMode }),
       savedSessions: this.savedSessions.length,
       pickerRows: pageRows,
       pickerTitle: picker === null

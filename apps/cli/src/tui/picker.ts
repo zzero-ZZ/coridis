@@ -43,14 +43,21 @@ export function newTopicLabel(): string {
   return '＋新话题'
 }
 
+/** The clickable search-mode button, as drawn. Fixed width in both states. */
+export function searchModeLabel(mode: 'fallback' | 'fusion'): string {
+  return mode === 'fusion' ? '融合 开' : '融合 关'
+}
+
 /** What the header actually draws at a given frame width. */
 export interface HeaderModel {
-  /** Left block: session label, plus the new-topic label when it fits. */
+  /** Left block: session label, new-topic label, and search-mode button. */
   left: string
   /** Visible cells of the session label (clipped only in very narrow frames). */
   sessionWidth: number
   /** Visible cells of the new-topic label; 0 when it was dropped. */
   newWidth: number
+  /** Visible cells of the search-mode button; 0 when it was dropped. */
+  modeWidth: number
   /** Whether the clock still fits on the right. */
   clock: boolean
   /** Cells between the left block and the clock (or the right padding). */
@@ -59,27 +66,49 @@ export interface HeaderModel {
 
 /**
  * Choose the header's contents against the frame width. The full header is
- * session + new-topic + clock; when that does not fit, the new-topic label
- * (also on Ctrl+N) is dropped first, then the clock. The session label is
- * clipped only when the frame itself is narrower than the label. The renderer
- * and the hit tests both use this model, so a hidden label cannot be clicked.
+ * session + new-topic + search-mode + clock; when that does not fit, the
+ * search-mode button is dropped first, then the new-topic label (also on
+ * Ctrl+N), then the clock. The session label is clipped only when the frame
+ * itself is narrower than the label. The renderer and the hit tests both use
+ * this model, so a hidden label cannot be clicked.
  */
-export function headerModel(count: number, width: number): HeaderModel {
+export function headerModel(
+  count: number,
+  width: number,
+  searchMode?: 'fallback' | 'fusion',
+): HeaderModel {
   const inner = Math.max(0, width - 4)
   const session = headerLabel(count)
   const sessionWidth = displayWidth(session)
   const fresh = newTopicLabel()
   const freshWidth = displayWidth(fresh)
   const timeWidth = 5
-  const full = session + ' '.repeat(NEW_TOPIC_GAP) + fresh
+  const base = session + ' '.repeat(NEW_TOPIC_GAP) + fresh
+  const baseWidth = displayWidth(base)
+  const mode = searchMode === undefined ? undefined : searchModeLabel(searchMode)
+  const modeWidth = mode === undefined ? 0 : displayWidth(mode)
+  const full = mode === undefined
+    ? base
+    : base + ' '.repeat(NEW_TOPIC_GAP) + mode
   const fullWidth = displayWidth(full)
   if (fullWidth + 1 + timeWidth <= inner) {
     return {
       left: full,
       sessionWidth,
       newWidth: freshWidth,
+      modeWidth,
       clock: true,
       room: inner - fullWidth - timeWidth,
+    }
+  }
+  if (baseWidth + 1 + timeWidth <= inner) {
+    return {
+      left: base,
+      sessionWidth,
+      newWidth: freshWidth,
+      modeWidth: 0,
+      clock: true,
+      room: inner - baseWidth - timeWidth,
     }
   }
   if (sessionWidth + 1 + timeWidth <= inner) {
@@ -87,13 +116,14 @@ export function headerModel(count: number, width: number): HeaderModel {
       left: session,
       sessionWidth,
       newWidth: 0,
+      modeWidth: 0,
       clock: true,
       room: inner - sessionWidth - timeWidth,
     }
   }
   const clipped = clipText(session, inner)
   const visible = displayWidth(clipped)
-  return { left: clipped, sessionWidth: visible, newWidth: 0, clock: false, room: inner - visible }
+  return { left: clipped, sessionWidth: visible, newWidth: 0, modeWidth: 0, clock: false, room: inner - visible }
 }
 
 /**
@@ -114,6 +144,22 @@ export function headerLabelRange(count: number): { start: number; end: number } 
 export function newTopicLabelRange(count: number): { start: number; end: number } {
   const start = headerLabelRange(count).end + 1 + NEW_TOPIC_GAP
   return { start, end: start + displayWidth(newTopicLabel()) - 1 }
+}
+
+/**
+ * Columns the search-mode button covers. The button sits one gap to the right
+ * of the new-topic label and is only drawn when `headerModel` kept it; the
+ * returned range is undefined when the button was dropped.
+ */
+export function searchModeLabelRange(
+  count: number,
+  cols: number,
+  searchMode: 'fallback' | 'fusion',
+): { start: number; end: number } | undefined {
+  const model = headerModel(count, frameWidth(cols), searchMode)
+  if (model.modeWidth === 0) return undefined
+  const start = 2 + model.sessionWidth + NEW_TOPIC_GAP + model.newWidth + NEW_TOPIC_GAP
+  return { start, end: start + model.modeWidth - 1 }
 }
 
 /** Whether `x` lies inside a label's column interval once the frame is centred. */
@@ -146,11 +192,34 @@ export function hitsNewTopic(x: number, y: number, count: number, cols: number):
   return inRange(x, cols, { start, end: start + model.newWidth - 1 })
 }
 
+/**
+ * Whether a click landed on the search-mode button. Header row only; the
+ * button is not hit-testable when the header had to drop it.
+ */
+export function hitsSearchMode(
+  x: number,
+  y: number,
+  count: number,
+  cols: number,
+  searchMode: 'fallback' | 'fusion',
+): boolean {
+  if (y !== 1) return false
+  const range = searchModeLabelRange(count, cols, searchMode)
+  return range !== undefined && inRange(x, cols, range)
+}
+
 /** What a header-row click on the left chrome selected. */
-export type HeaderHit = 'sessions' | 'new' | undefined
+export type HeaderHit = 'sessions' | 'new' | 'mode' | undefined
 
 /** Resolve a header click to whichever label it hit, else undefined. */
-export function headerHit(x: number, y: number, count: number, cols: number): HeaderHit {
+export function headerHit(
+  x: number,
+  y: number,
+  count: number,
+  cols: number,
+  searchMode?: 'fallback' | 'fusion',
+): HeaderHit {
+  if (searchMode !== undefined && hitsSearchMode(x, y, count, cols, searchMode)) return 'mode'
   if (hitsNewTopic(x, y, count, cols)) return 'new'
   if (hitsHeader(x, y, count, cols)) return 'sessions'
   return undefined

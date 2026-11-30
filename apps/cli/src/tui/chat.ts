@@ -64,7 +64,7 @@ export interface ChatSource {
   /** Active preset, absent for sources that do not compose tools. */
   readonly preset?: string
   /** Current search strategy, when the source owns a switchable web stack. */
-  readonly searchMode?: 'fallback' | 'fusion'
+  readonly searchMode?: 'fallback' | 'fusion' | undefined
   /** Switch the search strategy; returns what was applied, if anything. */
   setSearchMode?(mode: 'fallback' | 'fusion'): 'fallback' | 'fusion' | undefined
   /** Rebuild the tool composition; the transcript is the caller's business. */
@@ -206,7 +206,7 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
       return active.preset.name
     },
     get searchMode() {
-      return searchModeOfStack(active.stack.web) ?? 'fallback'
+      return searchModeOfStack(active.stack.web)
     },
     setSearchMode(mode) {
       const applied = setSearchModeOnStack(active.stack.web, mode)

@@ -19,7 +19,7 @@ import { renderFrame } from '../apps/cli/src/tui/render.ts'
 import { displayWidth } from '../apps/cli/src/tui/text.ts'
 import {
   frameLeftPad, frameWidth, headerHit, headerLabel, headerLabelRange, headerModel, hitsHeader,
-  hitsNewTopic, newTopicLabel, newTopicLabelRange, pickerIndexAt, pickerView,
+  hitsNewTopic, newTopicLabel, newTopicLabelRange, pickerIndexAt, pickerView, searchModeLabelRange,
 } from '../apps/cli/src/tui/picker.ts'
 import { listSessions, relativeTime, sessionRows, saveSession } from '../apps/cli/src/tui/sessions.ts'
 import type { Block } from '../apps/cli/src/tui/render.ts'
@@ -134,7 +134,7 @@ test('header renders the session count, preset, and current time', () => {
   app.stop()
 })
 
-test('Ctrl+F toggles search mode and the header marks fusion', async () => {
+test('Ctrl+F toggles search mode and the header button reflects it', async () => {
   let mode: 'fallback' | 'fusion' = 'fallback'
   const toggling: ChatSource = {
     label: 'test-model',
@@ -152,16 +152,72 @@ test('Ctrl+F toggles search mode and the header marks fusion', async () => {
   }
   const app = makeTui(['切换'], toggling)
 
+  const initialHeader = plain(renderFrame(app.viewState(), { cols: 80, rows: 24 })[0]!)
+  assert.match(initialHeader, /融合 关/)
+
   await press(app, '\x06')  // Ctrl+F
   assert.equal(mode, 'fusion')
   assert.equal(app.viewState().searchMode, 'fusion')
   const fusionHeader = plain(renderFrame(app.viewState(), { cols: 80, rows: 24 })[0]!)
-  assert.match(fusionHeader, /preset default · 融合/)
+  assert.match(fusionHeader, /融合 开/)
 
   await press(app, '\x06')
   assert.equal(mode, 'fallback')
   const fallbackHeader = plain(renderFrame(app.viewState(), { cols: 80, rows: 24 })[0]!)
-  assert.doesNotMatch(fallbackHeader, /融合/)
+  assert.match(fallbackHeader, /融合 关/)
+  app.stop()
+})
+
+test('clicking the header search-mode button toggles the strategy', async () => {
+  let mode: 'fallback' | 'fusion' = 'fallback'
+  const toggling: ChatSource = {
+    label: 'test-model',
+    preset: 'default',
+    get searchMode() {
+      return mode
+    },
+    setSearchMode(next) {
+      mode = next
+      return mode
+    },
+    async *stream() {
+      yield { type: 'done' as const }
+    },
+  }
+  const app = makeTui(['点击'], toggling)
+  const cols = 80
+  const count = app.viewState().savedSessions
+  const left = frameLeftPad(cols)
+
+  const first = searchModeLabelRange(count, cols, mode)
+  assert.ok(first !== undefined, 'the mode button is drawn at this width')
+  assert.equal(headerHit(left + first.start, 1, count, cols, mode), 'mode')
+  assert.equal(searchModeLabelRange(count, 30, mode), undefined, 'narrow frames drop the button')
+  app.feedInput(`\x1b[<0;${left + first.start};1M`)
+  assert.equal(mode, 'fusion')
+
+  const second = searchModeLabelRange(count, cols, mode)
+  assert.ok(second !== undefined)
+  app.feedInput(`\x1b[<0;${left + second.start};1M`)
+  assert.equal(mode, 'fallback')
+  app.stop()
+})
+
+test('the mode button stays inside the frame and is dropped when too narrow', () => {
+  const app = makeTui()
+  const view = { ...app.viewState(), savedSessions: 12, searchMode: 'fallback' as const }
+  for (const cols of [20, 24, 28, 30, 32, 40, 60, 80, 140]) {
+    const frame = renderFrame(view, { cols, rows: 10 })
+    for (const line of frame) {
+      assert.ok(displayWidth(plain(line)) <= cols, `a ${cols}-column frame stays inside the terminal`)
+    }
+    const range = searchModeLabelRange(12, cols, 'fallback')
+    if (range !== undefined) {
+      assert.ok(range.end <= frameWidth(cols), `the button fits inside a ${cols}-column frame`)
+    }
+  }
+  assert.equal(searchModeLabelRange(12, 20, 'fallback'), undefined)
+  assert.ok(searchModeLabelRange(12, 80, 'fallback') !== undefined)
   app.stop()
 })
 
