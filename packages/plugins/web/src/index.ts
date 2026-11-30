@@ -58,11 +58,30 @@ export interface WebSearchRequest {
 /** Recency window accepted by {@link WebSearchRequest}. */
 export type FreshnessWindow = 'day' | 'week' | 'month' | 'year'
 
+/** One backend's outcome during a fused search. */
+export interface WebSearchAttempt {
+  readonly provider: string
+  /**
+   * `skipped` means the provider reported itself unavailable; `aborted` means
+   * the caller cancelled the search before the backend answered.
+   */
+  readonly outcome: 'hit' | 'empty' | 'off-topic' | 'failed' | 'timeout' | 'aborted' | 'skipped'
+  readonly elapsedMs: number
+  /** Sources this backend contributed after its own dedupe; 0 on failure. */
+  readonly resultCount: number
+  /** Clipped failure detail, only for `failed` or `aborted`. */
+  readonly reason?: string
+}
+
 /** Search outcome. */
 export interface WebSearchResult {
   readonly sources: readonly WebSearchSource[]
   /** True when the seam truncated `sources` to `maxResults`. */
   readonly truncated?: boolean
+  /** Identifier for one fused search; absent on the fallback chain. */
+  readonly searchId?: string
+  /** Per-backend diagnostics; absent on the fallback chain. */
+  readonly attempts?: readonly WebSearchAttempt[]
 }
 
 /** One fetch request. */

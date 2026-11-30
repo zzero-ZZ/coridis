@@ -32,6 +32,8 @@ import type { Config as SerperConfig } from './serper.ts'
 import { ConfigSchema as TavilyConfigSchema, TavilySearchProvider } from './tavily.ts'
 import type { Config as TavilyConfig } from './tavily.ts'
 import { clipForLog, dedupeByUrl, isRelevant, termsOf } from './shared.ts'
+import { FusionSearchProvider } from './fusion.ts'
+import type { FusionConfig } from './fusion.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'web-search-chain'
@@ -39,16 +41,24 @@ export const name = 'web-search-chain'
 /** Services required by the provider. */
 export const inject = ['web']
 
+/** Search strategies understood by the plugin. */
+export type SearchMode = 'fallback' | 'fusion'
+
 /** Provider config. */
 export interface Config {
   /**
-   * Try order; the first relevant non-empty batch wins. The default here is
+   * Try order; in fallback mode the first relevant non-empty batch wins, in
+   * fusion mode every provider is queried in parallel. The default here is
    * the single source of truth — presets and the web row may override it, but
    * they must not carry their own fallback default.
    */
   order?: string[]
   /** Per-provider config overrides, keyed by provider id. */
   providers?: Record<string, { timeoutMs?: number; baseURL?: string }>
+  /** `fallback` (default) is sequential; `fusion` is parallel RRF merge. */
+  mode?: SearchMode
+  /** Fusion tuning; only read when `mode` is `fusion`. */
+  fusion?: Required<FusionConfig>
 }
 
 export const ConfigSchema = z.object({
@@ -60,6 +70,16 @@ export const ConfigSchema = z.object({
     timeoutMs: z.number(),
     baseURL: z.string(),
   })).default({}),
+  mode: z.union([z.const('fallback'), z.const('fusion')]).default('fallback'),
+  fusion: z.object({
+    providerTimeoutMs: z.number().default(2500),
+    totalTimeoutMs: z.number().default(4000),
+    rrfK: z.number().default(60),
+    consensusBonus: z.number().default(0.005),
+    relevanceBonus: z.number().default(0.01),
+    maxResults: z.number().default(12),
+    weights: z.dict(z.number()).default({}),
+  }).default({}),
 })
 
 /**
@@ -187,7 +207,9 @@ export function apply(ctx: Context, config: Config): void {
     children.push(factory(resolved.providers[id] ?? {}))
   }
 
-  const provider = new ChainSearchProvider(children, logger)
+  const provider = resolved.mode === 'fusion'
+    ? new FusionSearchProvider(children, { ...resolved.fusion, logger })
+    : new ChainSearchProvider(children, logger)
   ctx.effect(() => ctx.web.registerSearchProvider(provider), 'web-search-chain.registerSearchProvider()')
 }
 
