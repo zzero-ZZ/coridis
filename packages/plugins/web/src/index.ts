@@ -133,12 +133,18 @@ export interface Config {
    * the default — presets and this row may only override it.
    */
   order?: string[]
+  /**
+   * Search strategy forwarded to the chain: `fallback` (default) tries the
+   * order sequentially, `fusion` queries every backend in parallel.
+   */
+  searchMode?: 'fallback' | 'fusion'
 }
 
 export const ConfigSchema = z.object({
   searchProvider: z.string(),
   fetchProvider: z.string(),
   order: z.array(z.string()),
+  searchMode: z.union([z.const('fallback'), z.const('fusion')]),
 })
 
 /**
@@ -272,6 +278,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     // The chain's ConfigSchema is the single source of truth for the order;
     // the row config may override it, nothing here may carry its own default.
     ...(config.order === undefined ? {} : { order: config.order }),
+    ...(config.searchMode === undefined ? {} : { mode: config.searchMode }),
     providers: {
       deepseek: { timeoutMs: 20_000 },
       tavily: { timeoutMs: 30_000 },

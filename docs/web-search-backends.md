@@ -299,7 +299,8 @@ P0 做完就能回答老师那句话："接口已接、多家可切、加新家�
 - **输出上限**：优先 `request.maxResults`，否则 `maxResults`（默认 12）；
   被相关性过滤或截断时 `truncated: true`。
 
-配置面在 `web/search/fallback` 的 `ConfigSchema`：
+配置面在 `web/search/fallback` 的 `ConfigSchema`（profile 里走 `@coridis/web` 整栈时，
+web 行用 `searchMode: fusion` 透传）：
 
 ```yaml
 mode: fusion            # 默认 fallback
