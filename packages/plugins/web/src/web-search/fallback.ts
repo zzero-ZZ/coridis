@@ -72,8 +72,8 @@ export const ConfigSchema = z.object({
   })).default({}),
   mode: z.union([z.const('fallback'), z.const('fusion')]).default('fallback'),
   fusion: z.object({
-    providerTimeoutMs: z.number().default(2500),
-    totalTimeoutMs: z.number().default(4000),
+    providerTimeoutMs: z.number().default(5000),
+    totalTimeoutMs: z.number().default(6000),
     rrfK: z.number().default(60),
     consensusBonus: z.number().default(0.005),
     relevanceBonus: z.number().default(0.01),

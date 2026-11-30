@@ -226,8 +226,8 @@ test('config defaults to fallback and fills the fusion tuning', () => {
     fusion: Record<string, number | Record<string, number>>
   }
   assert.equal(fallback.mode, 'fallback')
-  assert.equal(fallback.fusion.providerTimeoutMs, 2500)
-  assert.equal(fallback.fusion.totalTimeoutMs, 4000)
+  assert.equal(fallback.fusion.providerTimeoutMs, 5000)
+  assert.equal(fallback.fusion.totalTimeoutMs, 6000)
   assert.equal(fallback.fusion.rrfK, 60)
   assert.equal(fallback.fusion.maxResults, 12)
 

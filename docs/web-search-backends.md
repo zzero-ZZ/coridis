@@ -286,8 +286,10 @@ P0 做完就能回答老师那句话："接口已接、多家可切、加新家�
 `packages/plugins/web/src/web-search/fusion.ts` 的 `FusionSearchProvider`：
 
 - **并行召回**：所有 `available()` 的子后端同时查询，不再由第一个成功者短路。
-- **超时隔离**：每个后端 2.5s（`providerTimeoutMs`）、整体 4s（`totalTimeoutMs`，
-  实际单后端取两者较小值）；超时只丢掉该后端的票，不影响其它批次。
+- **超时隔离**：每个后端 5s（`providerTimeoutMs`）、整体 6s（`totalTimeoutMs`，
+  实际单后端取两者较小值）；超时只丢掉该后端的票，不影响其它批次。默认值按实测
+  调整过：同一批两条中文查询，Tavily 约 2.7s、Serper 约 4.6s，原来的 2.5s 会把
+  两家都砍掉，融合退化成 DeepSeek + Bing。
 - **合并去重**：按 canonical URL 合并，同一 URL 只保留首次出现的元数据。
 - **排序**：RRF（`k=60`）+ 共识加成（每多一家返回该 URL 加 `consensusBonus`）+
   相关性加成（命中查询词比例 × `relevanceBonus`）；同一后端内部的原始名次参与 RRF。
@@ -305,8 +307,8 @@ web 行用 `searchMode: fusion` 透传）：
 ```yaml
 mode: fusion            # 默认 fallback
 fusion:
-  providerTimeoutMs: 2500
-  totalTimeoutMs: 4000
+  providerTimeoutMs: 5000
+  totalTimeoutMs: 6000
   rrfK: 60
   consensusBonus: 0.005
   relevanceBonus: 0.01
@@ -318,6 +320,10 @@ fusion:
 离题过滤/best-effort、失败隔离与日志截断、整体超时、结果上限、全失败、
 不可用后端跳过、调用方中止，以及 `ConfigSchema` 默认值。**默认 `pnpm test`
 仍然不联网**；开融合只是把这次 `web_search` 变成并行请求，费用约为单后端的 2～5 倍。
+
+实测（2026-11-30，同一批两条中文查询）：fallback 约 1.0s（DeepSeek 命中即返回）；
+fusion 约 3.5～5s，通常 3～4 家返回，Tavily 偶发 5s 超时。融合是用延迟换来源多样性，
+不是低延迟路径，所以默认关闭。
 
 ---
 

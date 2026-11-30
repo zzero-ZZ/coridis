@@ -50,8 +50,10 @@ export interface FusionOptions extends FusionConfig {
 }
 
 const DEFAULTS = {
-  providerTimeoutMs: 2500,
-  totalTimeoutMs: 4000,
+  // Tavily/Serper answer in ~2.7s/~4.6s on the reference network, so a 2.5s
+  // deadline would discard them on most multi-query batches.
+  providerTimeoutMs: 5000,
+  totalTimeoutMs: 6000,
   rrfK: 60,
   consensusBonus: 0.005,
   relevanceBonus: 0.01,
