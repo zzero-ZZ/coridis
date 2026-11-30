@@ -378,3 +378,9 @@ CORIDIS_SEARCH_SITES=taobao.com,jd.com
 lookalike 域名不通过、全部越界抛 scope 错误、fusion 的 `out-of-scope` 标记与
 scope 错误、`web_search` 的查询改写与二次过滤、`web_fetch` 的站外拒绝与子域名
 放行、配置默认 `sites: []`。
+
+实测（2026-11-30，查询 `iPhone 16 价格 (site:taobao.com OR site:jd.com)`，
+scope 为 `taobao.com,jd.com`）：DeepSeek 搜索返回空并自动换下一家，Tavily
+约 2.3s 返回 8 条，主机全部是 `taobao.com` 的子域名（`shuma` / `bk` /
+`guangtao` / `www`）；这一轮没有 `jd.com` 命中，但也没有任何站外结果漏出。
+围栏证明的是「越界结果被丢掉」，不保证每个目标站点当轮都有结果。
