@@ -31,6 +31,7 @@ import { ConfigSchema as SerperConfigSchema, SerperSearchProvider } from './serp
 import type { Config as SerperConfig } from './serper.ts'
 import { ConfigSchema as TavilyConfigSchema, TavilySearchProvider } from './tavily.ts'
 import type { Config as TavilyConfig } from './tavily.ts'
+import { clipForLog, dedupeByUrl, isRelevant, termsOf } from './shared.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'web-search-chain'
@@ -60,80 +61,6 @@ export const ConfigSchema = z.object({
     baseURL: z.string(),
   })).default({}),
 })
-
-/** Compare by identity rather than by a `www` prefix or a trailing slash. */
-function canonicalUrl(url: string): string {
-  try {
-    const parsed = new URL(url)
-    const host = parsed.hostname.replace(/^www\./, '').toLowerCase()
-    return `${host}${parsed.pathname.replace(/\/+$/, '')}${parsed.search}`.toLowerCase()
-  } catch {
-    return url.trim().toLowerCase()
-  }
-}
-
-/** Drop repeated URLs from one batch, keeping the first copy. */
-function dedupeByUrl(sources: readonly WebSearchSource[]): WebSearchSource[] {
-  const seen = new Set<string>()
-  const kept: WebSearchSource[] = []
-  for (const source of sources) {
-    const key = canonicalUrl(source.url)
-    if (seen.has(key)) continue
-    seen.add(key)
-    kept.push(source)
-  }
-  return kept
-}
-
-/**
- * One log line, never a paragraph. A backend error carries up to 300 characters
- * of response body — a 401 dumps the relay's whole JSON — and a message that
- * long wraps, pushing the rows around it out of the frame.
- */
-function clipForLog(text: string, limit = 120): string {
-  const flat = text.replace(/\s+/g, ' ').trim()
-  return flat.length <= limit ? flat : `${flat.slice(0, limit)}…`
-}
-
-/** English function words that carry no topical signal in a search query. */
-const STOP_WORDS = new Set([
-  'the', 'a', 'an', 'and', 'or', 'of', 'to', 'in', 'on', 'at', 'for', 'from',
-  'is', 'are', 'was', 'were', 'be', 'been', 'do', 'does', 'did', 'what', 'who',
-  'whom', 'whose', 'when', 'where', 'why', 'how', 'this', 'that', 'these',
-  'those', 'it', 'its', 'with', 'about', 'by', 'as', 'vs', 'me', 'my', 'you',
-  'your', 'we', 'our', 'they', 'their', 'i', 's', 're',
-])
-
-/**
- * Terms the relevance gate looks for: Chinese runs become 2-grams (the
- * smallest unit that still carries meaning without a segmenter), Latin words
- * drop single characters and stop words; at most 12 terms.
- */
-function termsOf(query: string): string[] {
-  const text = query.toLowerCase()
-  const terms: string[] = []
-  for (const run of text.match(/[㐀-鿿豈-﫿]+/g) ?? []) {
-    for (let index = 0; index + 2 <= run.length; index++) terms.push(run.slice(index, index + 2))
-  }
-  for (const word of text.match(/[a-z0-9]+/g) ?? []) {
-    if (word.length > 1 && !STOP_WORDS.has(word)) terms.push(word)
-  }
-  return [...new Set(terms)].slice(0, 12)
-}
-
-/**
- * Whether any source mentions any term (case-insensitive). Pure-English terms
- * match whole words only, so "art" does not hit "start"; Chinese 2-grams and
- * other tokens use a plain substring test.
- */
-function isRelevant(sources: readonly WebSearchSource[], terms: readonly string[]): boolean {
-  if (terms.length === 0) return true
-  const texts = sources.map(source =>
-    `${source.title}\n${source.url}\n${source.summary ?? ''}\n${source.excerpt ?? ''}`.toLowerCase())
-  return terms.some(term => texts.some(text => /^[a-z0-9]+$/.test(term)
-    ? new RegExp(`\\b${term}\\b`).test(text)
-    : text.includes(term)))
-}
 
 /**
  * Query the children in order and return the first batch that is both non-empty
