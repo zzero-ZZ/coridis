@@ -12,7 +12,7 @@ import type { Context } from 'cordis'
 import { AnthropicAdapter } from '@zz-agent/providers/anthropic'
 import { OpenAiCompatibleAdapter } from '@zz-agent/providers/openai'
 import { createAssistantMessage, createToolResultMessage } from '@zz-agent/core/llm'
-import type { GenerateOptions, ToolCallBlock } from '@zz-agent/core/llm'
+import type { GenerateOptions, TokenUsage, ToolCallBlock } from '@zz-agent/core/llm'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ToolDefinition, ToolExecutionResult } from '@zz-agent/core/tools'
 import {
@@ -49,6 +49,8 @@ export type ChatEvent =
   | { type: 'tool'; phase: 'start' | 'end'; name: string; detail: string }
   /** URLs the tools actually returned, plus URLs the answer made up. */
   | { type: 'sources'; sources: readonly CitationSource[]; unverified: readonly string[] }
+  /** Tokens billed across every tool round of this turn, when reported. */
+  | { type: 'usage'; usage: TokenUsage }
   | { type: 'error'; message: string }
   | { type: 'done' }
 
@@ -251,6 +253,13 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
       // URLs the model wrote on its own; both are collected across the turn.
       const citations = new CitationLedger()
       let answerText = ''
+      // A turn can span several rounds, and every round is billed on its own
+      // prompt. The view shows one figure per turn, so sum what each round
+      // reports instead of keeping only the last round's counters.
+      let inputTokens = 0
+      let outputTokens = 0
+      let totalTokens = 0
+      let sawUsage = false
 
       try {
         let exhausted = true
@@ -278,6 +287,12 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
               yield { type: 'text', delta: chunk.text }
             } else if (chunk.type === 'block-end' && chunk.block.type === 'tool-call') {
               calls.push(chunk.block)
+            } else if (chunk.type === 'usage') {
+              sawUsage = true
+              inputTokens += chunk.usage.inputTokens
+              outputTokens += chunk.usage.outputTokens
+              totalTokens += chunk.usage.totalTokens
+                ?? chunk.usage.inputTokens + chunk.usage.outputTokens
             } else if (chunk.type === 'finish') {
               reason = chunk.reason
             }
@@ -353,6 +368,12 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
             if (chunk.type === 'text-delta') {
               answerText += chunk.text
               yield { type: 'text', delta: chunk.text }
+            } else if (chunk.type === 'usage') {
+              sawUsage = true
+              inputTokens += chunk.usage.inputTokens
+              outputTokens += chunk.usage.outputTokens
+              totalTokens += chunk.usage.totalTokens
+                ?? chunk.usage.inputTokens + chunk.usage.outputTokens
             }
           }
         }
@@ -360,6 +381,9 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
         const report = citations.report(answerText)
         if (report.sources.length > 0 || report.unverified.length > 0) {
           yield { type: 'sources', sources: report.sources, unverified: report.unverified }
+        }
+        if (sawUsage) {
+          yield { type: 'usage', usage: { inputTokens, outputTokens, totalTokens } }
         }
       } catch (error) {
         // A user interrupt is not a failure worth a red line in the view.

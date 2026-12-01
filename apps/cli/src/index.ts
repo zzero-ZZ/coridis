@@ -169,6 +169,9 @@ async function runOneShot(prompt: string, source: ChatSource): Promise<void> {
         wrote = true
       } else if (event.type === 'tool') {
         if (event.phase === 'start') process.stderr.write(`[${event.name}] ${event.detail}\n`)
+      } else if (event.type === 'usage') {
+        // Token accounting is a terminal affordance; a pipe gets the answer
+        // and its sources, nothing else.
       } else if (event.type === 'sources') {
         // Sources have to be visible in a pipe too: the prompt tells the model
         // not to type URLs, so this list is where the real links live.

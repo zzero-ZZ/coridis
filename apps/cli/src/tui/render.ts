@@ -81,6 +81,12 @@ export interface ViewState {
   clipboardNotice?: string | null
   /** Whether appended source lists are expanded in the transcript (Ctrl+O). */
   sourcesExpanded?: boolean
+  /** Token counters summed over the last finished turn, when reported. */
+  usage?: { inputTokens: number; outputTokens: number; totalTokens: number }
+  /** Wall-clock duration of the last finished turn, in milliseconds. */
+  elapsedMs?: number
+  /** Messages typed while a reply was streaming; they run when it ends. */
+  queued?: number
 }
 
 /** One row of the session picker, already clipped for display. */
@@ -828,6 +834,19 @@ function charWidthish(ch: string): number {
   return displayWidth(ch)
 }
 
+/** `3.2s` under a minute, `2m05s` above it. */
+function formatDuration(ms: number): string {
+  const seconds = Math.max(0, ms) / 1000
+  if (seconds < 60) return `${seconds.toFixed(1)}s`
+  const minutes = Math.floor(seconds / 60)
+  return `${minutes}m${String(Math.round(seconds % 60)).padStart(2, '0')}s`
+}
+
+/** `987` stays exact; anything from a thousand up is rounded to `1.2k`. */
+function formatTokens(count: number): string {
+  return count < 1000 ? `${count}` : `${(count / 1000).toFixed(1)}k`
+}
+
 function chatStatus(view: ViewState, width: number): string {
   let statusPlain: string
   let statusStyled: string
@@ -860,7 +879,11 @@ function chatStatus(view: ViewState, width: number): string {
   }
 
   const info = ` · session ${view.date} · ${view.turns} turns`
+    + (view.elapsedMs === undefined ? '' : ` · ${formatDuration(view.elapsedMs)}`)
+    + (view.usage === undefined ? '' : ` · ${formatTokens(view.usage.totalTokens)} tok`)
   const turns = ` · ${view.turns} turns`
+    + (view.elapsedMs === undefined ? '' : ` · ${formatDuration(view.elapsedMs)}`)
+    + (view.usage === undefined ? '' : ` · ${formatTokens(view.usage.totalTokens)} tok`)
   const candidates: readonly { plain: string; styled: string }[] = [
     { plain: statusPlain + info, styled: statusStyled + `${t.muted}${info}${RESET}` },
     { plain: statusPlain + turns, styled: statusStyled + `${t.muted}${turns}${RESET}` },
@@ -875,9 +898,13 @@ function chatStatus(view: ViewState, width: number): string {
       ? 'Ctrl+C 复制 · Esc 取消'
       : view.clipboardNotice != null && view.clipboardNotice !== ''
         ? view.clipboardNotice
-        : view.status.kind === 'idle'
-          ? '/help · /clear · /exit'
-          : view.status.kind === 'error' ? '输入继续' : 'Esc 中止'
+        : view.queued !== undefined && view.queued > 0
+          // The queue outranks the idle hint: a message the user typed is
+          // waiting, and Esc is the way to drop it along with the turn.
+          ? `已排队 ${view.queued} 条 · Esc 中止并清空`
+          : view.status.kind === 'idle'
+            ? '/help · /clear · /exit'
+            : view.status.kind === 'error' ? '输入继续' : 'Esc 中止'
   const hintWidth = displayWidth(hint)
 
   // Prefer a line that keeps both the status and the key hint. If none fits,

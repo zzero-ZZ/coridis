@@ -109,6 +109,10 @@ export class OpenAiCompatibleAdapter extends LlmAdapter {
       model: options.model,
       messages: this.project(options),
       stream: true,
+      // Without this the stream carries no counters at all; the terminal cannot
+      // report what a reply cost. Relays that ignore the field simply stay
+      // silent and the view shows no figure.
+      stream_options: { include_usage: true },
     }
     if (options.tools !== undefined && options.tools.length > 0) {
       body.tools = options.tools.map(tool => ({

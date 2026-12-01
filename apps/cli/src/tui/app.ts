@@ -182,6 +182,12 @@ export class Tui {
   /** Launch-card animation tick; only advanced while the splash is showing. */
   private sweep = 0
   private busy = false
+  /** Prompts typed while a turn was streaming; drained when that turn ends. */
+  private readonly queue: string[] = []
+  /** What the last finished turn cost, when the provider reported counters. */
+  private usage: { inputTokens: number; outputTokens: number; totalTokens: number } | null = null
+  /** Wall-clock of the last finished turn, in milliseconds. */
+  private elapsedMs: number | null = null
   private abortController: AbortController | null = null
 
   /** Rows of the previous frame, used to skip unchanged lines. */
@@ -1308,9 +1314,12 @@ export class Tui {
   }
 
   private async submit(prefill?: string): Promise<void> {
-    if (this.busy) return
     const text = (prefill ?? this.chars.join('')).trim()
     if (text === '') return
+    if (this.busy) {
+      this.enqueue(text)
+      return
+    }
     this.selection = null
     this.selecting = false
     this.inputSelection = null
@@ -1338,6 +1347,9 @@ export class Tui {
     this.blocks.push({ kind: 'user', text })
     this.turns++
     this.dirty = true
+    // The previous turn's counters must not sit under a turn that has not
+    // reported its own yet; the new figures arrive with the final event.
+    this.usage = null
     this.status = { kind: 'streaming' }
     this.busy = true
     const controller = new AbortController()
@@ -1345,6 +1357,7 @@ export class Tui {
     this.startSpinner()
     this.render()
 
+    const started = Date.now()
     let failed = false
     try {
       for await (const event of this.source.stream(this.transcript(), controller.signal)) {
@@ -1367,17 +1380,63 @@ export class Tui {
         if (block.kind === 'assistant') block.streaming = false
       }
       if (controller.signal.aborted) {
-        this.blocks.push({ kind: 'notice', text: '已中止本次回复。' })
+        // An interrupt is meant to stop the work, not to start the next piece
+        // of it: anything queued behind the aborted turn is dropped with it.
+        const dropped = this.queue.length
+        this.queue.length = 0
+        this.blocks.push({
+          kind: 'notice',
+          text: dropped === 0
+            ? '已中止本次回复。'
+            : `已中止本次回复，排队的 ${dropped} 条已清空。`,
+        })
         this.status = { kind: 'idle' }
       } else if (!failed) {
         this.status = { kind: 'idle' }
       }
+      this.elapsedMs = Date.now() - started
       this.abortController = null
       this.busy = false
       this.stopSpinner()
       this.persist()
       this.render()
+      this.drainQueue()
     }
+  }
+
+  /**
+   * A message typed while a reply is streaming joins the queue instead of
+   * being dropped, and runs as soon as the current turn ends. Commands are
+   * refused: a preset switch or session delete interleaving with a turn that
+   * is still writing to the same transcript would corrupt both.
+   */
+  private enqueue(text: string): void {
+    if (text.startsWith('/')) {
+      this.blocks.push({ kind: 'notice', text: '生成中不能执行命令；等这一轮结束再发。' })
+      this.render()
+      return
+    }
+    this.queue.push(text)
+    this.pushHistory(text)
+    // The draft moved into the queue, so the composer must not keep a copy of
+    // it; the transcript shows the queue count until it is sent.
+    this.chars = []
+    this.cursor = 0
+    this.inputSelection = null
+    this.historyIndex = null
+    this.draft = []
+    this.undoStack.length = 0
+    this.redoStack.length = 0
+    this.lastEditKind = null
+    this.render()
+  }
+
+  /** Run the next queued message once the view is free again. */
+  private drainQueue(): void {
+    if (this.busy || this.queue.length === 0) return
+    const next = this.queue.shift()
+    if (next === undefined) return
+    void this.submit(next)
   }
 
   /**
@@ -1442,6 +1501,8 @@ export class Tui {
       this.stopSpinner()
       this.persist()
       this.render()
+      // A message typed during the fetch waited for the same event loop slot.
+      this.drainQueue()
     }
   }
 
@@ -1489,6 +1550,14 @@ export class Tui {
       case 'error': {
         this.blocks.push({ kind: 'error', message: event.message })
         this.status = { kind: 'error' }
+        return
+      }
+      case 'usage': {
+        this.usage = {
+          inputTokens: event.usage.inputTokens,
+          outputTokens: event.usage.outputTokens,
+          totalTokens: event.usage.totalTokens ?? event.usage.inputTokens + event.usage.outputTokens,
+        }
         return
       }
       case 'done':
@@ -1780,6 +1849,9 @@ export class Tui {
         : { anchor: this.inputSelection.anchor, focus: this.inputSelection.focus },
       clipboardNotice: this.clipboardNotice,
       sourcesExpanded: this.sourcesExpanded,
+      ...(this.usage === null ? {} : { usage: { ...this.usage } }),
+      ...(this.elapsedMs === null ? {} : { elapsedMs: this.elapsedMs }),
+      ...(this.queue.length === 0 ? {} : { queued: this.queue.length }),
     }
   }
 
