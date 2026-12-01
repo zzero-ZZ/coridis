@@ -11,6 +11,7 @@
 import type { Block } from './render.ts'
 import type { PresetSwitch } from './chat.ts'
 import { deliverCopy } from './clipboard.ts'
+import { isSourceNoticeText } from './citations.ts'
 import { listPresets } from '@zz-agent/core/preset'
 import { formatSessions, listSessions, loadSession } from './sessions.ts'
 import type { SessionEventRecord } from './sessions.ts'
@@ -138,7 +139,7 @@ async function presetList(current: string): Promise<string> {
 
 /** The appended source list, as opposed to notices like an aborted turn. */
 function isSourceNotice(block: Block): block is Extract<Block, { kind: 'notice' }> {
-  return block.kind === 'notice' && block.text.startsWith('来源（本轮工具实际返回）：')
+  return block.kind === 'notice' && isSourceNoticeText(block.text)
 }
 
 /** Copy the conversation out of the alternate screen and into the clipboard. */

@@ -13,7 +13,8 @@ import test from 'node:test'
 import { Tui } from '../apps/cli/src/tui/app.ts'
 import type { ChatSource } from '../apps/cli/src/tui/chat.ts'
 import { caretPosition, renderFrame } from '../apps/cli/src/tui/render.ts'
-import type { Screen } from '../apps/cli/src/tui/render.ts'
+import type { Block, Screen } from '../apps/cli/src/tui/render.ts'
+import { SOURCES_NOTICE_PREFIX } from '../apps/cli/src/tui/citations.ts'
 import { displayWidth } from '../apps/cli/src/tui/text.ts'
 
 const source: ChatSource = {
@@ -129,4 +130,44 @@ test('the hidden terminal cursor follows the composer caret for IME anchoring', 
   } as Key)
   assert.match(output, /\x1b\[23;8H$/, 'the repaint ends by parking the cursor on the caret')
   app.stop()
+})
+
+test('source lists stay folded behind a summary until Ctrl+O', () => {
+  const input = new PassThrough() as unknown as NodeJS.ReadStream
+  const sink = new PassThrough()
+  Object.assign(sink, { columns: 70, rows: 24 })
+  const app = new Tui(
+    { source, profile: 'cli', prompt: 'go' },
+    () => {},
+    { input, output: sink as unknown as NodeJS.WriteStream },
+  )
+  const transcript = app.viewState().blocks as Block[]
+  transcript.length = 0
+  transcript.push({
+    kind: 'notice',
+    text: `${SOURCES_NOTICE_PREFIX}\n[1] Cordis 文档 · Cordis\n    https://cordis.example/docs`,
+  })
+
+  try {
+    const folded = renderFrame(app.viewState(), { cols: 70, rows: 24 }).map(plain).join('\n')
+    assert.match(folded, /来源（本轮工具实际返回） · 1 条 · Ctrl\+O 展开/)
+    assert.doesNotMatch(folded, /cordis\.example/, 'links stay out of the frame while folded')
+
+    // The summary wraps instead of overflowing the frame on narrow terminals.
+    for (const cols of [20, 24, 30]) {
+      for (const line of renderFrame(app.viewState(), { cols, rows: 24 })) {
+        assert.ok(displayWidth(plain(line)) <= cols, `${cols}-column frame has an overlong row`)
+      }
+    }
+
+    app.pressKey('', { name: 'o', ctrl: true } as Key)
+    assert.equal(app.viewState().sourcesExpanded, true)
+    const expanded = renderFrame(app.viewState(), { cols: 70, rows: 24 }).map(plain).join('\n')
+    assert.match(expanded, /https:\/\/cordis\.example\/docs/)
+
+    app.pressKey('', { name: 'o', ctrl: true } as Key)
+    assert.equal(app.viewState().sourcesExpanded, false)
+  } finally {
+    app.stop()
+  }
 })

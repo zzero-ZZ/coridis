@@ -18,6 +18,7 @@ import { inputSelectionCells, inputSelectionIsEmpty } from './composer.ts'
 import type { InputSelection } from './composer.ts'
 import { highlightSelected, lineSelection, selectionIsEmpty } from './selection.ts'
 import type { Selection } from './selection.ts'
+import { countSources, isSourceNoticeText, SOURCES_NOTICE_TITLE } from './citations.ts'
 
 export type Screen = 'splash' | 'chat' | 'picker'
 
@@ -78,6 +79,8 @@ export interface ViewState {
   inputSelection?: InputSelection | null
   /** Short-lived feedback after a copy; replaces the status hint. */
   clipboardNotice?: string | null
+  /** Whether appended source lists are expanded in the transcript (Ctrl+O). */
+  sourcesExpanded?: boolean
 }
 
 /** One row of the session picker, already clipped for display. */
@@ -648,6 +651,17 @@ export function historyLines(view: ViewState, width: number): Row[] {
 
       case 'notice': {
         assistantTurn = false
+        // Source lists are link-heavy and often run to a dozen entries, so
+        // they stay folded behind one summary line until Ctrl+O asks for the
+        // detail. The block text is untouched, which keeps `/copy` intact.
+        if (isSourceNoticeText(block.text) && view.sourcesExpanded !== true) {
+          const summary = `${SOURCES_NOTICE_TITLE} · ${countSources(block.text)} 条 · Ctrl+O 展开`
+          wrapCached(summary, Math.max(1, width - 2)).forEach((line, lineIndex) => {
+            if (lineIndex === 0) push('· ' + line, `${t.brown}· ${t.muted}${line}${RESET}`)
+            else push('  ' + line, `  ${t.muted}${line}${RESET}`)
+          })
+          break
+        }
         const wrapped = wrapCached(block.text, Math.max(1, width - 2))
         wrapped.forEach((line, lineIndex) => {
           if (lineIndex === 0) push('· ' + line, `${t.brown}· ${t.muted}${line}${RESET}`)

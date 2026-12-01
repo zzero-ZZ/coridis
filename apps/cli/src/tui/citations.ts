@@ -106,6 +106,32 @@ export function formatSources(sources: readonly CitationSource[], limit = 12): s
   return lines.join('\n')
 }
 
+/** Heading of the per-turn source list block; the colon ends the title line. */
+export const SOURCES_NOTICE_TITLE = '来源（本轮工具实际返回）'
+export const SOURCES_NOTICE_PREFIX = `${SOURCES_NOTICE_TITLE}：`
+
+/** True when `text` is a source list produced by `formatSources`. */
+export function isSourceNoticeText(text: string): boolean {
+  return text.startsWith(SOURCES_NOTICE_PREFIX)
+}
+
+/**
+ * Count the sources a `formatSources` block describes: the numbered entries
+ * plus the trailing "…另有 N 条未列出" remainder.
+ */
+export function countSources(text: string): number {
+  let total = 0
+  for (const line of text.split('\n')) {
+    if (/^\[\d+\] /.test(line)) {
+      total++
+      continue
+    }
+    const more = /^…另有 (\d+) 条未列出$/.exec(line)
+    if (more !== null) total += Number(more[1])
+  }
+  return total
+}
+
 /** Absolute URLs in model text; punctuation and markdown emphasis are trimmed. */
 export function extractUrls(text: string): string[] {
   const urls: string[] = []

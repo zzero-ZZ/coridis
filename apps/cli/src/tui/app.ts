@@ -10,7 +10,7 @@ import type { Key } from 'node:readline'
 import { crawlPage } from '../boot.ts'
 import type { ChatEvent, ChatMessage, ChatSource, PresetSwitch, ToolOutcome } from './chat.ts'
 import type { CitationSource } from './citations.ts'
-import { formatSources } from './citations.ts'
+import { formatSources, SOURCES_NOTICE_PREFIX } from './citations.ts'
 import { deliverCopy } from './clipboard.ts'
 import {
   inputSelectionIsEmpty,
@@ -74,6 +74,7 @@ const HELP = [
   '会话列表里按 d 两次删除选中会话（Esc 取消）',
   '点击顶部「＋新话题」或按 Ctrl+N  开新话题（保留当前 preset）',
   '点击顶栏「融合」按钮或按 Ctrl+F  切换搜索模式（顺序降级 / 并行融合）',
+  'Ctrl+O  展开 / 收起回答末尾的来源列表',
   '↑ ↓ 翻阅输入历史',
   'Ctrl+Z 撤销 · Ctrl+Y 重做 · Ctrl+A 全选（输入框为空时全选对话）',
   'Ctrl+←/→ 按词移动 · Shift+←/→/Home/End 扩展输入选区',
@@ -158,6 +159,8 @@ export class Tui {
   private selecting = false
   /** Copy feedback shown in the status hint until the next action. */
   private clipboardNotice: string | null = null
+  /** Whether source lists in the transcript show their links (Ctrl+O). */
+  private sourcesExpanded = false
   /** Parses mouse reports, including ones split across stdin chunks. */
   private readonly mouse = new MouseInput()
   /** Set while the current stdin chunk is a mouse report or paste; see `onStdinData`. */
@@ -616,6 +619,16 @@ export class Tui {
   }
 
   /**
+   * Fold or unfold every source list in the transcript. The blocks keep the
+   * full text, so `/copy` and the folded summary are unaffected by the view
+   * state; only the frame changes.
+   */
+  private toggleSources(): void {
+    this.sourcesExpanded = !this.sourcesExpanded
+    this.render()
+  }
+
+  /**
    * Flip the search strategy without rebuilding the web stack. A search
    * already in flight keeps the strategy it started with; the next tool call
    * reads the new mode.
@@ -783,6 +796,12 @@ export class Tui {
     // tools resolve `ctx.web.search` per call, so no stack rebuild is needed.
     if (key.ctrl && key.name === 'f') {
       this.toggleSearchMode()
+      return
+    }
+    // Ctrl+O folds or unfolds the source lists appended after each answer;
+    // the default is folded so the links do not dominate the transcript.
+    if (key.ctrl && key.name === 'o') {
+      this.toggleSources()
       return
     }
 
@@ -1496,7 +1515,7 @@ export class Tui {
     if (sources.length > 0) {
       this.blocks.push({
         kind: 'notice',
-        text: `来源（本轮工具实际返回）：\n${formatSources(sources)}`,
+        text: `${SOURCES_NOTICE_PREFIX}\n${formatSources(sources)}`,
       })
     }
     this.status = { kind: 'idle' }
@@ -1760,6 +1779,7 @@ export class Tui {
         ? null
         : { anchor: this.inputSelection.anchor, focus: this.inputSelection.focus },
       clipboardNotice: this.clipboardNotice,
+      sourcesExpanded: this.sourcesExpanded,
     }
   }
 

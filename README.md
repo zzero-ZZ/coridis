@@ -52,6 +52,7 @@ zz-agent --dump-config          # 只看组合后的插件行
 输入框支持 Ctrl+Z 撤销 / Ctrl+Y 重做、Ctrl+A 全选（草稿为空时全选对话）、
 Ctrl+W / Ctrl+K / Ctrl+U 删除、Ctrl+←/→ 按词移动、Shift+←/→/Home/End 扩选；
 有草稿选区时 Ctrl+C 复制、Ctrl+X 剪切，Esc 先取消选区。
+回答末尾的来源列表默认折叠成一行摘要，按 Ctrl+O 展开或收起（`/copy` 始终带完整链接）。
 每轮对话结束后自动存到 `~/.zz-agent/sessions/<id>.json`；`ZZ_AGENT_HOME` 或启动参数
 `--home <dir>` 可改存放位置（`/copy` 的 txt 也在同一目录下）。
 

@@ -45,7 +45,7 @@
 - TUI 工具循环已接入 core `ToolExecutor`；`news` 人格要求当天时效、两个不同域名正文交叉验证，`default` 允许 4～6 组关键词重试。
 - 修复 TUI 鼠标输入：点击/拖拽报文也标记为已消费，不再漏进输入框；未完成的鼠标报文残片会跨 chunk 缓冲，只有滚轮改变 `scroll` 并触发重绘。除 SGR（`?1006`）外也识别终端回退的 X10 报文（`ESC [ M` + 3 字节）——不支持 `?1006` 的终端会把点击/滚轮字节漏进输入框显示成乱码。离线用例见 `tests/cli-mouse.spec.ts`。
 - 修复 `default` 预设只发一个词不搜索：单词/短语强制先搜，一次 `web_search` 严格发两条查询（网络义查询放第一位，避免被字面义结果挤掉），回答分字面/网络两层，无证据不得断言“没有梗”或自行联想；`news` 人格未改。
-- 引用来源防伪（2026-11-30）：系统提示词在 persona 之后追加硬约束——引用只写来源标题和站点名，不要手写 URL。本轮 `web_search` 返回的 URL 与 `web_fetch` 读取成功（2xx 且无异常提示）的 URL 进入引用账本，按 `canonicalUrl` 去重（`www.`、尾斜杠、http/https 视为同一来源）；回答结束后终端追加「来源（本轮工具实际返回）」列表，`-p` 模式同样输出到 stdout。答案里出现账本之外的 URL 时，TUI 以红色「未核对链接」提示，`-p` 模式写到 stderr；`/copy` 会带上最近一条回答的来源列表，不再因为模型不写 URL 而丢链接。账本与 URL 提取在 `apps/cli/src/tui/citations.ts`，离线用例见 `tests/citation-guard.spec.ts`；端到端用例在 `tests/cli-tool-loop.spec.ts` 覆盖 `sources` 事件与伪造链接告警。
+- 引用来源防伪（2026-11-30）：系统提示词在 persona 之后追加硬约束——引用只写来源标题和站点名，不要手写 URL。本轮 `web_search` 返回的 URL 与 `web_fetch` 读取成功（2xx 且无异常提示）的 URL 进入引用账本，按 `canonicalUrl` 去重（`www.`、尾斜杠、http/https 视为同一来源）；回答结束后终端追加「来源（本轮工具实际返回）」列表，`-p` 模式同样输出到 stdout。答案里出现账本之外的 URL 时，TUI 以红色「未核对链接」提示，`-p` 模式写到 stderr；`/copy` 会带上最近一条回答的来源列表，不再因为模型不写 URL 而丢链接。账本与 URL 提取在 `apps/cli/src/tui/citations.ts`，离线用例见 `tests/citation-guard.spec.ts`；端到端用例在 `tests/cli-tool-loop.spec.ts` 覆盖 `sources` 事件与伪造链接告警。TUI 里来源列表默认折叠成一行摘要（「来源（本轮工具实际返回） · N 条 · Ctrl+O 展开」），Ctrl+O 全局展开/收起；折叠只影响绘制，块文本与 `/copy` 保持完整，`-p` 模式仍直接输出完整列表。
 
 ### 文档与测试
 

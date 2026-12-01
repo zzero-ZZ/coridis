@@ -8,7 +8,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { ToolExecutionResult } from '@zz-agent/core/tools'
-import { CitationLedger, extractUrls } from '../apps/cli/src/tui/citations.ts'
+import { CitationLedger, countSources, extractUrls, formatSources, isSourceNoticeText } from '../apps/cli/src/tui/citations.ts'
+import { SOURCES_NOTICE_PREFIX } from '../apps/cli/src/tui/citations.ts'
 
 function success(value: unknown): ToolExecutionResult {
   return { isError: false, value: value as JsonValue, content: [] }
@@ -85,4 +86,17 @@ test('failed tool results and unknown tools contribute nothing', () => {
     sources: [],
     unverified: ['https://a.example/x'],
   })
+})
+
+test('the folded source summary counts listed and remainder entries', () => {
+  const sources = Array.from({ length: 15 }, (_, index) => ({
+    title: `来源 ${index + 1}`,
+    url: `https://e.example/${index + 1}`,
+  }))
+  const text = `${SOURCES_NOTICE_PREFIX}\n${formatSources(sources)}`
+
+  assert.equal(isSourceNoticeText(text), true)
+  assert.equal(countSources(text), 15)
+  assert.equal(countSources(`${SOURCES_NOTICE_PREFIX}\n${formatSources(sources.slice(0, 3))}`), 3)
+  assert.equal(isSourceNoticeText('普通提示'), false)
 })
