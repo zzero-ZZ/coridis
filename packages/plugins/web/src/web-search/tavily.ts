@@ -1,7 +1,7 @@
 /**
  * Tavily search provider for `ctx.web`. One API key, one batched query call;
  * credentials resolve from the environment at request time.
- * @module @zz-harmness/web/search/tavily
+ * @module @zz-agent/web/search/tavily
  */
 
 import type { Context } from 'cordis'

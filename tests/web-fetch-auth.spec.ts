@@ -16,8 +16,8 @@ import {
   HttpFetchProvider,
   readCookie,
   writeCookie,
-} from '@zz-harmness/web/fetch/http'
-import type { Config } from '@zz-harmness/web/fetch/http'
+} from '@zz-agent/web/fetch/http'
+import type { Config } from '@zz-agent/web/fetch/http'
 
 interface Seen {
   cookie?: string
@@ -60,7 +60,7 @@ async function startServer(): Promise<{
 }
 
 async function makeHome(t: { after: (fn: () => Promise<void>) => void }): Promise<string> {
-  const home = await mkdtemp(join(tmpdir(), 'zz-harmness-fetch-auth-'))
+  const home = await mkdtemp(join(tmpdir(), 'zz-agent-fetch-auth-'))
   t.after(() => rm(home, { recursive: true, force: true }))
   return home
 }

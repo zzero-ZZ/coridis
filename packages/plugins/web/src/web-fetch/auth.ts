@@ -1,16 +1,16 @@
 /**
- * On-disk cookie jar shared by the fetch provider and `zz-harmness auth`.
+ * On-disk cookie jar shared by the fetch provider and `zz-agent auth`.
  *
  * One JSON file per host, and the filename *is* the whitelist: a URL whose
  * `hostname` has no file here never receives a Cookie header. The `host` field
  * repeats the name so a renamed or copied file cannot lend its cookie to a
  * different site.
- * @module @zz-harmness/web/fetch/auth
+ * @module @zz-agent/web/fetch/auth
  */
 
 import { chmod, mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { readJson } from '@zz-harmness/util'
+import { readJson } from '@zz-agent/util'
 
 /** One saved cookie jar entry. */
 export interface CookieRecord {

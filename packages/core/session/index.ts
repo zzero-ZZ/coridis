@@ -1,7 +1,7 @@
 /**
  * Session seam: the vendored upstream event log, re-exported under the
- * `@zz-harmness/core/session` name. No local implementation lives here.
- * @module @zz-harmness/core/session
+ * `@zz-agent/core/session` name. No local implementation lives here.
+ * @module @zz-agent/core/session
  */
 
 export * from '@deepseek-ai/dsh-session'

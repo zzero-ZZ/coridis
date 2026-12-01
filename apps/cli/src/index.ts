@@ -1,11 +1,11 @@
 /**
- * The zz-harmness CLI: argument parsing and hand-off to `@zz-harmness/app-boot`. It
+ * The zz-agent CLI: argument parsing and hand-off to `@zz-agent/app-boot`. It
  * knows no plugin names and no capability; it only selects a profile.
- * @module @zz-harmness/cli
+ * @module @zz-agent/cli
  */
 
-import { launch } from '@zz-harmness/app-boot'
-import { readJson } from '@zz-harmness/util'
+import { launch } from '@zz-agent/app-boot'
+import { readJson } from '@zz-agent/util'
 import { runAuthCommand } from './auth.ts'
 import { DEFAULT_KEY_ENV, selectChatSource } from './boot.ts'
 import { loadDotEnv } from './env.ts'
@@ -17,7 +17,7 @@ import { formatSources } from './tui/citations.ts'
 export interface CliOptions {
   /** Profile to boot. Defaults to the launching package's profile. */
   profile: string
-  /** Overrides `~/.zz-harmness`. */
+  /** Overrides `~/.zz-agent`. */
   home?: string
   /** Unsupported patch overlay; kept so the flag gets a clear error. */
   patch?: string
@@ -29,12 +29,12 @@ export interface CliOptions {
   prompt?: string
 }
 
-const USAGE = `用法: zz-harmness [选项] [-- <prompt>]
+const USAGE = `用法: zz-agent [选项] [-- <prompt>]
 
   (无参数)                 使用默认 profile 启动
   -p, --prompt <text>      一次性 prompt
-      --profile <name>     选择 profile（默认取包内 zz-harmness.profile，取不到用 cli）
-      --home <dir>         覆盖 zz-harmness home 目录（默认 ~/.zz-harmness）
+      --profile <name>     选择 profile（默认取包内 zz-agent.profile，取不到用 cli）
+      --home <dir>         覆盖 zz-agent home 目录（默认 ~/.zz-agent）
       --mock               使用离线模拟回复（不需要 API key）
       --dump-config        打印组合后的插件行并退出
       auth <host>          保存该站点的 Cookie，供 web_fetch 读取登录页
@@ -113,7 +113,7 @@ export async function main(argv: readonly string[]): Promise<void> {
     // The layer was removed rather than merged: silently ignoring a file the
     // user pointed at would boot something other than what they asked for.
     process.stderr.write(
-      '--patch 已不再支持：patch 层只剩 bundle patch 与 $ZZ_HARMNESS_HOME/cordis.patch.yml\n',
+      '--patch 已不再支持：patch 层只剩 bundle patch 与 $ZZ_AGENT_HOME/cordis.patch.yml\n',
     )
     process.exitCode = 1
     return
@@ -145,9 +145,9 @@ export async function main(argv: readonly string[]): Promise<void> {
   }
 
   // The view talks to a model over `ChatSource`. The session and copy stores
-  // read `ZZ_HARMNESS_HOME`, so the flag is forwarded instead of threaded through
+  // read `ZZ_AGENT_HOME`, so the flag is forwarded instead of threaded through
   // every call.
-  if (options.home !== undefined) process.env.ZZ_HARMNESS_HOME = options.home
+  if (options.home !== undefined) process.env.ZZ_AGENT_HOME = options.home
   await runTui({ profile: options.profile, source })
 }
 
@@ -207,15 +207,15 @@ function failArgument(message: string): never {
 }
 
 /**
- * Default profile: the package's `zz-harmness.profile` when it is a plain name.
+ * Default profile: the package's `zz-agent.profile` when it is a plain name.
  * This package declares the profile as an object (its bundle list), so the
  * documented `cli` fallback applies.
  */
 async function defaultProfile(): Promise<string> {
-  const manifest = await readJson<{ 'zz-harmness'?: { profile?: unknown } }>(
+  const manifest = await readJson<{ 'zz-agent'?: { profile?: unknown } }>(
     new URL('../package.json', import.meta.url),
   )
-  const profile = manifest?.['zz-harmness']?.profile
+  const profile = manifest?.['zz-agent']?.profile
   if (typeof profile === 'string' && profile !== '') return profile
   return 'cli'
 }

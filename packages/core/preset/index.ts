@@ -5,9 +5,9 @@
  * presets rebuilds only the tool composition — the transcript stays untouched.
  *
  * Built-ins cover the three modes the CLI ships (`default`, `news`, `chat`).
- * A file in `$ZZ_HARMNESS_HOME/presets/<name>.yml` overrides a built-in of the same
+ * A file in `$ZZ_AGENT_HOME/presets/<name>.yml` overrides a built-in of the same
  * name and adds new ones; anything unreadable falls back to `default`.
- * @module @zz-harmness/core/preset
+ * @module @zz-agent/core/preset
  */
 
 import { readdir, readFile } from 'node:fs/promises'
@@ -123,12 +123,12 @@ const BUILT_IN: readonly AgentPreset[] = [
   },
 ]
 
-/** Directory holding user preset files, overridable with `ZZ_HARMNESS_HOME`. */
+/** Directory holding user preset files, overridable with `ZZ_AGENT_HOME`. */
 export function presetDirectory(): string {
-  const override = process.env.ZZ_HARMNESS_HOME
+  const override = process.env.ZZ_AGENT_HOME
   const base = override !== undefined && override !== ''
     ? override
-    : join(homedir(), '.zz-harmness')
+    : join(homedir(), '.zz-agent')
   return join(base, 'presets')
 }
 

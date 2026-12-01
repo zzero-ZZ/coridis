@@ -1,7 +1,7 @@
 /**
  * Prompt seam: the vendored upstream assembler, re-exported under the
- * `@zz-harmness/core/system-prompt` name. No local implementation lives here.
- * @module @zz-harmness/core/system-prompt
+ * `@zz-agent/core/system-prompt` name. No local implementation lives here.
+ * @module @zz-agent/core/system-prompt
  */
 
 export * from '@deepseek-ai/dsh-system-prompt'

@@ -2,7 +2,7 @@
  * The interactive terminal application: raw-mode key handling, the streaming
  * loop, and full-frame repaints. All model access goes through `ChatSource`;
  * the view never imports a provider.
- * @module @zz-harmness/cli/tui/app
+ * @module @zz-agent/cli/tui/app
  */
 
 import { emitKeypressEvents } from 'node:readline'
@@ -27,7 +27,7 @@ import type { ConsoleHost } from './console.ts'
 import { redirectConsoleToFile } from './log.ts'
 import { MouseInput } from './mouse.ts'
 import type { MouseEvent, MouseFeed } from './mouse.ts'
-import { DEFAULT_PRESET_NAME } from '@zz-harmness/core/preset'
+import { DEFAULT_PRESET_NAME } from '@zz-agent/core/preset'
 import {
   PAGE_STEP,
   headerHit,
@@ -1818,7 +1818,7 @@ export class Tui {
     // Mouse reporting ends before the alternate screen, or the shell would
     // keep receiving `\x1b[<...` for every click.
     this.write('\x1b[0m\x1b[?1000l\x1b[?1002l\x1b[?1006l\x1b[?2004l\x1b[?25h\x1b[?1049l')
-    this.write(`${t.gold}◆${RESET} ${t.muted}zz-harmness · 已退出${RESET}\n`)
+    this.write(`${t.gold}◆${RESET} ${t.muted}zz-agent · 已退出${RESET}\n`)
   }
 
   private write(text: string): void {

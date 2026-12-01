@@ -16,9 +16,9 @@ import {
   createToolResultMessage,
 } from '@deepseek-ai/dsh-llm'
 import type { StreamChunk, ToolSchema } from '@deepseek-ai/dsh-llm'
-import { AnthropicAdapter } from '@zz-harmness/providers/anthropic'
+import { AnthropicAdapter } from '@zz-agent/providers/anthropic'
 
-const KEY_ENV = 'ZZ_HARMNESS_TEST_ANTHROPIC_KEY'
+const KEY_ENV = 'ZZ_AGENT_TEST_ANTHROPIC_KEY'
 process.env[KEY_ENV] = 'test-key'
 
 const WEB_SEARCH: ToolSchema = {

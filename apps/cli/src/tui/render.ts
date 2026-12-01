@@ -8,7 +8,7 @@
  * `renderFrame` turns a whole `ViewState` into exact terminal lines, so the
  * look can be inspected without a terminal. Gold carries structure, ivory
  * carries prose, and the brown panel is confined to the user's own block.
- * @module @zz-harmness/cli/tui/render
+ * @module @zz-agent/cli/tui/render
  */
 
 import { displayWidth, clipText, takeColumns, wrapText } from './text.ts'
@@ -160,7 +160,7 @@ const FONT: Readonly<Record<string, readonly string[]>> = {
   T: ['████', '  █ ', '  █ ', '  █ '],
   Z: ['████', '  █ ', ' █  ', '████'],
 }
-const WORDMARK = 'ZZ-HARMNESS'
+const WORDMARK = 'ZZ-AGENT'
 
 /** Clamp the requested viewport and derive the centered frame width. */
 function frameMetrics(viewport: Viewport): { cols: number; rows: number; width: number; leftPad: number } {
@@ -324,7 +324,7 @@ function letterspacedWordmark(content: number): Row {
 
 function subtitleRow(content: number): Row {
   const leftPlain = '◆ Concise Guide'
-  const rightPlain = 'ZZ-HARMNESS v0.1.0 · built on deepseek-harness'
+  const rightPlain = 'ZZ-AGENT v0.1.0 · built on deepseek-harness'
   let plain = leftPlain
   let styled = `${t.gold}◆ ${t.goldLight}Concise Guide${RESET}`
   const gap = content - displayWidth(leftPlain) - displayWidth(rightPlain)
@@ -570,7 +570,7 @@ function pickerStatus(view: ViewState, width: number): string {
 function chatTop(view: ViewState, width: number): string {
   // The letterspaced mark needs a wide frame; below 70 columns the unspaced
   // name still leaves room for the profile/model meta.
-  const brand = width >= 70 ? ' Z Z - H A R M N E S S ' : ' ZZ-HARMNESS '
+  const brand = width >= 70 ? ' Z Z - A G E N T ' : ' ZZ-AGENT '
   let meta = `profile ${view.profile} · model ${view.sourceLabel}`
   const base = 2 + displayWidth(brand) + 2
   if (base + displayWidth(meta) + 2 > width) meta = `profile ${view.profile}`
@@ -598,7 +598,7 @@ export function historyLines(view: ViewState, width: number): Row[] {
     if (assistantTurn) return
     // The letterspaced mark is decorative; narrow frames use the plain name so
     // the label never exceeds the content width.
-    const label = width >= 45 ? 'Z Z - H A R M N E S S' : 'ZZ-HARMNESS'
+    const label = width >= 45 ? 'Z Z - A G E N T' : 'ZZ-AGENT'
     push(`◆ ${label}`, `${t.goldLight}◆ ${label}${RESET}`)
     assistantTurn = true
   }

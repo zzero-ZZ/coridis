@@ -9,8 +9,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Context } from 'cordis'
-import WebRuntime from '@zz-harmness/web'
-import * as TavilyPlugin from '@zz-harmness/web/search/tavily'
+import WebRuntime from '@zz-agent/web'
+import * as TavilyPlugin from '@zz-agent/web/search/tavily'
 import { loadDotEnv } from '../../apps/cli/src/env.ts'
 
 loadDotEnv()

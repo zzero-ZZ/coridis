@@ -2,12 +2,12 @@
  * The boilerplate both wire dialects share: the config contract, the schema
  * factory, the generic registration, and text joining. Each adapter subpath
  * keeps only its dialect — the SSE parse loop and the wire projection.
- * @module @zz-harmness/providers/shared
+ * @module @zz-agent/providers/shared
  */
 
 import type { Context } from 'cordis'
 import z from 'schemastery'
-import type { ContentBlock, LlmAdapter } from '@zz-harmness/core/llm'
+import type { ContentBlock, LlmAdapter } from '@zz-agent/core/llm'
 
 /** One validated config field; `z.any()` is the loosest member type. */
 const anyField = z.any<any>()

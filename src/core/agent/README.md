@@ -97,4 +97,4 @@ flowchart LR
   `@deepseek-ai/dsh-llm`、`@deepseek-ai/dsh-brand`、`zod` 以及两个 Node 内置模块；其余均为
   `import type`。
 - 所有内部相对导入都是同级的 `./*.ts`，扁平化没有破坏模块内解析。跨包导入仍使用上游
-  `@deepseek-ai/dsh-*` 包名，若要在当前项目中编译，需要补上这些包或重写为 zz-harmness 对应模块。
+  `@deepseek-ai/dsh-*` 包名，若要在当前项目中编译，需要补上这些包或重写为 zz-agent 对应模块。

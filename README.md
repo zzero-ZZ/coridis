@@ -1,4 +1,4 @@
-# zz-harmness
+# zz-agent
 
 一个参考 [deepseek-harness](https://github.com/deepseek-ai/deepseek-harness) 架构风格、基于
 [Cordis](https://github.com/shigma/cordis) 插件体系构建的最小 agent harness。
@@ -6,25 +6,25 @@
 ## 当前状态：可启动的骨架 + 模型自主搜索
 
 核心接缝（`llm`、`session`、`tools`、`system-prompt`）是 vendored 上游 `src/core/**` 的薄壳：
-直接 `export *` / `export { default }`，现在统一挂在 `@zz-harmness/core` 的子路径下（另有 `/preset`），
+直接 `export *` / `export { default }`，现在统一挂在 `@zz-agent/core` 的子路径下（另有 `/preset`），
 不再维护手写骨架。已可用的实现集中在**Web 能力与对话链路**：
 `ctx.web.fetch` 的 HTTP 抓取、`ctx.web.search` 的 DeepSeek / Tavily / Serper 与 Bing / Google 抓取按 order 顺序降级、
-`@zz-harmness/providers` 的两套流式请求（含工具声明与 `tool_calls` 解析），以及 CLI 里的最小工具循环——
+`@zz-agent/providers` 的两套流式请求（含工具声明与 `tool_calls` 解析），以及 CLI 里的最小工具循环——
 模型请求 `web_search` / `web_fetch` 时通过真实的 `ctx.web` 执行、把结果回传、继续生成带链接的回答。
 vendored 上游的 `agent` / `agent-loop` 未启用（tsx 下引用 `FiberState` const enum，加载即报错），
 CLI 仍自带工具循环。类型、接口、事件、配置 schema、包边界与组装方式已经定型。
 
 | 能力 | 包 | 状态 |
 | --- | --- | --- |
-| 基础类型 | `@zz-harmness/util` | 品牌类型、JSON 类型、HarnessError ✅ |
-| 核心接缝 | `@zz-harmness/core`（`/llm`、`/session`、`/system-prompt`、`/tools`） | 接口 / 类型 / 事件 ✅，实现 ⛔ |
-| 预设 | `@zz-harmness/core/preset` | 内置 preset + 用户 YAML 覆盖 ✅ |
-| 模型适配器 | `@zz-harmness/providers`（`/openai` + `/anthropic`） | 流式请求 + 工具调用 ✅ |
-| Web 接缝 | `@zz-harmness/web` | 搜索接口 / fetch 选路 ✅，`searchReady` ⛔ |
-| Web 能力实现 | `@zz-harmness/web`（`/fetch/*`、`/search/*`、`/tools` 子路径） | 抓取 + 五后端搜索 + 降级链 + web 工具 ✅ |
-| 组合 bundle | `@zz-harmness/app-boot`（`base/cordis.patch.yml`） | patch 清单 ✅ |
-| Profile 组装与启动 | `@zz-harmness/app-boot` | 类型 / 层次模型 ✅，实现 ⛔ |
-| CLI | `@zz-harmness/cli` | 入口 ✅，终端界面 ✅，DeepSeek 流式对话 ✅，模型自主搜索 ✅ |
+| 基础类型 | `@zz-agent/util` | 品牌类型、JSON 类型、HarnessError ✅ |
+| 核心接缝 | `@zz-agent/core`（`/llm`、`/session`、`/system-prompt`、`/tools`） | 接口 / 类型 / 事件 ✅，实现 ⛔ |
+| 预设 | `@zz-agent/core/preset` | 内置 preset + 用户 YAML 覆盖 ✅ |
+| 模型适配器 | `@zz-agent/providers`（`/openai` + `/anthropic`） | 流式请求 + 工具调用 ✅ |
+| Web 接缝 | `@zz-agent/web` | 搜索接口 / fetch 选路 ✅，`searchReady` ⛔ |
+| Web 能力实现 | `@zz-agent/web`（`/fetch/*`、`/search/*`、`/tools` 子路径） | 抓取 + 五后端搜索 + 降级链 + web 工具 ✅ |
+| 组合 bundle | `@zz-agent/app-boot`（`base/cordis.patch.yml`） | patch 清单 ✅ |
+| Profile 组装与启动 | `@zz-agent/app-boot` | 类型 / 层次模型 ✅，实现 ⛔ |
+| CLI | `@zz-agent/cli` | 入口 ✅，终端界面 ✅，DeepSeek 流式对话 ✅，模型自主搜索 ✅ |
 
 ## 快速开始
 
@@ -33,14 +33,14 @@ CLI 仍自带工具循环。类型、接口、事件、配置 schema、包边界
 ./.local/bin/pnpm run typecheck   # 骨架必须能通过编译
 cp .env.example .env              # 填入 DEEPSEEK_API_KEY；DEEPSEEK_SEARCH_API_KEY / TAVILY_API_KEY / SERPER_API_KEY 可选（多后端降级）
 
-zz-harmness                        # 终端界面
-zz-harmness -p '你好'               # 一次性提问，适合管道
-zz-harmness -p '2026 年诺贝尔文学奖得主是谁？给出官网链接'
-zz-harmness --dump-config          # 只看组合后的插件行
+zz-agent                        # 终端界面
+zz-agent -p '你好'               # 一次性提问，适合管道
+zz-agent -p '2026 年诺贝尔文学奖得主是谁？给出官网链接'
+zz-agent --dump-config          # 只看组合后的插件行
 ```
 
-`zz-harmness` 来自仓库根目录的启动脚本（已软链到 `~/.local/bin/zz-harmness`），
-在任意目录都能运行；直接执行 `./zz-harmness` 效果相同。
+`zz-agent` 来自仓库根目录的启动脚本（已软链到 `~/.local/bin/zz-agent`），
+在任意目录都能运行；直接执行 `./zz-agent` 效果相同。
 
 界面内命令：`/help` 说明 · `/clear` 清空 · `/copy [n|all]` 把回答复制出去（OSC 52 写剪贴板，
 同时存一份 txt）· `/mouse` 开关鼠标上报（关掉后可用终端原生拖选复制）· `/sessions` 列出
@@ -52,7 +52,7 @@ zz-harmness --dump-config          # 只看组合后的插件行
 输入框支持 Ctrl+Z 撤销 / Ctrl+Y 重做、Ctrl+A 全选（草稿为空时全选对话）、
 Ctrl+W / Ctrl+K / Ctrl+U 删除、Ctrl+←/→ 按词移动、Shift+←/→/Home/End 扩选；
 有草稿选区时 Ctrl+C 复制、Ctrl+X 剪切，Esc 先取消选区。
-每轮对话结束后自动存到 `~/.zz-harmness/sessions/<id>.json`；`ZZ_HARMNESS_HOME` 或启动参数
+每轮对话结束后自动存到 `~/.zz-agent/sessions/<id>.json`；`ZZ_AGENT_HOME` 或启动参数
 `--home <dir>` 可改存放位置（`/copy` 的 txt 也在同一目录下）。
 
 界面直接通过 OpenAI 兼容适配器连接 DeepSeek；没有凭据时回退到模拟源。CLI 启动时
@@ -76,20 +76,20 @@ vendored 上游的通用 agent / agent-loop 未启用，CLI 自带 8 轮工具�
 
 ```
 packages/
-  utils/                     @zz-harmness/util：品牌类型、JSON 类型、HarnessError、notImplemented
-  core/                      @zz-harmness/core：接缝与 preset 的多入口包
+  utils/                     @zz-agent/util：品牌类型、JSON 类型、HarnessError、notImplemented
+  core/                      @zz-agent/core：接缝与 preset 的多入口包
     llm/index.ts             模型接缝：LlmRuntime、LlmAdapter、llm/stream 事件
     session/index.ts         追加式会话日志：Session、SessionStore、持久事件
     tools/index.ts           工具注册表：ToolDefinition、ToolExecutor、tools/* 事件
     system-prompt/index.ts   系统提示词分节与组装
     preset/index.ts          preset 解析、内置人格与用户 YAML 覆盖
   plugins/
-    providers/               @zz-harmness/providers：`/openai` + `/anthropic` 两个方言
+    providers/               @zz-agent/providers：`/openai` + `/anthropic` 两个方言
       src/index.ts           汇总导出
       src/openai.ts          chat completions 适配器
       src/anthropic.ts       Messages 适配器
       src/shared.ts          两个方言共享的注册与配置
-    web/                     @zz-harmness/web：接缝 + 抓取 + 搜索 + 工具
+    web/                     @zz-agent/web：接缝 + 抓取 + 搜索 + 工具
       src/index.ts           Web 接缝（单行挂载下面全部子路径）
       src/text.ts            文本清理（cleanText / htmlToText）
       src/web-fetch/http.ts  HTTP 抓取提供者
@@ -103,7 +103,7 @@ packages/
   boot/
     app-boot/                profile 组合、补丁分层、启动 Cordis root
     base/cordis.patch.yml    共享核心的 bundle patch
-apps/cli/                    zz-harmness 可执行程序
+apps/cli/                    zz-agent 可执行程序
 examples/                    可运行示例；sample-run/ 是一次真实运行的落盘样例
 docs/architecture.md         架构说明
 docs/llm/                    各核心模块的最小使用示例
@@ -118,21 +118,21 @@ docs/web-search-backends.md 搜索接缝与多后端接入方案（讨论稿）
 ```mermaid
 flowchart LR
   subgraph foundation["基础"]
-    util["基础工具<br/>@zz-harmness/util"]
+    util["基础工具<br/>@zz-agent/util"]
   end
 
   subgraph core["核心接缝"]
-    corePkg["核心接缝 + 预设<br/>@zz-harmness/core<br/>/llm · /session · /system-prompt · /tools · /preset"]
+    corePkg["核心接缝 + 预设<br/>@zz-agent/core<br/>/llm · /session · /system-prompt · /tools · /preset"]
   end
 
   subgraph providers["提供者"]
-    modelProviders["两个协议的模型适配器<br/>@zz-harmness/providers"]
-    webStack["Web 接缝与能力实现<br/>@zz-harmness/web<br/>web-fetch · web-search · tools"]
+    modelProviders["两个协议的模型适配器<br/>@zz-agent/providers"]
+    webStack["Web 接缝与能力实现<br/>@zz-agent/web<br/>web-fetch · web-search · tools"]
   end
 
   subgraph boot["启动"]
-    appBoot["启动组装<br/>@zz-harmness/app-boot"]
-    cli["命令行入口<br/>@zz-harmness/cli"]
+    appBoot["启动组装<br/>@zz-agent/app-boot"]
+    cli["命令行入口<br/>@zz-agent/cli"]
   end
 
   %% 运行时导入
@@ -145,8 +145,8 @@ flowchart LR
   cli ==> webStack
 ```
 
-`@zz-harmness/base` 已并入 `@zz-harmness/app-boot`，没有运行时代码依赖，只有 `base/cordis.patch.yml`
-装配清单，因此不在这张 import 图里。启动链路是 `@zz-harmness/cli` → `@zz-harmness/app-boot` → 读取自家
+`@zz-agent/base` 已并入 `@zz-agent/app-boot`，没有运行时代码依赖，只有 `base/cordis.patch.yml`
+装配清单，因此不在这张 import 图里。启动链路是 `@zz-agent/cli` → `@zz-agent/app-boot` → 读取自家
 bundle 的补丁行 → Cordis 加载各插件，详见 [docs/architecture.md](docs/architecture.md)。
 
 另外，Cordis 的 `inject` 依赖不是 `import`：`web/tools` 注入 `tools` / `web` /
@@ -160,7 +160,7 @@ bundle 的补丁行 → Cordis 加载各插件，详见 [docs/architecture.md](d
   *服务提供者* 和 *消费者*。消费者只依赖接口，替换提供者即替换整套能力。
 - **副作用可回收**：所有注册都通过 `ctx.effect()` 完成，插件卸载时自动撤销。
 - **只记录事实**：模型历史由会话日志投影得出（`deriveMessages()`），而不是另存一份。
-- **声明式组装**：profile 选择 bundle，bundle 通过 `zz-harmness.bundle.patch` 声明插件行，
+- **声明式组装**：profile 选择 bundle，bundle 通过 `zz-agent.bundle.patch` 声明插件行，
   用户用 `cordis.patch.yml` 按 `id` 覆盖整行配置。
 
 详见 [docs/architecture.md](docs/architecture.md)。

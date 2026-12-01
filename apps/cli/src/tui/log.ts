@@ -10,8 +10,8 @@
  * so the damage shows up on every search.
  *
  * Redirecting the console for the length of the session fixes every plugin at
- * once and keeps the diagnostics, which go to `$ZZ_HARMNESS_HOME/logs/tui-<date>.log`.
- * @module @zz-harmness/cli/tui/log
+ * once and keeps the diagnostics, which go to `$ZZ_AGENT_HOME/logs/tui-<date>.log`.
+ * @module @zz-agent/cli/tui/log
  */
 
 import { appendFileSync, mkdirSync } from 'node:fs'
@@ -22,12 +22,12 @@ import { format } from 'node:util'
 /** Console methods whose output would otherwise print into the frame. */
 const METHODS = ['log', 'info', 'warn', 'debug', 'trace'] as const
 
-/** Log directory beside the session store; `ZZ_HARMNESS_HOME` still wins. */
+/** Log directory beside the session store; `ZZ_AGENT_HOME` still wins. */
 function logDirectory(): string {
-  const override = process.env.ZZ_HARMNESS_HOME
+  const override = process.env.ZZ_AGENT_HOME
   const base = override !== undefined && override !== ''
     ? override
-    : join(homedir(), '.zz-harmness')
+    : join(homedir(), '.zz-agent')
   return join(base, 'logs')
 }
 

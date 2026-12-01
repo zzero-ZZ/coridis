@@ -2,11 +2,11 @@
  * Per-turn citation ledger for the CLI. Web tool results tell us which URLs
  * were actually produced; a URL the model writes on its own is reported as
  * unverified so the view can warn instead of passing it off as a source.
- * @module @zz-harmness/cli/tui/citations
+ * @module @zz-agent/cli/tui/citations
  */
 
-import type { ToolExecutionResult } from '@zz-harmness/core/tools'
-import { canonicalUrl } from '@zz-harmness/web/search/shared'
+import type { ToolExecutionResult } from '@zz-agent/core/tools'
+import { canonicalUrl } from '@zz-agent/web/search/shared'
 
 /** One URL a tool produced this turn. */
 export interface CitationSource {

@@ -15,9 +15,9 @@ import {
   createToolResultMessage,
 } from '@deepseek-ai/dsh-llm'
 import type { StreamChunk, ToolSchema } from '@deepseek-ai/dsh-llm'
-import { OpenAiCompatibleAdapter } from '@zz-harmness/providers/openai'
+import { OpenAiCompatibleAdapter } from '@zz-agent/providers/openai'
 
-const KEY_ENV = 'ZZ_HARMNESS_TEST_LLM_KEY'
+const KEY_ENV = 'ZZ_AGENT_TEST_LLM_KEY'
 process.env[KEY_ENV] = 'test-key'
 
 const WEB_SEARCH: ToolSchema = {

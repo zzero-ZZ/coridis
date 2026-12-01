@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { Context } from 'cordis'
-import WebRuntime from '@zz-harmness/web'
-import * as HttpFetchPlugin from '@zz-harmness/web/fetch/http'
+import WebRuntime from '@zz-agent/web'
+import * as HttpFetchPlugin from '@zz-agent/web/fetch/http'
 import TurndownService from 'turndown'
 
 // node --test runs each file in a child process and drops extra CLI args. To
@@ -26,7 +26,7 @@ test(`fetch ${url} through ctx.web`, async (t) => {
   await ctx.plugin(HttpFetchPlugin, {
     timeoutMs: 30_000,
     maxBytes: 1_000_000,
-    userAgent: 'zz-harmness-test/0.0.1',
+    userAgent: 'zz-agent-test/0.0.1',
   })
 
   const result = await ctx.web.fetch({ url })
@@ -39,7 +39,7 @@ test(`fetch ${url} through ctx.web`, async (t) => {
 
   // Artifacts are for inspection, not for the repository: a fetch test must
   // never leave an html/md pair in the real `output/` tree.
-  const outputDir = await mkdtemp(join(tmpdir(), 'zz-harmness-web-fetch-'))
+  const outputDir = await mkdtemp(join(tmpdir(), 'zz-agent-web-fetch-'))
   t.after(() => rm(outputDir, { recursive: true, force: true }))
 
   const name = safeFileName(url)

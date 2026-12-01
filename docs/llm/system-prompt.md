@@ -7,11 +7,11 @@
 
 ```ts
 import { Context } from 'cordis'
-import SystemPromptRuntime from '@zz-harmness/core/system-prompt'
+import SystemPromptRuntime from '@zz-agent/core/system-prompt'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 
 const ctx = new Context()
-await ctx.plugin(SystemPromptRuntime, { personaPrefix: '你是 zz-harmness。\n' })
+await ctx.plugin(SystemPromptRuntime, { personaPrefix: '你是 zz-agent。\n' })
 await ctx.plugin(AgentRegistry)
 
 await ctx.plugin({

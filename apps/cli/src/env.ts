@@ -2,7 +2,7 @@
  * Minimal `.env` reader. The CLI has no loader yet, so a local file is the
  * least surprising way to hold a credential between runs. Existing environment
  * variables win; the file only fills gaps.
- * @module @zz-harmness/cli/env
+ * @module @zz-agent/cli/env
  */
 
 import { readFileSync } from 'node:fs'

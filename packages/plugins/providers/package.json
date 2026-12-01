@@ -1,5 +1,5 @@
 {
-  "name": "@zz-harmness/providers",
+  "name": "@zz-agent/providers",
   "version": "0.0.1",
   "private": true,
   "type": "module",
@@ -23,7 +23,7 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
-    "@zz-harmness/core": "*",
+    "@zz-agent/core": "*",
     "schemastery": "^3.18.0"
   },
   "peerDependencies": {

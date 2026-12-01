@@ -1,4 +1,4 @@
-# The base bundle patch shipped by @zz-harmness/app-boot: the shared core of every
+# The base bundle patch shipped by @zz-agent/app-boot: the shared core of every
 # base-backed profile, applied as ONE insert over the empty profile root. Later bundle patches and
 # the user's own cordis.patch.yml address these rows by id, with the last write
 # winning per row.
@@ -11,23 +11,23 @@
     # ── seams ────────────────────────────────────────────────────────────────
     # Service definitions. Each owns a ctx.<key> and never imports a provider.
     - id: llm
-      name: '@zz-harmness/core/llm'
+      name: '@zz-agent/core/llm'
 
     - id: session
-      name: '@zz-harmness/core/session'
+      name: '@zz-agent/core/session'
 
     - id: tools
-      name: '@zz-harmness/core/tools'
+      name: '@zz-agent/core/tools'
 
     - id: system-prompt
-      name: '@zz-harmness/core/system-prompt'
+      name: '@zz-agent/core/system-prompt'
       config:
         personaPrefix: >-
           You are a helpful agent. Use the available tools when they can
           answer a question more reliably than your own memory.
 
     - id: web
-      name: '@zz-harmness/web'
+      name: '@zz-agent/web'
       config:
         searchProvider: chain
         fetchProvider: http
@@ -35,7 +35,7 @@
     # ── providers ────────────────────────────────────────────────────────────
     # Service providers. Swapping one of these swaps the whole capability.
     - id: llm-openai
-      name: '@zz-harmness/providers/openai'
+      name: '@zz-agent/providers/openai'
       config:
         provider: openai-compatible
         baseURL: https://api.deepseek.com/v1

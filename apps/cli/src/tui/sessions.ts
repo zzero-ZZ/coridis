@@ -1,14 +1,14 @@
 /**
- * Conversation store: one JSON file per session under `~/.zz-harmness/sessions`.
+ * Conversation store: one JSON file per session under `~/.zz-agent/sessions`.
  * The view appends a snapshot after every completed turn, so `/sessions` can
  * list earlier runs and `/resume` can reopen one with its transcript intact.
- * @module @zz-harmness/cli/tui/sessions
+ * @module @zz-agent/cli/tui/sessions
  */
 
 import { mkdir, readdir, unlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { readJson } from '@zz-harmness/util'
+import { readJson } from '@zz-agent/util'
 import type { Block } from './render.ts'
 
 /** One durable view event, replayed by `/resume`. */
@@ -43,10 +43,10 @@ export const KEPT = 200
 
 /** Directory holding the session files, overridable for tests. */
 function root(): string {
-  const override = process.env.ZZ_HARMNESS_HOME
+  const override = process.env.ZZ_AGENT_HOME
   const base = override !== undefined && override !== ''
     ? override
-    : join(homedir(), '.zz-harmness')
+    : join(homedir(), '.zz-agent')
   return join(base, 'sessions')
 }
 

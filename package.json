@@ -1,5 +1,5 @@
 {
-  "name": "zz-harmness",
+  "name": "zz-agent",
   "version": "0.0.1",
   "private": true,
   "type": "module",
@@ -10,7 +10,7 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "dev": "tsx apps/cli/src/bin.ts",
-    "zz-harmness": "tsx apps/cli/src/bin.ts",
+    "zz-agent": "tsx apps/cli/src/bin.ts",
     "test": "./.local/node/bin/node --import tsx --test tests/*.spec.ts",
     "test:live": "./.local/node/bin/node --import tsx --test tests/live/*.spec.ts"
   },

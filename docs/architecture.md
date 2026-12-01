@@ -1,19 +1,19 @@
-# zz-harmness 架构说明
+# zz-agent 架构说明
 
-zz-harmness 的目标不是"一个功能齐全的 agent"，而是**一副可以不断替换零件的骨架**：模型、会话
+zz-agent 的目标不是"一个功能齐全的 agent"，而是**一副可以不断替换零件的骨架**：模型、会话
 存储、工具、文件与 Web 能力、乃至主循环，全部是地位相同的 Cordis 插件。本文描述这些约定，
 以及骨架里每个包所处的位置。
 
 除 Web 链路（搜索 / 抓取）与 CLI 里的模型驱动工具循环外，当前实现体仍为
 `notImplemented(...)`。本文描述的是**已经定型的设计**，不是已完成的行为；Web 链路的
-实际行为见 `@zz-harmness/web` 单包（子路径 `/fetch/http`、`/search/deepseek`、`/search/tavily`、
+实际行为见 `@zz-agent/web` 单包（子路径 `/fetch/http`、`/search/deepseek`、`/search/tavily`、
 `/search/serper`、`/search/scrape`、`/search/fallback`、`/tools`）。
 
 ---
 
 ## 1. 插件契约
 
-一个 zz-harmness 插件就是一个普通 Cordis 插件：
+一个 zz-agent 插件就是一个普通 Cordis 插件：
 
 ```ts
 export const name = 'tool-fs'          // 加载器诊断用的名字
@@ -30,7 +30,7 @@ export default apply
    类型名冲突），`static Config = ConfigSchema` 用于 `Service` 子类。
 2. **注册即可回收**。任何 `register*` / `section()` / 事件监听都包在 `ctx.effect()` 里，
    插件卸载时自动撤销，不需要手写 teardown。
-3. **不 import 提供者**。消费者只能 import 接缝包（`@zz-harmness/core/llm`、`@zz-harmness/web`
+3. **不 import 提供者**。消费者只能 import 接缝包（`@zz-agent/core/llm`、`@zz-agent/web`
    等），提供者只能 import 接缝包提供的类型。包与包之间没有横向依赖。
 
 ---
@@ -41,9 +41,9 @@ export default apply
 
 | 层 | 例子 | 职责 |
 | --- | --- | --- |
-| 服务定义 | `@zz-harmness/web` → `WebRuntime extends Service` | 持有 `ctx.web`，维护提供者表，按规则选路 |
-| 服务提供者 | `@zz-harmness/web/fetch/http`、`@zz-harmness/web/search/{deepseek,tavily,serper,scrape,fallback}` | 实现某个 `WebFetchProvider` / `WebSearchProvider`；fallback 链按 order 顺序降级，首个非空且相关的批次胜出 |
-| 消费者 | `@zz-harmness/web/tools` | 只调用 `ctx.web.fetch()` / `ctx.web.search()` |
+| 服务定义 | `@zz-agent/web` → `WebRuntime extends Service` | 持有 `ctx.web`，维护提供者表，按规则选路 |
+| 服务提供者 | `@zz-agent/web/fetch/http`、`@zz-agent/web/search/{deepseek,tavily,serper,scrape,fallback}` | 实现某个 `WebFetchProvider` / `WebSearchProvider`；fallback 链按 order 顺序降级，首个非空且相关的批次胜出 |
+| 消费者 | `@zz-agent/web/tools` | 只调用 `ctx.web.fetch()` / `ctx.web.search()` |
 
 现有接缝：
 
@@ -62,11 +62,11 @@ export default apply
 
 ## 3. 三类事件
 
-事件同样是可替换的扩展点。zz-harmness 区分三种语义完全不同的域：
+事件同样是可替换的扩展点。zz-agent 区分三种语义完全不同的域：
 
 ### 持久会话事件（append-only）
 
-定义在 `@zz-harmness/core/session` 的 `SessionEventMap`：
+定义在 `@zz-agent/core/session` 的 `SessionEventMap`：
 
 ```
 session/created  turn/start  turn/end  step/start  step/end
@@ -154,17 +154,17 @@ turn/end
 启动过程分两层，后层覆盖前层：
 
 ```
-bundle 顺序（apps/cli/package.json 的 zz-harmness.profile.bundles）
-  → ~/.zz-harmness/cordis.patch.yml
+bundle 顺序（apps/cli/package.json 的 zz-agent.profile.bundles）
+  → ~/.zz-agent/cordis.patch.yml
 ```
 
-- **bundle**：`package.json` 里的 `"zz-harmness": {"bundle": {"patch": "./cordis.patch.yml"}}`
-  声明补丁文件。`@zz-harmness/app-boot` 附带的 `base/cordis.patch.yml` 就是共享核心的 bundle。
-- **profile**：应用包里的 `"zz-harmness": {"profile": {"bundles": [...]}}` 声明组合顺序。
+- **bundle**：`package.json` 里的 `"zz-agent": {"bundle": {"patch": "./cordis.patch.yml"}}`
+  声明补丁文件。`@zz-agent/app-boot` 附带的 `base/cordis.patch.yml` 就是共享核心的 bundle。
+- **profile**：应用包里的 `"zz-agent": {"profile": {"bundles": [...]}}` 声明组合顺序。
 - **patch**：YAML 列表，每项要么 `- insert: [...]` 新增行，要么用 `id` 定位已有行并替换其
   **整个** `config`。不做深合并，避免"以为改了一个字段，其实继承了另一半"的问题。
 - **只读两层**：`profiles/<name>/cordis.patch.yml`、profile 包声明的 `patch` 与 `--patch`
-  都会让启动直接报错，不会被静默忽略。文件里只支持 `${ZZ_HARMNESS_HOME}` 与 `${CWD}`
+  都会让启动直接报错，不会被静默忽略。文件里只支持 `${ZZ_AGENT_HOME}` 与 `${CWD}`
   两个占位符，在读入后做字符串替换；不再执行 `!!js`。
 
 每个插件行有稳定的 `id`。`web` 行内置了整条 web 栈（fetch、五个搜索后端、降级链与
@@ -186,7 +186,7 @@ web 工具），改接缝选路仍是改这一行 `config`：
 
 目录布局与 dsh 保持一致（`packages/<域>/<包>`，应用在 `apps/`），因此可以逐包对照阅读：
 
-| zz-harmness | dsh 对应目录 |
+| zz-agent | dsh 对应目录 |
 | --- | --- |
 | `packages/core`（`/llm`、`/session`、`/tools`、`/system-prompt`、`/preset`） | `packages/core/{llm,session,tools,system-prompt}` |
 | （已删；直接用 vendored `src/core/agent`） | `src/core/agent` |
@@ -197,7 +197,7 @@ web 工具），改接缝选路仍是改这一行 `config`：
 | `packages/boot/app-boot` | `packages/boot/app-boot` |
 | `apps/cli` | `apps/cli` |
 
-差异只在规模：zz-harmness 没有会话压缩、子 Agent、权限审批、遥测等扩展包，只保留跑通
+差异只在规模：zz-agent 没有会话压缩、子 Agent、权限审批、遥测等扩展包，只保留跑通
 "提问 → 模型 → 工具 → 回答"所需的最小子集。
 
 ---
@@ -238,8 +238,8 @@ web 工具），改接缝选路仍是改这一行 `config`：
   `tsc` / `tsx` 处理。
 - 严格模式：`strict`、`noUncheckedIndexedAccess`、`exactOptionalPropertyTypes`、
   `verbatimModuleSyntax`。
-- 类型导入显式 `import type`；仅用于声明合并的包写成 `import type {} from '@zz-harmness/xxx'`。
-- 品牌类型（`SessionId`、`AgentId`、`ToolCallId`、`MessageId`）来自 `@zz-harmness/util`，
+- 类型导入显式 `import type`；仅用于声明合并的包写成 `import type {} from '@zz-agent/xxx'`。
+- 品牌类型（`SessionId`、`AgentId`、`ToolCallId`、`MessageId`）来自 `@zz-agent/util`，
   不直接用裸 `string` 传递身份。
 - 未实现的函数统一 `throw notImplemented('...')`，包含足够定位的信息（数量、profile 名等）。
 - 注释只写"为什么"和契约，不复述代码。

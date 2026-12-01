@@ -56,19 +56,19 @@ importers:
 
   apps/cli:
     dependencies:
-      '@zz-harmness/app-boot':
+      '@zz-agent/app-boot':
         specifier: '*'
         version: link:../../packages/boot/app-boot
-      '@zz-harmness/core':
+      '@zz-agent/core':
         specifier: '*'
         version: link:../../packages/core
-      '@zz-harmness/providers':
+      '@zz-agent/providers':
         specifier: '*'
         version: link:../../packages/plugins/providers
-      '@zz-harmness/util':
+      '@zz-agent/util':
         specifier: '*'
         version: link:../../packages/utils
-      '@zz-harmness/web':
+      '@zz-agent/web':
         specifier: '*'
         version: link:../../packages/plugins/web
       cordis:
@@ -80,7 +80,7 @@ importers:
 
   packages/boot/app-boot:
     dependencies:
-      '@zz-harmness/util':
+      '@zz-agent/util':
         specifier: '*'
         version: link:../../utils
       cordis:
@@ -92,7 +92,7 @@ importers:
 
   packages/core:
     dependencies:
-      '@zz-harmness/util':
+      '@zz-agent/util':
         specifier: '*'
         version: link:../utils
       cordis:
@@ -104,7 +104,7 @@ importers:
 
   packages/plugins/providers:
     dependencies:
-      '@zz-harmness/core':
+      '@zz-agent/core':
         specifier: '*'
         version: link:../../core
       cordis:
@@ -116,10 +116,10 @@ importers:
 
   packages/plugins/web:
     dependencies:
-      '@zz-harmness/core':
+      '@zz-agent/core':
         specifier: '*'
         version: link:../../core
-      '@zz-harmness/util':
+      '@zz-agent/util':
         specifier: '*'
         version: link:../../utils
       cordis:

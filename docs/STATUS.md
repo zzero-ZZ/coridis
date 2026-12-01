@@ -1,6 +1,6 @@
 # 项目状态
 
-> 更新：2026-11-30 · 用法：开工先读本文件；收工更新后再提交。更细的历史见 `git log`。
+> 更新：2026-12-01 · 用法：开工先读本文件；收工更新后再提交。更细的历史见 `git log`。
 
 ## 已完成
 
@@ -8,22 +8,23 @@
 
 - Cordis 插件骨架：`name` / `inject` / `Config` + `ConfigSchema` / `apply(ctx, config)`，注册副作用统一进 `ctx.effect()`。
 - 改名（2026-11-30）：项目、包作用域、CLI 启动脚本、环境变量前缀、home 目录与 TUI 字标统一改为 `zz-harmness` / `@zz-harmness/*` / `ZZ_HARMNESS_*` / `~/.zz-harmness`；原 home 目录已原样迁移，旧会话、预设与 Cookie 可直接续用。TUI 大字标改用 `ZZ-HARMNESS`（为 FONT 补齐 Z/H/M 字形），窄终端退化为无间距名，宽终端仍用字距版。
+- 改名（2026-12-01）：项目、包作用域、CLI 启动脚本、环境变量前缀、home 目录与 TUI 字标再次统一改为 `zz-agent` / `@zz-agent/*` / `ZZ_AGENT_*` / `~/.zz-agent`；`~/.zz-harmness` 已原样迁移到 `~/.zz-agent`，旧会话、预设与 Cookie 可直接续用。TUI 大字标改用 `ZZ-AGENT`（FONT 已含 A/G/E/N/T 字形），窄终端退化为无间距名，宽终端仍用字距版。
 - 从 deepseek-harness vendor `src/core/**`，并纳入类型检查；`packages/core/*/index.ts` 是薄壳（`export *` + `export { default }`），不再维护手写骨架。
 - 使用 pnpm + 仓库内 `.local/` Node 工具链；测试用 `node:test` + `node:assert/strict`，存放于 `tests/*.spec.ts`。
 - 包边界、profile / bundle / patch 组装模型与 `--dump-config` 已定型。
 - 模块减法三轮（`f6c8180` 删 deepseek/agent 接缝、`bc9741e` 合 llm 双协议与 base bundle、`4319981` 合 web 六包并压缩 app-boot 到 299 行）：workspace 19 → 9 个包（core×4、llm、util、web、boot、cli）；bundle patch 从 12 行收为 6 行（web 行内置整套 web 栈）。
-- 包收敛（2026-11-26）：workspace 9 → 6 个包。四个 core 薄壳合并为 `@zz-harmness/core`（`/llm`、`/session`、`/system-prompt`、`/tools`），preset 从 CLI 迁入 `/preset`；`@zz-harmness/llm-adapters` 改名 `@zz-harmness/providers`，与 `@zz-harmness/web` 一起放进 `packages/plugins/`；web 内部 `src/fetch` / `src/search` 改名为 `src/web-fetch` / `src/web-search`，公开子路径 `/fetch/*`、`/search/*`、`/tools` 保持不变。`src/core/**` 与 4 段 `Context` 增广未动。
-- 接缝与目录对齐（2026-11-26）：新增 `@zz-harmness/core/scope` 接缝，`apps/**` 与 `packages/plugins/**` 的生产代码不再直接 import vendored `@deepseek-ai/dsh-*`（`dsh-agent`、`dsh-util-values` 暂无 core 接缝，保留直连；接缝包内部与 `tests/` 直连上游除外）；`packages/util/util` 上移为 `packages/utils`，包名仍是 `@zz-harmness/util`；`docs/websearch.md` 改名 `docs/web-search-backends.md`。
+- 包收敛（2026-11-26）：workspace 9 → 6 个包。四个 core 薄壳合并为 `@zz-agent/core`（`/llm`、`/session`、`/system-prompt`、`/tools`），preset 从 CLI 迁入 `/preset`；`@zz-agent/llm-adapters` 改名 `@zz-agent/providers`，与 `@zz-agent/web` 一起放进 `packages/plugins/`；web 内部 `src/fetch` / `src/search` 改名为 `src/web-fetch` / `src/web-search`，公开子路径 `/fetch/*`、`/search/*`、`/tools` 保持不变。`src/core/**` 与 4 段 `Context` 增广未动。
+- 接缝与目录对齐（2026-11-26）：新增 `@zz-agent/core/scope` 接缝，`apps/**` 与 `packages/plugins/**` 的生产代码不再直接 import vendored `@deepseek-ai/dsh-*`（`dsh-agent`、`dsh-util-values` 暂无 core 接缝，保留直连；接缝包内部与 `tests/` 直连上游除外）；`packages/util/util` 上移为 `packages/utils`，包名仍是 `@zz-agent/util`；`docs/websearch.md` 改名 `docs/web-search-backends.md`。
 
 ### Web 抓取与搜索
 
 - `ctx.web.fetch`：HTTP 抓取提供者，turndown 转正文，非 2xx 作为结果返回而不是抛错；支持浏览器 UA、超时与 AbortSignal。
-- 按 host 注入登录 Cookie：`zz-harmness auth <host>` 保存用户粘贴的 Cookie，只回传给同一 host。
+- 按 host 注入登录 Cookie：`zz-agent auth <host>` 保存用户粘贴的 Cookie，只回传给同一 host。
 - 搜索提供者：DeepSeek 官方搜索 API、Tavily API、Serper（Google 结果 JSON API）、Bing HTML、Google HTML。
-- Web 模块减法（2026-11-26）：六个 web 包合并成单包 `@zz-harmness/web` 的子路径（`fetch/http`、`search/deepseek`、`search/tavily`、`search/serper`、`search/scrape`、`search/fallback`、`tools`）；bundle patch 的 web 行由 `apply` 一次挂载整套栈（原六行配置搬进代码）。搜索链从「并行合并 + 打分」换成「按 `searchOrder` 顺序降级」：逐个尝试可用后端，首个「非空且相关」批次胜出（canonicalURL 去重后返回）；失败/空结果只记一行日志并试下一家；非空但离题记 `off-topic … trying next` 换下一家；全部离题返回命中词最多的一批兜底，全部失败/空才抛 `WEB_SEARCH_ALL_FAILED`。相关性闸只是布尔判断（中文 2-gram / 英文分词 vs title+url+摘要），打分、每站上限、并行合并等机制保持删除。顺序默认 `['deepseek','tavily','serper','google','bing']`，唯一真源是 fallback 的 ConfigSchema，preset 与 web 行只能覆盖、不能另设默认。DeepSeek 搜索用 `DEEPSEEK_SEARCH_API_KEY`（官方平台 key，与聊天用的 `DEEPSEEK_API_KEY` 分开：中转 key 不认 `/v1/tools/search`），Serper 用 `SERPER_API_KEY`；离线用例见 `tests/web-search-relevance.spec.ts`、`tests/web-search-deepseek.spec.ts`、`tests/web-search-serper.spec.ts`。
+- Web 模块减法（2026-11-26）：六个 web 包合并成单包 `@zz-agent/web` 的子路径（`fetch/http`、`search/deepseek`、`search/tavily`、`search/serper`、`search/scrape`、`search/fallback`、`tools`）；bundle patch 的 web 行由 `apply` 一次挂载整套栈（原六行配置搬进代码）。搜索链从「并行合并 + 打分」换成「按 `searchOrder` 顺序降级」：逐个尝试可用后端，首个「非空且相关」批次胜出（canonicalURL 去重后返回）；失败/空结果只记一行日志并试下一家；非空但离题记 `off-topic … trying next` 换下一家；全部离题返回命中词最多的一批兜底，全部失败/空才抛 `WEB_SEARCH_ALL_FAILED`。相关性闸只是布尔判断（中文 2-gram / 英文分词 vs title+url+摘要），打分、每站上限、并行合并等机制保持删除。顺序默认 `['deepseek','tavily','serper','google','bing']`，唯一真源是 fallback 的 ConfigSchema，preset 与 web 行只能覆盖、不能另设默认。DeepSeek 搜索用 `DEEPSEEK_SEARCH_API_KEY`（官方平台 key，与聊天用的 `DEEPSEEK_API_KEY` 分开：中转 key 不认 `/v1/tools/search`），Serper 用 `SERPER_API_KEY`；离线用例见 `tests/web-search-relevance.spec.ts`、`tests/web-search-deepseek.spec.ts`、`tests/web-search-serper.spec.ts`。
 - 搜索工具可见性修复（2026-11-26）：`web_search` / `web_fetch` 的挂载判断改为看真正的搜索 key（`DEEPSEEK_SEARCH_API_KEY` / `TAVILY_API_KEY` / `SERPER_API_KEY`），不再把聊天用的 `DEEPSEEK_API_KEY` 当作搜索凭据；只配 Serper 或 DeepSeek 搜索 key 时工具会出现，只配聊天 key 时不会误挂。离线用例见 `tests/cli-tool-loop.spec.ts`。
-- 多后端并行融合（2026-11-30，opt-in）：`@zz-harmness/web/search/fusion` 新增 `FusionSearchProvider`，所有可用后端同时召回，按 canonical URL 合并后用 RRF（`k=60`）+ 共识加成 + 查询词相关性加成排序；每后端 5s、整体 6s 超时，失败/超时只丢该后端的票，全部失败才抛 `WEB_SEARCH_ALL_FAILED`。结果额外带 `searchId` / `attempts[]` 诊断（`WebSearchResult` 可选字段，fallback 不填）。chain 配置加 `mode: fallback | fusion`，**默认仍是 `fallback`**；CLI 用 `ZZ_HARMNESS_SEARCH_MODE=fusion` 打开，运行时点顶栏「融合」按钮或按 `Ctrl+F` 即时切换。离线用例见 `tests/web-search-fusion.spec.ts`。
-- 站点围栏（2026-11-30）：`ZZ_HARMNESS_SEARCH_SITES`（逗号或空格分隔，子域名自动包含）把模型的联网范围限定在指定站点。`WebSearchRequest` 新增可选 `sites`；fallback 与 fusion 在去重后按 host 后缀过滤，整批越界会继续换下一家，全部越界时抛 `WEB_SEARCH_SCOPE_EMPTY`（不会把站外结果当作 best-effort 返回）；fusion 的 `attempts[]` 多一个 `out-of-scope` 结果。`web_search` 把 `site:a OR site:b` 追加到每条查询（模型自带的 `site:` 先去掉，配置优先），返回前再过滤一次；`web_fetch` 直接拒绝站外 URL。手动 `/fetch` 不受围栏限制。离线用例见 `tests/web-search-scope.spec.ts`。实测一条 `site:taobao.com OR site:jd.com` 查询：Tavily 约 2.3s 返回 8 条、全部在 taobao.com 子域名，没有站外结果漏出（也没有 jd.com 命中——围栏不保证每个目标站点当轮都有结果）。
+- 多后端并行融合（2026-11-30，opt-in）：`@zz-agent/web/search/fusion` 新增 `FusionSearchProvider`，所有可用后端同时召回，按 canonical URL 合并后用 RRF（`k=60`）+ 共识加成 + 查询词相关性加成排序；每后端 5s、整体 6s 超时，失败/超时只丢该后端的票，全部失败才抛 `WEB_SEARCH_ALL_FAILED`。结果额外带 `searchId` / `attempts[]` 诊断（`WebSearchResult` 可选字段，fallback 不填）。chain 配置加 `mode: fallback | fusion`，**默认仍是 `fallback`**；CLI 用 `ZZ_AGENT_SEARCH_MODE=fusion` 打开，运行时点顶栏「融合」按钮或按 `Ctrl+F` 即时切换。离线用例见 `tests/web-search-fusion.spec.ts`。
+- 站点围栏（2026-11-30）：`ZZ_AGENT_SEARCH_SITES`（逗号或空格分隔，子域名自动包含）把模型的联网范围限定在指定站点。`WebSearchRequest` 新增可选 `sites`；fallback 与 fusion 在去重后按 host 后缀过滤，整批越界会继续换下一家，全部越界时抛 `WEB_SEARCH_SCOPE_EMPTY`（不会把站外结果当作 best-effort 返回）；fusion 的 `attempts[]` 多一个 `out-of-scope` 结果。`web_search` 把 `site:a OR site:b` 追加到每条查询（模型自带的 `site:` 先去掉，配置优先），返回前再过滤一次；`web_fetch` 直接拒绝站外 URL。手动 `/fetch` 不受围栏限制。离线用例见 `tests/web-search-scope.spec.ts`。实测一条 `site:taobao.com OR site:jd.com` 查询：Tavily 约 2.3s 返回 8 条、全部在 taobao.com 子域名，没有站外结果漏出（也没有 jd.com 命中——围栏不保证每个目标站点当轮都有结果）。
 - `web/tools`：模型可见的 `web_search` / `web_fetch`，输出带来源站名、`published_date`、抓取状态前缀与失败原因（路径即原 `tool-web`）。
 - 抓取正文落盘到 `output/<日期>/<host>-<hash>.md`，同目录 `index.jsonl` 追加索引；失败也会记录原因。
 
@@ -31,16 +32,16 @@
 
 - `llm-openai`：连接 DeepSeek 的流式 chat completions，支持工具声明与 `tool_calls` 解析；无凭据时打印 `未找到 DEEPSEEK_API_KEY` 并退出码 1，`--mock` 强制使用离线模拟源。
 - CLI：手写 argv 解析、`-p` 无 TTY 一次问答、`--dump-config`、LV 终端界面（diff 绘制）、滚轮历史与鼠标开关、Esc 中止。
-- TUI 文本选择与复制：聊天记录里左键拖选（`?1002` 按键事件 + `?1006` SGR，X10 回退仍兼容），选区按内容行/显示列保存并反色高亮；Ctrl+C 复制选区（OSC 52，同时存一份 txt 到 `ZZ_HARMNESS_HOME/copy/`），右键不接管、避免和终端右键菜单/粘贴冲突，选区为空时 Ctrl+C 才退回中止/退出。拖到聊天框上下边界会自动逐行滚动，按住拖选时滚轮也把焦点扩到新露出的边缘；长对话因此能选到视口外的内容。窗口 resize 会清空选区（行/列坐标随重排失效）、把 scroll 夹回有效范围并整屏重绘。外框尺寸直接跟随终端（每侧留 1 列，不再固定 118 列上限）；顶栏宽度不足时按「新话题 → 时钟」的顺序收起，命中区与绘制共用同一套 `headerModel`，不会让收起的标签仍可点击。终端自身的隐藏光标每帧停在输入框光标处（`caretPosition`，按显示列计算），中文/日文 IME 的预编辑和候选窗因此贴着正在输入的位置，而不是上一次重绘结束的右下角。顶栏的「融合 关 / 融合 开」按钮（或 `Ctrl+F`）在顺序降级与并行融合之间切换，只影响后续搜索；不重建工具栈、不丢对话。
+- TUI 文本选择与复制：聊天记录里左键拖选（`?1002` 按键事件 + `?1006` SGR，X10 回退仍兼容），选区按内容行/显示列保存并反色高亮；Ctrl+C 复制选区（OSC 52，同时存一份 txt 到 `ZZ_AGENT_HOME/copy/`），右键不接管、避免和终端右键菜单/粘贴冲突，选区为空时 Ctrl+C 才退回中止/退出。拖到聊天框上下边界会自动逐行滚动，按住拖选时滚轮也把焦点扩到新露出的边缘；长对话因此能选到视口外的内容。窗口 resize 会清空选区（行/列坐标随重排失效）、把 scroll 夹回有效范围并整屏重绘。外框尺寸直接跟随终端（每侧留 1 列，不再固定 118 列上限）；顶栏宽度不足时按「新话题 → 时钟」的顺序收起，命中区与绘制共用同一套 `headerModel`，不会让收起的标签仍可点击。终端自身的隐藏光标每帧停在输入框光标处（`caretPosition`，按显示列计算），中文/日文 IME 的预编辑和候选窗因此贴着正在输入的位置，而不是上一次重绘结束的右下角。顶栏的「融合 关 / 融合 开」按钮（或 `Ctrl+F`）在顺序降级与并行融合之间切换，只影响后续搜索；不重建工具栈、不丢对话。
 - 输入框编辑：Ctrl+Z 撤销、Ctrl+Y（或 Ctrl+Shift+Z）重做，连续输入/退格在 700ms 内合成一步，最多保留 100 步；Ctrl+A 全选草稿，草稿为空时全选对话；Ctrl+W / Ctrl+K / Ctrl+U 分别删除前一个词 / 到行尾 / 到行首，Ctrl+←/→（或 Alt+←/→）按词移动，Shift+←/→/Home/End 扩展草稿选区；有草稿选区时 Ctrl+C 复制、Ctrl+X 剪切，Esc 先清除草稿选区。
 - 工具循环：CLI 直接驱动真实 `ctx.web`，最多 8 轮工具调用，耗尽后追加一次不带工具的收尾请求。
-- 会话：每轮自动存到 `~/.zz-harmness/sessions/<id>.json`，支持 `/sessions`、`/resume`、`/copy`、`/fetch`、`/clear`、`/help`、`/mouse`、`/exit`；`ZZ_HARMNESS_HOME` / `--home` 可改目录。保留上限从 40 提到 200（`KEPT`）。
+- 会话：每轮自动存到 `~/.zz-agent/sessions/<id>.json`，支持 `/sessions`、`/resume`、`/copy`、`/fetch`、`/clear`、`/help`、`/mouse`、`/exit`；`ZZ_AGENT_HOME` / `--home` 可改目录。保留上限从 40 提到 200（`KEPT`）。
 - 会话入口：聊天界面顶部常驻 header bar（`⏱ 会话(N)` · preset · 当前时间）；点击标签或按 Ctrl+G 打开选择器，列表按「标题 + 相对时间」显示（刚刚 / N 小时前 / N 天前 / M月D日），每页 10 条、显示当前页/总页数；↑↓ 或 j/k 移动、Enter 打开、Esc/q 收起、PgUp/PgDn 翻页；选择器内点击某行直接打开、滚轮移动选中行、点击 header 收起。打开会话复用现有 `setTranscript` 路径，`/resume` 与 `/sessions` 序号用法不变。
 - 删除会话：选择器里按 `d`（或 Delete）先「上膛」——该行变红并显示 `✕`，底栏提示「再按 d 删除「标题」」，再按一次 `d` 或点击该行才真正删除文件；其它按键先取消上膛（Esc/q 只取消、不关闭选择器）。删的是当前打开的会话时，同时执行 `/new` 开新话题，避免下一轮把同一段对话又写回刚删的 id。`deleteSession()` 只接受安全 id，文件不存在视为已删除。
 - 新话题：顶栏「⏱ 会话(N)」右侧固定 2 格间隔处常驻可点击的「＋新话题」，等价 `/new`（`/clear` 为同义命令），或按 Ctrl+N。开始新话题只换会话 id 并清空对话，保留当前 preset 与工具组合；旧会话已落盘则原样保留，新话题的下一轮另存为新文件。生成中点击会被拒绝并提示先按 Esc 中止。
-- 启动卡重做：外框、`ZZ-HARMNESS-AGENT` 字标、`◆ Concise Guide` 副标题与 `PROFILE` / `MODEL` 状态栏保持不变，中间区域的 Available Tools / Available Skills 两栏连同 GETTING_STARTED 一并删除，换成满铺的 LV 风格 Monogram 点阵（`✦✧❖◆◇✤` 六种纹样、四格一拍、只用 whisper/faint/muted/brown/gold/goldLight 六种品牌色）。字标加了扫光：高光带从左向右走过（`SWEEP_INTERVAL_MS` = 100ms，28 步约 2.8s），走完后停留 8 步（0.8s）再重来；静止期间四行字标与上一帧逐字节相同，diff 绘制不写任何字节，所以一帧只重绘 4 行。计时器只在 splash 屏推进，进入聊天后自动空转。
-- 预设：内置 `default` / `news` / `chat`，每个预设绑定人格、工具白名单与搜索顺序；`/preset` 切换只重建工具组合，不丢对话；`$ZZ_HARMNESS_HOME/presets/<name>.yml` 可覆盖或新增。
-- 双协议模型接入：`llm-openai` 与 `llm-anthropic` 合并为 `@zz-harmness/providers`（子路径 `/openai` 与 `/anthropic`），按 Messages 协议（`/v1/messages` SSE）流式解析 `tool_use`，把 `input_json_delta` 拼回参数、按索引发 `block-start` / `tool-call-delta` / `block-end`，并负责把中性历史投影回线上格式（`system` 提升到顶层、连续的 tool 结果合并成一个 user 轮、`is_error` 透传）。`ZZ_HARMNESS_LLM_PROTOCOL=anthropic` 时 CLI 走这条路由，默认仍是 OpenAI 兼容口；两条路由共用同一个 `ChatSource` 工具循环。离线用例见 `tests/llm-anthropic.spec.ts`。
+- 启动卡重做：外框、`ZZ-AGENT` 字标、`◆ Concise Guide` 副标题与 `PROFILE` / `MODEL` 状态栏保持不变，中间区域的 Available Tools / Available Skills 两栏连同 GETTING_STARTED 一并删除，换成满铺的 LV 风格 Monogram 点阵（`✦✧❖◆◇✤` 六种纹样、四格一拍、只用 whisper/faint/muted/brown/gold/goldLight 六种品牌色）。字标加了扫光：高光带从左向右走过（`SWEEP_INTERVAL_MS` = 100ms，28 步约 2.8s），走完后停留 8 步（0.8s）再重来；静止期间四行字标与上一帧逐字节相同，diff 绘制不写任何字节，所以一帧只重绘 4 行。计时器只在 splash 屏推进，进入聊天后自动空转。
+- 预设：内置 `default` / `news` / `chat`，每个预设绑定人格、工具白名单与搜索顺序；`/preset` 切换只重建工具组合，不丢对话；`$ZZ_AGENT_HOME/presets/<name>.yml` 可覆盖或新增。
+- 双协议模型接入：`llm-openai` 与 `llm-anthropic` 合并为 `@zz-agent/providers`（子路径 `/openai` 与 `/anthropic`），按 Messages 协议（`/v1/messages` SSE）流式解析 `tool_use`，把 `input_json_delta` 拼回参数、按索引发 `block-start` / `tool-call-delta` / `block-end`，并负责把中性历史投影回线上格式（`system` 提升到顶层、连续的 tool 结果合并成一个 user 轮、`is_error` 透传）。`ZZ_AGENT_LLM_PROTOCOL=anthropic` 时 CLI 走这条路由，默认仍是 OpenAI 兼容口；两条路由共用同一个 `ChatSource` 工具循环。离线用例见 `tests/llm-anthropic.spec.ts`。
 - TUI 工具循环已接入 core `ToolExecutor`；`news` 人格要求当天时效、两个不同域名正文交叉验证，`default` 允许 4～6 组关键词重试。
 - 修复 TUI 鼠标输入：点击/拖拽报文也标记为已消费，不再漏进输入框；未完成的鼠标报文残片会跨 chunk 缓冲，只有滚轮改变 `scroll` 并触发重绘。除 SGR（`?1006`）外也识别终端回退的 X10 报文（`ESC [ M` + 3 字节）——不支持 `?1006` 的终端会把点击/滚轮字节漏进输入框显示成乱码。离线用例见 `tests/cli-mouse.spec.ts`。
 - 修复 `default` 预设只发一个词不搜索：单词/短语强制先搜，一次 `web_search` 严格发两条查询（网络义查询放第一位，避免被字面义结果挤掉），回答分字面/网络两层，无证据不得断言“没有梗”或自行联想；`news` 人格未改。
@@ -62,7 +63,7 @@
    - `events.csv`：一行一个事件节点，至少包含事件/球员/俱乐部、发生时间、来源标题、发布方、真实 URL、发布时间、是否原发、交叉验证分组、抓取时间与备注。
    - 汇总表：按事件、球员或俱乐部聚合，给出关键节点数、最早/最权威来源、参与交叉验证的来源数、可信度与“仅单一来源，未交叉验证”标记。
    - 输入来自 `output/<日期>/` 的抓取正文与搜索返回；只登记实际抓取过的 URL，抓不到就标“未获取到”，不得用摘要冒充正文。
-2. **接回 vendored agent / agent-loop**——`src/core/agent{,loop}` 的代码在 tsx 下引用 `FiberState` const enum，加载即 `SyntaxError`，所以上游主循环未启用、CLI 自带循环；接回后把 CLI 的 8 轮工具循环迁过去，并接上 `@zz-harmness/core/session` 持久化，CLI 只保留界面与交互。
+2. **接回 vendored agent / agent-loop**——`src/core/agent{,loop}` 的代码在 tsx 下引用 `FiberState` const enum，加载即 `SyntaxError`，所以上游主循环未启用、CLI 自带循环；接回后把 CLI 的 8 轮工具循环迁过去，并接上 `@zz-agent/core/session` 持久化，CLI 只保留界面与交互。
 3. **Web 能力 P1 / P2**——P1：`web-fetch-deepseek` 与 fetch chain、把原问题作为 `intent` 透传；P2：同 query 短期缓存、按 `rerank_score` 过滤、`authority` 参与排序。
 4. **PRD 验收回归**——按验收标准跑一次多源事件时间线：至少两个独立来源、每节点真实 URL、抓取失败换源、旧闻与“未获取到”如实标注，并记录结果。
 5. **测试补强**——`pnpm test` 改为通配 `tests/*.spec.ts`，共 22 个文件（140 项），`tencent-sports.spec.ts` 已纳入；需要真实网络与 `TAVILY_API_KEY` 的 `web-search-live.spec.ts` 移到 `tests/live/`，由 `pnpm run test:live` 单独跑。
@@ -70,16 +71,16 @@
 ## 已知坑
 
 - **不要改 `src/core/**`**：这是 vendored 上游核心，类型检查会覆盖它；改动应落在 `packages/**`、`apps/**`、`tests/**`。消费者也不能 import 具体提供者，只能依赖接缝。
-- **核心接缝收在一个包里**：消费者用 `@zz-harmness/core/{llm,session,system-prompt,tools,preset,scope}`，模型适配器用 `@zz-harmness/providers/{openai,anthropic}`。package.json 的 dependencies 只能写包名（`@zz-harmness/core`、`@zz-harmness/providers`），不能写子路径——pnpm 会把 `@zz-harmness/core/llm` 当成非法依赖名拒绝安装。
+- **核心接缝收在一个包里**：消费者用 `@zz-agent/core/{llm,session,system-prompt,tools,preset,scope}`，模型适配器用 `@zz-agent/providers/{openai,anthropic}`。package.json 的 dependencies 只能写包名（`@zz-agent/core`、`@zz-agent/providers`），不能写子路径——pnpm 会把 `@zz-agent/core/llm` 当成非法依赖名拒绝安装。
 - **测试靠通配发现、live 单独跑**：`pnpm test` 跑 `tests/*.spec.ts`（当前 22 个文件、140 项，含需要真实网络的 `tencent-sports.spec.ts`）；`tests/live/web-search-live.spec.ts` 需要真实网络与 `TAVILY_API_KEY`，用 `pnpm run test:live` 单独执行。
 - **网络可达性不是程序错误**：ESPN 返回 202 空壳、AP 403、BBC / Reuters / Guardian 超时、懂球帝 567、微博热搜正文由 JS 渲染；遇到这些应换源，不要反复重试同一站点。腾讯对非浏览器 UA 返回 501，抓取时需带浏览器 UA。
-- **搜索默认是顺序降级，融合是 opt-in**：每次 `web_search` 默认按 preset 的 `searchOrder` 依次尝试后端（默认 DeepSeek → Tavily → Serper → Google → Bing），首个「非空且相关」批次胜出、不再查询后续后端，耗时等于第一个成功者。非空但不含任何查询词（离题）的后端会被 `off-topic … trying next` 跳过继续换下一家——这正是「问网络热梗答得不着边」的修复：不能因为 bing 返回了非空页面就短路，后面的 keyed 后端必须有机会出场；全部后端都离题时才返回命中词最多的 best-effort。日志里 `tavily failed … trying next` 只是该后端这次没答，链会自动换下一家；要换首选就调 preset 的 `searchOrder`。设 `ZZ_HARMNESS_SEARCH_MODE=fusion`（或 chain 配置 `mode: fusion`）改为并行融合：所有可用后端同时召回，canonical URL 合并后按 RRF + 共识 + 相关性排序，单后端 5s / 整体 6s 超时，失败只丢一票；日志前缀是 `[web-search-fusion]`，结果带 `searchId` / `attempts[]`。开融合后一次搜索会真的打 2～5 家后端，费用随之上升；实测同一批两条查询 fallback 约 1.0s、fusion 约 3.5～5s（Tavily 偶发 5s 超时），融合是用延迟换来源多样性。
-- **站点围栏只约束模型工具，且不保证站点可抓**：`ZZ_HARMNESS_SEARCH_SITES=taobao.com,jd.com` 时，`web_search` 的查询会追加 `site:` 且结果按 host 后缀过滤（`item.taobao.com` 算 `taobao.com`，`evil-taobao.com` 不算），`web_fetch` 拒绝站外 URL；手动 `/fetch` 仍可读任意 URL。全部后端都只有站外结果时抛 `WEB_SEARCH_SCOPE_EMPTY`，而不是把站外结果混进来。围栏只决定「去哪搜/读」，不解决淘宝、京东的登录墙与 JS 渲染：抓不到价格时应如实说明，不要为了凑答案换到站外来源。
+- **搜索默认是顺序降级，融合是 opt-in**：每次 `web_search` 默认按 preset 的 `searchOrder` 依次尝试后端（默认 DeepSeek → Tavily → Serper → Google → Bing），首个「非空且相关」批次胜出、不再查询后续后端，耗时等于第一个成功者。非空但不含任何查询词（离题）的后端会被 `off-topic … trying next` 跳过继续换下一家——这正是「问网络热梗答得不着边」的修复：不能因为 bing 返回了非空页面就短路，后面的 keyed 后端必须有机会出场；全部后端都离题时才返回命中词最多的 best-effort。日志里 `tavily failed … trying next` 只是该后端这次没答，链会自动换下一家；要换首选就调 preset 的 `searchOrder`。设 `ZZ_AGENT_SEARCH_MODE=fusion`（或 chain 配置 `mode: fusion`）改为并行融合：所有可用后端同时召回，canonical URL 合并后按 RRF + 共识 + 相关性排序，单后端 5s / 整体 6s 超时，失败只丢一票；日志前缀是 `[web-search-fusion]`，结果带 `searchId` / `attempts[]`。开融合后一次搜索会真的打 2～5 家后端，费用随之上升；实测同一批两条查询 fallback 约 1.0s、fusion 约 3.5～5s（Tavily 偶发 5s 超时），融合是用延迟换来源多样性。
+- **站点围栏只约束模型工具，且不保证站点可抓**：`ZZ_AGENT_SEARCH_SITES=taobao.com,jd.com` 时，`web_search` 的查询会追加 `site:` 且结果按 host 后缀过滤（`item.taobao.com` 算 `taobao.com`，`evil-taobao.com` 不算），`web_fetch` 拒绝站外 URL；手动 `/fetch` 仍可读任意 URL。全部后端都只有站外结果时抛 `WEB_SEARCH_SCOPE_EMPTY`，而不是把站外结果混进来。围栏只决定「去哪搜/读」，不解决淘宝、京东的登录墙与 JS 渲染：抓不到价格时应如实说明，不要为了凑答案换到站外来源。
 - **没有搜索凭据就没有搜索工具**：`DEEPSEEK_SEARCH_API_KEY`、`TAVILY_API_KEY` 或 `SERPER_API_KEY` 至少一个存在时 `web_search` / `web_fetch` 才对模型可见；聊天用的 `DEEPSEEK_API_KEY` 不算搜索凭据（中转 key 不认搜索接口）。缺 key 的后端会被跳过，chain 仍可靠 Bing / Google 抓取兜底。
-- **中转站可能吞掉工具调用**：部分网关的 OpenAI 兼容口把 `tool_calls` 压成正文文本（`<tool_call>{...}</tool_call>` 或 `<tool><parameter ...>`），表现为「模型说要搜、界面只显示这坨文本、工具一次没执行」。判断方法：看响应里 `finish_reason` 是不是 `tool_calls`、有没有 `delta.tool_calls`。遇到就设 `ZZ_HARMNESS_LLM_PROTOCOL=anthropic` 走 `/v1/messages`，那边是原生 `tool_use`，实测稳定。
+- **中转站可能吞掉工具调用**：部分网关的 OpenAI 兼容口把 `tool_calls` 压成正文文本（`<tool_call>{...}</tool_call>` 或 `<tool><parameter ...>`），表现为「模型说要搜、界面只显示这坨文本、工具一次没执行」。判断方法：看响应里 `finish_reason` 是不是 `tool_calls`、有没有 `delta.tool_calls`。遇到就设 `ZZ_AGENT_LLM_PROTOCOL=anthropic` 走 `/v1/messages`，那边是原生 `tool_use`，实测稳定。
 - **中转站的 key 只用于对话**：中转 key 配进 `DEEPSEEK_API_KEY` 只走 LLM 对话；DeepSeek 搜索重新接入官方 `/v1/tools/search`，但必须把官方平台 key 配进 `DEEPSEEK_SEARCH_API_KEY`，混用中转 key 会 401。chain 还可用 Tavily / Serper / Bing / Google。
 - **时效语义**：`freshness` 不传就可能拿到旧闻；结果没有 `published_date` 时要谨慎。`news` 预设按时段判断（今天 `day`、周内 `week`、月内 `month`）且最多搜两次，当天抓不到须如实说明，`default` 允许多次换关键词，两者别混用。
 - **上游 agent / agent-loop 未启用，CLI 自带循环**：vendored 主循环因 `FiberState` const enum 问题未接线（接口包已删），CLI 的 8 轮工具循环住在 `apps/cli` 里，上限 8 轮后强制收尾，别误以为换 profile 就会走上游主循环。
-- **profile patch 是整块替换**：按 `id` 替换整个 `config`，不做深合并；patch 只读两层：bundles → `~/.zz-harmness/cordis.patch.yml`。`profiles/<name>/cordis.patch.yml`、profile 包声明的 `patch` 和 `--patch <file>` 现在会让启动报错；patch 文件只支持 `${ZZ_HARMNESS_HOME}` / `${CWD}` 两个占位符。
-- **本地状态都在 home 目录**：会话、拷贝文本、预设、Cookie 分别在 `~/.zz-harmness/`（或 `ZZ_HARMNESS_HOME` / `--home`）下；`output/`、`.zz-harmness/`、`.env` 均已 gitignore，注意不要提交凭据或会话内容。
+- **profile patch 是整块替换**：按 `id` 替换整个 `config`，不做深合并；patch 只读两层：bundles → `~/.zz-agent/cordis.patch.yml`。`profiles/<name>/cordis.patch.yml`、profile 包声明的 `patch` 和 `--patch <file>` 现在会让启动报错；patch 文件只支持 `${ZZ_AGENT_HOME}` / `${CWD}` 两个占位符。
+- **本地状态都在 home 目录**：会话、拷贝文本、预设、Cookie 分别在 `~/.zz-agent/`（或 `ZZ_AGENT_HOME` / `--home`）下；`output/`、`.zz-agent/`、`.env` 均已 gitignore，注意不要提交凭据或会话内容。
 - **ESM + NodeNext**：相对导入必须带 `.ts` 扩展名，类型导入用 `import type`；严格模式含 `exactOptionalPropertyTypes`，可选属性不要随手传 `undefined`。

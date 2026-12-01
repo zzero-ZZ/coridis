@@ -1,12 +1,12 @@
 /**
- * `zz-harmness auth <host>`: keep a pasted Cookie header for one site so the HTTP
+ * `zz-agent auth <host>`: keep a pasted Cookie header for one site so the HTTP
  * fetch provider can read pages behind a login.
  *
  * It deliberately stops at "store what the user pasted": no account/password
  * POST, no browser automation. The user logs in with their own browser, copies
  * the Cookie header from devtools, and the value only ever travels back to the
  * same host name.
- * @module @zz-harmness/cli/auth
+ * @module @zz-agent/cli/auth
  */
 
 import { homedir } from 'node:os'
@@ -14,24 +14,24 @@ import { join } from 'node:path'
 import { stdin, stdout } from 'node:process'
 import { createInterface } from 'node:readline/promises'
 import { Writable } from 'node:stream'
-import { readCookie, writeCookie } from '@zz-harmness/web/fetch/http'
+import { readCookie, writeCookie } from '@zz-agent/web/fetch/http'
 
-const AUTH_USAGE = `用法: zz-harmness auth <host> [--home <dir>]
+const AUTH_USAGE = `用法: zz-agent auth <host> [--home <dir>]
 
   保存某个站点的 Cookie，供 web_fetch 读取需要登录的页面。
   先在浏览器里自行登录，再从开发者工具复制请求头里的 Cookie 值。
 
-  --home <dir>   覆盖 zz-harmness home 目录（默认 ~/.zz-harmness）
+  --home <dir>   覆盖 zz-agent home 目录（默认 ~/.zz-agent）
   -h, --help     显示本帮助并退出
 `
 
 /**
  * Directory holding one `<host>.json` per authorized site.
- * @param home - explicit home override; absent means `$ZZ_HARMNESS_HOME` or `~/.zz-harmness`.
+ * @param home - explicit home override; absent means `$ZZ_AGENT_HOME` or `~/.zz-agent`.
  */
 export function authDirectory(home?: string): string {
-  const override = process.env.ZZ_HARMNESS_HOME
-  const base = home ?? (override !== undefined && override !== '' ? override : join(homedir(), '.zz-harmness'))
+  const override = process.env.ZZ_AGENT_HOME
+  const base = home ?? (override !== undefined && override !== '' ? override : join(homedir(), '.zz-agent'))
   return join(base, 'auth')
 }
 

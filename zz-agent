@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Start the zz-harmness CLI from any working directory. Arguments pass through,
-# so `zz-harmness -p "..."` and plain `zz-harmness` (interactive TUI) both work.
+# Start the zz-agent CLI from any working directory. Arguments pass through,
+# so `zz-agent -p "..."` and plain `zz-agent` (interactive TUI) both work.
 set -euo pipefail
 root="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 cd "$root"

@@ -6,9 +6,9 @@
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { WebSearchProvider, WebSearchSource } from '@zz-harmness/web'
-import { ConfigSchema, SwitchableSearchProvider } from '@zz-harmness/web/search/fallback'
-import { FusionSearchProvider } from '@zz-harmness/web/search/fusion'
+import type { WebSearchProvider, WebSearchSource } from '@zz-agent/web'
+import { ConfigSchema, SwitchableSearchProvider } from '@zz-agent/web/search/fallback'
+import { FusionSearchProvider } from '@zz-agent/web/search/fusion'
 
 const QUIET = (): void => {}
 

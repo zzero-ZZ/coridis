@@ -1,11 +1,11 @@
 {
-  "name": "@zz-harmness/cli",
+  "name": "@zz-agent/cli",
   "version": "0.0.1",
   "private": true,
   "type": "module",
-  "description": "The zz-harmness executable: profile selection and process launch",
+  "description": "The zz-agent executable: profile selection and process launch",
   "bin": {
-    "zz-harmness": "lib/bin.js"
+    "zz-agent": "lib/bin.js"
   },
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
@@ -17,19 +17,19 @@
     "./src/*": "./src/*",
     "./package.json": "./package.json"
   },
-  "zz-harmness": {
+  "zz-agent": {
     "profile": {
       "bundles": [
-        "@zz-harmness/app-boot"
+        "@zz-agent/app-boot"
       ]
     }
   },
   "dependencies": {
-    "@zz-harmness/app-boot": "*",
-    "@zz-harmness/core": "*",
-    "@zz-harmness/providers": "*",
-    "@zz-harmness/util": "*",
-    "@zz-harmness/web": "*",
+    "@zz-agent/app-boot": "*",
+    "@zz-agent/core": "*",
+    "@zz-agent/providers": "*",
+    "@zz-agent/util": "*",
+    "@zz-agent/web": "*",
     "schemastery": "^3.18.0"
   },
   "peerDependencies": {

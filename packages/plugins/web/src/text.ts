@@ -1,7 +1,7 @@
 /**
  * Pure text helpers shared by HTML-scraping providers. Kept in the seam package
  * so each provider does not carry its own copy.
- * @module @zz-harmness/web/text
+ * @module @zz-agent/web/text
  */
 
 const NAMED_ENTITIES: Record<string, string> = {

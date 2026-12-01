@@ -2,7 +2,7 @@
  * The session picker's state model: paging, selection movement, and the exact
  * screen geometry the view needs to turn a mouse click into a row. Everything
  * here is pure so hit-testing and paging can be tested without a terminal.
- * @module @zz-harmness/cli/tui/picker
+ * @module @zz-agent/cli/tui/picker
  */
 
 import { clipText, displayWidth } from './text.ts'

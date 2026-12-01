@@ -1,9 +1,9 @@
 /**
  * Profile composer and process launcher: bundles (packages declaring
- * `zz-harmness.bundle.patch`) are read in profile order, then the user's
- * `~/.zz-harmness/cordis.patch.yml` (`--home`); every layer replaces whole rows by
+ * `zz-agent.bundle.patch`) are read in profile order, then the user's
+ * `~/.zz-agent/cordis.patch.yml` (`--home`); every layer replaces whole rows by
  * `id`. The composed list boots as a plain plugin list.
- * @module @zz-harmness/app-boot
+ * @module @zz-agent/app-boot
  */
 
 import { readFile, stat } from 'node:fs/promises'
@@ -11,22 +11,22 @@ import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { parse as parseYaml } from 'yaml'
 import { Context } from 'cordis'
-import type { JsonValue } from '@zz-harmness/util'
-import { HarnessError, readJson } from '@zz-harmness/util'
+import type { JsonValue } from '@zz-agent/util'
+import { HarnessError, readJson } from '@zz-agent/util'
 
 /** Manifest field naming a bundle's patch file. */
-export const BUNDLE_FIELD = 'zz-harmness.bundle'
+export const BUNDLE_FIELD = 'zz-agent.bundle'
 
 /** Manifest field naming a profile's bundle list. */
-export const PROFILE_FIELD = 'zz-harmness.profile'
+export const PROFILE_FIELD = 'zz-agent.profile'
 
-/** The `zz-harmness.profile` manifest block of a profile package. */
+/** The `zz-agent.profile` manifest block of a profile package. */
 export interface ProfileManifest {
   bundles: readonly string[] // bundle package names, applied in order
   patch?: string             // declared but unread; composition reports it
 }
 
-/** The `zz-harmness.bundle` manifest block of a bundle package. */
+/** The `zz-agent.bundle` manifest block of a bundle package. */
 export interface BundleManifest {
   patch: string // patch file, relative to the package root
 }
@@ -63,7 +63,7 @@ export interface PatchLayers {
 /** Inputs shared by composition and boot. */
 export interface ComposeOptions {
   profile: string  // profile name; resolved from profiles/<name> or the launcher
-  home?: string    // overrides ~/.zz-harmness
+  home?: string    // overrides ~/.zz-agent
   overlay?: string // rejected until overlays return; kept so the CLI can report it
   cwd?: string     // resolves relative paths and the working directory
 }
@@ -112,12 +112,12 @@ export async function bootRows(rows: readonly ComposedRow[]): Promise<Context> {
 export async function compose(options: ComposeOptions): Promise<ComposeResult> {
   const cwd = options.cwd ?? process.cwd()
   const root = await findWorkspaceRoot(cwd)
-  const home = options.home ?? join(homedir(), '.zz-harmness')
+  const home = options.home ?? join(homedir(), '.zz-agent')
   const variables = { home, cwd }
   const profileDir = join(root, 'apps', options.profile)
   const profile = await readBlock('profile', profileDir) as ProfileManifest
 
-  if (options.overlay !== undefined) throw new HarnessError('patch layer "--patch" is not read: --patch is not supported; use $ZZ_HARMNESS_HOME/cordis.patch.yml', 'BOOT_PATCH_UNSUPPORTED')
+  if (options.overlay !== undefined) throw new HarnessError('patch layer "--patch" is not read: --patch is not supported; use $ZZ_AGENT_HOME/cordis.patch.yml', 'BOOT_PATCH_UNSUPPORTED')
 
   // Bundles resolve from the profile package, not necessarily the root.
   const operations: PatchOperation[] = []
@@ -128,7 +128,7 @@ export async function compose(options: ComposeOptions): Promise<ComposeResult> {
   }
   const bundleLayer: PatchLayer = { source: profile.bundles.join(' → '), operations }
 
-  if (profile.patch !== undefined) throw new HarnessError(`patch layer "apps/${options.profile}/${profile.patch}" is not read: profile package patches are not supported; use $ZZ_HARMNESS_HOME/cordis.patch.yml`, 'BOOT_PATCH_UNSUPPORTED')
+  if (profile.patch !== undefined) throw new HarnessError(`patch layer "apps/${options.profile}/${profile.patch}" is not read: profile package patches are not supported; use $ZZ_AGENT_HOME/cordis.patch.yml`, 'BOOT_PATCH_UNSUPPORTED')
 
   const profilePatch = join(root, 'profiles', options.profile, 'cordis.patch.yml')
   if (await isFile(profilePatch)) throw new HarnessError(`patch layer "profiles/${options.profile}" is not read: profile patch files are not read; edit ${join(home, 'cordis.patch.yml')} instead`, 'BOOT_PATCH_UNSUPPORTED')
@@ -237,7 +237,7 @@ async function readLayer(path: string, source: string, variables: { home: string
     throw new HarnessError(`cannot read patch: ${path}`, 'BOOT_PATCH_MISSING', { cause })
   }
   // Only these two values are runtime-dependent; plain replacement keeps the file YAML rather than evaluating it.
-  text = text.split('${ZZ_HARMNESS_HOME}').join(variables.home).split('${CWD}').join(variables.cwd)
+  text = text.split('${ZZ_AGENT_HOME}').join(variables.home).split('${CWD}').join(variables.cwd)
 
   let parsed: unknown
   try {
@@ -251,9 +251,9 @@ async function readLayer(path: string, source: string, variables: { home: string
   return { source, operations: parsed as PatchOperation[] }
 }
 
-/** Read and narrow one `zz-harmness.<field>` block from `<dir>/package.json`. */
+/** Read and narrow one `zz-agent.<field>` block from `<dir>/package.json`. */
 async function readBlock(field: 'profile' | 'bundle', dir: string): Promise<ProfileManifest | BundleManifest> {
-  const root = (await readManifest(dir))['zz-harmness']
+  const root = (await readManifest(dir))['zz-agent']
   const block = root !== null && typeof root === 'object'
     ? (root as Record<string, unknown>)[field]
     : undefined

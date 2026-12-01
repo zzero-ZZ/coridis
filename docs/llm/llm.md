@@ -7,8 +7,8 @@
 
 ```ts
 import { Context } from 'cordis'
-import LlmRuntime from '@zz-harmness/core/llm'
-import * as OpenAiProvider from '@zz-harmness/providers/openai'
+import LlmRuntime from '@zz-agent/core/llm'
+import * as OpenAiProvider from '@zz-agent/providers/openai'
 
 const ctx = new Context()
 await ctx.plugin(LlmRuntime, {

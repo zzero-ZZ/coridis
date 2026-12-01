@@ -1,7 +1,7 @@
 /**
  * Width-aware text helpers for the terminal view. Everything here works on
  * plain text; styling is applied later by the renderer.
- * @module @zz-harmness/cli/tui/text
+ * @module @zz-agent/cli/tui/text
  */
 
 /** East Asian wide and fullwidth ranges, plus the common emoji blocks. */

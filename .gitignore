@@ -9,5 +9,5 @@ coverage/
 .env.*
 !.env.example
 # Local state: presets, sessions, and the auth cookie jar.
-.zz-harmness/
+.zz-agent/
 dist/

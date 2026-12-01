@@ -6,7 +6,7 @@
  *
  * Everything here is pure: the app maps mouse reports to points, the renderer
  * asks which cells of a line to invert, and copy asks for the selected text.
- * @module @zz-harmness/cli/tui/selection
+ * @module @zz-agent/cli/tui/selection
  */
 
 import { charWidth } from './text.ts'

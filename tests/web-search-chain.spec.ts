@@ -10,15 +10,15 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import test from 'node:test'
 import { Context } from 'cordis'
-import WebRuntime from '@zz-harmness/web'
-import type { WebSearchProvider, WebSearchSource } from '@zz-harmness/web'
-import * as ChainPlugin from '@zz-harmness/web/search/fallback'
-import { ChainSearchProvider } from '@zz-harmness/web/search/fallback'
+import WebRuntime from '@zz-agent/web'
+import type { WebSearchProvider, WebSearchSource } from '@zz-agent/web'
+import * as ChainPlugin from '@zz-agent/web/search/fallback'
+import { ChainSearchProvider } from '@zz-agent/web/search/fallback'
 import {
   ConfigSchema as TavilyConfigSchema,
   TavilySearchProvider,
-} from '@zz-harmness/web/search/tavily'
-import type { Config as TavilyConfig } from '@zz-harmness/web/search/tavily'
+} from '@zz-agent/web/search/tavily'
+import type { Config as TavilyConfig } from '@zz-agent/web/search/tavily'
 
 /** A child provider that answers with a fixed batch, counting its calls. */
 function fake(

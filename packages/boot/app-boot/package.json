@@ -1,5 +1,5 @@
 {
-  "name": "@zz-harmness/app-boot",
+  "name": "@zz-agent/app-boot",
   "version": "0.0.1",
   "private": true,
   "type": "module",
@@ -14,13 +14,13 @@
     "./src/*": "./src/*",
     "./package.json": "./package.json"
   },
-  "zz-harmness": {
+  "zz-agent": {
     "bundle": {
       "patch": "./base/cordis.patch.yml"
     }
   },
   "dependencies": {
-    "@zz-harmness/util": "*",
+    "@zz-agent/util": "*",
     "yaml": "^2.6.0"
   },
   "peerDependencies": {

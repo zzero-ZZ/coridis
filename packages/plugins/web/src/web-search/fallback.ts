@@ -6,7 +6,7 @@
  * per-site caps, no diversity picking. A non-empty but off-topic batch (bing
  * returning well-formed pages about something else) must not short-circuit the
  * chain, because the keyed index behind it would never get a turn.
- * @module @zz-harmness/web/search/fallback
+ * @module @zz-agent/web/search/fallback
  */
 
 import type { Context } from 'cordis'

@@ -6,9 +6,9 @@
  */
 
 import { Context } from 'cordis'
-import WebRuntime from '@zz-harmness/web'
-import * as ScrapePlugin from '@zz-harmness/web/search/scrape'
-import * as ChainPlugin from '@zz-harmness/web/search/fallback'
+import WebRuntime from '@zz-agent/web'
+import * as ScrapePlugin from '@zz-agent/web/search/scrape'
+import * as ChainPlugin from '@zz-agent/web/search/fallback'
 
 const ctx = new Context()
 await ctx.plugin(WebRuntime, { searchProvider: 'chain' })

@@ -6,10 +6,10 @@
  */
 
 import { Context } from 'cordis'
-import WebRuntime from '@zz-harmness/web'
-import * as WebFetchHttpPlugin from '@zz-harmness/web/fetch/http'
-import * as ScrapePlugin from '@zz-harmness/web/search/scrape'
-import * as ToolWeb from '@zz-harmness/web/tools'
+import WebRuntime from '@zz-agent/web'
+import * as WebFetchHttpPlugin from '@zz-agent/web/fetch/http'
+import * as ScrapePlugin from '@zz-agent/web/search/scrape'
+import * as ToolWeb from '@zz-agent/web/tools'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 
 const ctx = new Context()

@@ -5,7 +5,7 @@
  * a relevance bonus from the same query-term check the fallback chain uses.
  * One backend timing out or failing only removes its vote, so a slow scraper
  * cannot hold the whole call past the deadline.
- * @module @zz-harmness/web/search/fusion
+ * @module @zz-agent/web/search/fusion
  */
 
 import { randomUUID } from 'node:crypto'

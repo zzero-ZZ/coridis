@@ -1,9 +1,9 @@
 /**
  * Clipboard delivery shared by `/copy` and mouse selection. Text goes to the
  * terminal's clipboard through OSC 52 (which also reaches the local clipboard
- * over SSH), and a plain-text copy is written under the zz-harmness home so the
+ * over SSH), and a plain-text copy is written under the zz-agent home so the
  * text is recoverable when the terminal ignores OSC 52 or caps the payload.
- * @module @zz-harmness/cli/tui/clipboard
+ * @module @zz-agent/cli/tui/clipboard
  */
 
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -37,10 +37,10 @@ export async function deliverCopy(
 
 /** Persist the copied text; returning undefined means the write failed. */
 async function writeCopy(text: string): Promise<string | undefined> {
-  const override = process.env.ZZ_HARMNESS_HOME
+  const override = process.env.ZZ_AGENT_HOME
   const base = override !== undefined && override !== ''
     ? override
-    : join(homedir(), '.zz-harmness')
+    : join(homedir(), '.zz-agent')
   const directory = join(base, 'copy')
   // Milliseconds keep two quick selections from overwriting each other.
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 23)

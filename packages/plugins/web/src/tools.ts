@@ -2,13 +2,13 @@
  * Model-facing `web_search` and `web_fetch` tools over `ctx.web`. This module
  * owns schemas, validation, output formatting, and prompt guidance; providers
  * live behind the seam.
- * @module @zz-harmness/web/tools
+ * @module @zz-agent/web/tools
  */
 
 import type { Context } from 'cordis'
 import z from 'schemastery'
-import type {} from '@zz-harmness/core/system-prompt'
-import type { ToolDefinition, ToolRunContext } from '@zz-harmness/core/tools'
+import type {} from '@zz-agent/core/system-prompt'
+import type { ToolDefinition, ToolRunContext } from '@zz-agent/core/tools'
 import { WebError, htmlToText, truncate } from './index.ts'
 import type { FreshnessWindow, WebFetchResult, WebSearchSource } from './index.ts'
 import { hostAllowed, normalizeSites, stripSiteOperators } from './web-search/shared.ts'

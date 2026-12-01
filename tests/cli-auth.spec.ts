@@ -1,5 +1,5 @@
 /**
- * `zz-harmness auth` keeps exactly what the user pasted, for exactly one host, and
+ * `zz-agent auth` keeps exactly what the user pasted, for exactly one host, and
  * never repeats the value back. Everything here is offline.
  */
 
@@ -43,7 +43,7 @@ test('a host is normalized from a bare name or a URL', () => {
 })
 
 test('auth stores the pasted cookie for one host and never prints it', async (t) => {
-  const home = await mkdtemp(join(tmpdir(), 'zz-harmness-cli-auth-'))
+  const home = await mkdtemp(join(tmpdir(), 'zz-agent-cli-auth-'))
   t.after(() => rm(home, { recursive: true, force: true }))
 
   const { result, out } = await capture(() => runAuthCommand(
@@ -65,7 +65,7 @@ test('auth stores the pasted cookie for one host and never prints it', async (t)
 })
 
 test('auth rejects an unusable host before reading anything', async (t) => {
-  const home = await mkdtemp(join(tmpdir(), 'zz-harmness-cli-auth-'))
+  const home = await mkdtemp(join(tmpdir(), 'zz-agent-cli-auth-'))
   t.after(() => rm(home, { recursive: true, force: true }))
 
   let asked = false
