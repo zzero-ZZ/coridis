@@ -7,12 +7,14 @@
  * @module @zz-agent/cli/tools/read-file
  */
 
+import { Buffer } from 'node:buffer'
 import { stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join, relative, resolve, sep } from 'node:path'
 import { AttachmentId } from '@zz-agent/core/attachment'
 import type { FileAttachmentRef } from '@zz-agent/core/attachment'
 import type { ToolDefinition, ToolRunContext } from '@zz-agent/core/tools'
+import { DocumentExtractionError, extractDocument } from '../documents/extract.ts'
 import { attachmentStore } from '../tui/attachment-runtime.ts'
 
 const DEFAULT_MAX_CHARS = 20_000
@@ -66,8 +68,10 @@ export function createReadFileTool(): ToolDefinition {
     description:
       'Read a local file saved by this conversation as an attachment. '
       + 'Pass the absolute path shown in the attachment handle. The copy is '
-      + 'read-only and verified against its content hash. Use this only for '
-      + 'the attachment the user actually sent; do not guess local paths.',
+      + 'read-only and verified against its content hash. PDF, DOCX, Markdown, '
+      + 'and plain-text documents are returned as extracted text; other binary '
+      + 'files are refused. Use this only for the attachment the user actually '
+      + 'sent; do not guess local paths.',
     parameters: {
       type: 'object',
       properties: {
@@ -123,30 +127,37 @@ export function createReadFileTool(): ToolDefinition {
         ? Math.floor(input.maxChars)
         : DEFAULT_MAX_CHARS
       const maxChars = Math.min(MAX_MAX_CHARS, Math.max(MIN_MAX_CHARS, requested))
-      const decoder = new TextDecoder('utf-8', { fatal: false })
-      let text = ''
-      let binary = false
-      let clipped = false
+      const chunks: Uint8Array[] = []
       try {
-        // Drain the whole object even after the budget is reached: the provider
-        // only verifies the digest and byte count after the stream ends.
-        for await (const chunk of store.readFileStream(byteRef, exec.signal)) {
-          if (chunk.includes(0)) {
-            binary = true
-            break
-          }
-          if (clipped) continue
-          text += decoder.decode(chunk, { stream: true })
-          if (text.length >= maxChars) clipped = true
-        }
+        // The provider verifies the digest and byte count only after the stream
+        // ends, so read it fully even when the display budget is smaller.
+        for await (const chunk of store.readFileStream(byteRef, exec.signal)) chunks.push(chunk)
       } catch (error) {
         throw new Error(`read_file: ${error instanceof Error ? error.message : String(error)}`)
       }
-      if (binary) {
-        return { content: `[附件 ${basename(input.path)} 是二进制文件，不能按文本读取]` }
+      const data = Buffer.concat(chunks)
+      const name = basename(input.path)
+      try {
+        const document = extractDocument(name, data, { maxChars })
+        if (document !== undefined) {
+          if (document.text === '') {
+            return {
+              content: `[附件 ${name} 是 ${document.format.toUpperCase()} 文档，但没有抽取到可读文本；`
+                + '可能是扫描件、加密文件或不含文本层]',
+            }
+          }
+          return { content: document.text }
+        }
+      } catch (error) {
+        if (error instanceof DocumentExtractionError) {
+          return { content: `[附件 ${name} 无法抽取文本：${error.message}]` }
+        }
+        throw error
       }
-      if (!clipped) text += decoder.decode()
-      return { content: clip(text, maxChars) }
+      if (data.includes(0)) {
+        return { content: `[附件 ${name} 是二进制文件，不能按文本读取]` }
+      }
+      return { content: clip(new TextDecoder('utf-8', { fatal: false }).decode(data), maxChars) }
     },
   }
 }
