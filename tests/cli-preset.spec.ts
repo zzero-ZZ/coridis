@@ -131,7 +131,7 @@ test('built-ins switch tools immediately and keep one source', async (t) => {
   const source = await createLlmChatSource({ web, apiKeyEnv: KEY_ENV, model: 'test-model' })
 
   assert.equal(source.preset, 'default')
-  assert.deepEqual(source.tools, ['web_search', 'web_fetch'])
+  assert.deepEqual(source.tools, ['web_search', 'web_fetch', 'read_file'])
 
   const chat = await source.setPreset('chat')
   assert.deepEqual(chat, { name: 'chat', tools: [] })
@@ -139,7 +139,7 @@ test('built-ins switch tools immediately and keep one source', async (t) => {
   assert.deepEqual(source.tools, [])
 
   const back = await source.setPreset('default')
-  assert.deepEqual(back.tools, ['web_search', 'web_fetch'])
+  assert.deepEqual(back.tools, ['web_search', 'web_fetch', 'read_file'])
 })
 
 test('an unknown preset falls back to default and says why', async (t) => {
@@ -149,7 +149,7 @@ test('an unknown preset falls back to default and says why', async (t) => {
 
   const applied = await source.setPreset('does-not-exist')
   assert.equal(applied.name, 'default')
-  assert.deepEqual(applied.tools, ['web_search', 'web_fetch'])
+  assert.deepEqual(applied.tools, ['web_search', 'web_fetch', 'read_file'])
   assert.match(applied.problem ?? '', /未找到预设 does-not-exist/)
 })
 

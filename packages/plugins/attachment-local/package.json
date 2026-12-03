@@ -1,0 +1,25 @@
+{
+  "name": "@zz-agent/attachment-local",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Content-addressed local attachment provider mounted at ctx.attachments",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./src/*": "./src/*",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@zz-agent/core": "*",
+    "schemastery": "^3.18.0",
+    "sharp": "0.35.6"
+  },
+  "peerDependencies": {
+    "cordis": "^4.0.0-rc.12"
+  }
+}

@@ -79,3 +79,29 @@ export function redirectConsoleToFile(): () => void {
     }
   }
 }
+
+/**
+ * Send `console` output to stderr for a one-shot run. stdout belongs to the
+ * answer (and, with `--json`, to one JSON object), so a provider's diagnostic
+ * line must never be interleaved with it.
+ * @returns restore function; calling it twice is harmless.
+ */
+export function redirectConsoleToStderr(): () => void {
+  const previous = new Map<string, unknown>()
+  for (const method of METHODS) {
+    const sink = console[method] as unknown as (...args: unknown[]) => void
+    previous.set(method, sink)
+    ;(console as unknown as Record<string, unknown>)[method] = (...args: unknown[]): void => {
+      process.stderr.write(`${format(...args)}\n`)
+    }
+  }
+
+  let restored = false
+  return () => {
+    if (restored) return
+    restored = true
+    for (const [method, sink] of previous) {
+      (console as unknown as Record<string, unknown>)[method] = sink
+    }
+  }
+}

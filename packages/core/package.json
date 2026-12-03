@@ -9,6 +9,10 @@
       "types": "./llm/index.ts",
       "default": "./llm/index.ts"
     },
+    "./attachment": {
+      "types": "./attachment/index.ts",
+      "default": "./attachment/index.ts"
+    },
     "./session": {
       "types": "./session/index.ts",
       "default": "./session/index.ts"

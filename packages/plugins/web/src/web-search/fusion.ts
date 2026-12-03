@@ -24,6 +24,7 @@ import {
   filterBySites,
   isRelevant,
   normalizeSites,
+  recencyScore,
   sourceRelevance,
   termsOf,
 } from './shared.ts'
@@ -40,6 +41,8 @@ export interface FusionConfig {
   consensusBonus?: number
   /** Score added at full query-term coverage (0–1 coverage × this value). */
   relevanceBonus?: number
+  /** Score added at full recency, only when the request names a freshness window. */
+  recencyBonus?: number
   /** Result cap used when the request does not set `maxResults`. */
   maxResults?: number
   /** Per-backend multipliers applied to the RRF vote; default 1. */
@@ -59,6 +62,7 @@ const DEFAULTS = {
   rrfK: 60,
   consensusBonus: 0.005,
   relevanceBonus: 0.01,
+  recencyBonus: 0.006,
   maxResults: 12,
 } as const
 
@@ -82,7 +86,46 @@ interface Candidate {
   readonly providers: Set<string>
   rrf: number
   relevance: number
+  recency: number
   bestRank: number
+}
+
+/** Cap on how many hits one domain may occupy in the returned slice. */
+const MAX_PER_HOST = 3
+
+/**
+ * Take `limit` candidates while giving different domains a turn. The ranked
+ * pool is unchanged; this only prevents one site's cluster from filling the
+ * whole context window. If fewer than `limit` diverse hits exist, the skipped
+ * tail fills the remainder in rank order.
+ */
+function diverseSlice(
+  pool: readonly Candidate[],
+  limit: number,
+): Candidate[] {
+  const first: Candidate[] = []
+  const rest: Candidate[] = []
+  const counts = new Map<string, number>()
+  for (const candidate of pool) {
+    const host = hostOf(candidate.source.url)
+    const count = counts.get(host) ?? 0
+    if (count < MAX_PER_HOST) {
+      counts.set(host, count + 1)
+      first.push(candidate)
+    } else {
+      rest.push(candidate)
+    }
+  }
+  return [...first, ...rest].slice(0, limit)
+}
+
+/** Lowercased hostname without `www.`; the raw URL when unparsable. */
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '').toLowerCase()
+  } catch {
+    return url
+  }
 }
 
 /**
@@ -99,6 +142,7 @@ export class FusionSearchProvider implements WebSearchProvider {
   private readonly rrfK: number
   private readonly consensusBonus: number
   private readonly relevanceBonus: number
+  private readonly recencyBonus: number
   private readonly maxResults: number
   private readonly weights: Record<string, number>
   private readonly logger: (message: string) => void
@@ -116,6 +160,7 @@ export class FusionSearchProvider implements WebSearchProvider {
     this.rrfK = options.rrfK ?? DEFAULTS.rrfK
     this.consensusBonus = options.consensusBonus ?? DEFAULTS.consensusBonus
     this.relevanceBonus = options.relevanceBonus ?? DEFAULTS.relevanceBonus
+    this.recencyBonus = options.recencyBonus ?? DEFAULTS.recencyBonus
     this.maxResults = options.maxResults ?? DEFAULTS.maxResults
     this.weights = options.weights ?? {}
     // Late-bound: the CLI redirects `console` while its view owns the terminal.
@@ -155,6 +200,7 @@ export class FusionSearchProvider implements WebSearchProvider {
         const key = canonicalUrl(source.url)
         const rank = position + 1
         const relevance = sourceRelevance(source, terms)
+        const recency = recencyScore(source.publishedAt, request.freshness)
         const existing = candidates.get(key)
         if (existing === undefined) {
           candidates.set(key, {
@@ -163,6 +209,7 @@ export class FusionSearchProvider implements WebSearchProvider {
             providers: new Set([outcome.provider]),
             rrf: weight / (this.rrfK + rank),
             relevance,
+            recency,
             bestRank: rank,
           })
           return
@@ -170,6 +217,7 @@ export class FusionSearchProvider implements WebSearchProvider {
         existing.providers.add(outcome.provider)
         existing.rrf += weight / (this.rrfK + rank)
         existing.relevance = Math.max(existing.relevance, relevance)
+        existing.recency = Math.max(existing.recency, recency)
         existing.bestRank = Math.min(existing.bestRank, rank)
       })
     }
@@ -197,6 +245,7 @@ export class FusionSearchProvider implements WebSearchProvider {
     for (const candidate of pool) {
       candidate.relevance = this.relevanceBonus * candidate.relevance
       candidate.rrf += this.consensusBonus * (candidate.providers.size - 1)
+      candidate.rrf += this.recencyBonus * candidate.recency
     }
     pool.sort((left, right) =>
       (right.rrf + right.relevance) - (left.rrf + left.relevance)
@@ -204,7 +253,7 @@ export class FusionSearchProvider implements WebSearchProvider {
       || left.key.localeCompare(right.key))
 
     const limit = Math.max(0, request.maxResults ?? this.maxResults)
-    const kept = pool.slice(0, limit)
+    const kept = diverseSlice(pool, limit)
     const answered = outcomes.filter(outcome => outcome.attempt.resultCount > 0).length
     this.logger(
       `[web-search-fusion] ${searchId} ${answered}/${this.children.length} providers answered,`

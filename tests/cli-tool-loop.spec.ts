@@ -6,7 +6,8 @@
  */
 
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { IncomingMessage } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -43,13 +44,18 @@ const SEARCH_KEY_ENVS = [
 // default path they would land in the repository's real run directory and mix
 // fixture rows into genuine data, so the whole file runs against a temp dir.
 let outputDir = ''
+let homeDir = ''
 before(async () => {
   outputDir = await mkdtemp(join(tmpdir(), 'zz-agent-cli-loop-'))
+  homeDir = await mkdtemp(join(tmpdir(), 'zz-agent-cli-home-'))
   process.env.ZZ_AGENT_OUTPUT_DIR = outputDir
+  process.env.ZZ_AGENT_HOME = homeDir
 })
 after(async () => {
   delete process.env.ZZ_AGENT_OUTPUT_DIR
+  delete process.env.ZZ_AGENT_HOME
   await rm(outputDir, { recursive: true, force: true })
+  await rm(homeDir, { recursive: true, force: true })
 })
 
 const SAMPLE: readonly WebSearchSource[] = [
@@ -57,6 +63,11 @@ const SAMPLE: readonly WebSearchSource[] = [
 ]
 const SAMPLE_PAGE = '腾讯体育热搜榜'
 const SAMPLE_PAGE_RESULT = `[HTTP 200]\n\n${SAMPLE_PAGE}`
+/** A valid 1x1 PNG for the local-attachment path. */
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+)
 
 const TOOL_CONFIG: Required<ToolWebConfig> = {
   search: true,
@@ -79,6 +90,23 @@ class FakeSearchProvider implements WebSearchProvider {
   async search(request: WebSearchRequest): Promise<WebSearchResult> {
     this.requests.push(request)
     return this.produce()
+  }
+}
+
+/** Every call returns a new URL, so the dry-search stop never fires. */
+class FreshSearch extends FakeSearchProvider {
+  private issued = 0
+
+  override async search(request: WebSearchRequest): Promise<WebSearchResult> {
+    this.requests.push(request)
+    const index = this.issued++
+    return {
+      sources: [{
+        title: `结果 ${index}`,
+        url: `https://fresh${index}.example/page`,
+        summary: '离线结果',
+      }],
+    }
   }
 }
 
@@ -152,6 +180,26 @@ function toolTurn(id: string, name: string, argumentsText: string): string {
   ])
 }
 
+function multiToolTurn(
+  calls: readonly { id: string; name: string; arguments: string }[],
+): string {
+  return sse([
+    {
+      choices: [{
+        delta: {
+          tool_calls: calls.map((call, index) => ({
+            index,
+            id: call.id,
+            type: 'function',
+            function: { name: call.name, arguments: call.arguments },
+          })),
+        },
+      }],
+    },
+    { choices: [{ delta: {}, finish_reason: 'tool_calls' }] },
+  ])
+}
+
 async function startServer(respond: (index: number) => string): Promise<{
   baseURL: string
   bodies: Record<string, unknown>[]
@@ -194,6 +242,65 @@ async function collect(
   return events
 }
 
+/** A fetch provider that tracks overlap, proving parallel execution. */
+class SlowFetch extends FakeFetchProvider {
+  active = 0
+  maxActive = 0
+
+  override async fetch(request: WebFetchRequest): Promise<WebFetchResult> {
+    this.active++
+    this.maxActive = Math.max(this.maxActive, this.active)
+    await new Promise(resolve => setTimeout(resolve, 120))
+    try {
+      return await super.fetch(request)
+    } finally {
+      this.active--
+    }
+  }
+}
+
+test('a batch of web_fetch calls runs concurrently', async (t) => {
+  const server = await startServer(index => {
+    if (index === 0) {
+      return multiToolTurn([
+        { id: 'call_a', name: 'web_fetch', arguments: '{"url":"https://a.example/page"}' },
+        { id: 'call_b', name: 'web_fetch', arguments: '{"url":"https://b.example/page"}' },
+      ])
+    }
+    return sse([
+      { choices: [{ delta: { content: '两页都读完了。' } }] },
+      { choices: [{ delta: {}, finish_reason: 'stop' }] },
+    ])
+  })
+  t.after(() => server.close())
+
+  const slow = new SlowFetch()
+  const web = await makeWeb(undefined, slow)
+  t.after(() => web.ctx.fiber.dispose())
+
+  const source = await createLlmChatSource({
+    baseURL: server.baseURL,
+    apiKeyEnv: KEY_ENV,
+    model: 'test-model',
+    web: web.ctx,
+  })
+  const events = await collect(source, '比较这两个页面')
+
+  assert.deepEqual(
+    events.filter(event => event.type === 'tool').map(event => `${event.phase} ${event.name}`),
+    ['start web_fetch', 'start web_fetch', 'end web_fetch', 'end web_fetch'],
+  )
+  assert.equal(slow.maxActive, 2)
+  // The recorded assistant turn keeps the model's original arguments; the
+  // injected focus exists only in the executed copy.
+  const followUp = server.bodies[1] as { messages?: Array<Record<string, unknown>> }
+  const assistant = followUp.messages?.find(message => message.role === 'assistant')
+  assert.deepEqual(
+    (assistant?.tool_calls as Array<{ function: { arguments: string } }>).map(call => call.function.arguments),
+    ['{"url":"https://a.example/page"}', '{"url":"https://b.example/page"}'],
+  )
+})
+
 test('the loop searches, fetches a source, and streams the cited answer', async (t) => {
   const server = await startServer(index => {
     if (index === 0) {
@@ -219,7 +326,7 @@ test('the loop searches, fetches a source, and streams the cited answer', async 
     model: 'test-model',
     web: web.ctx,
   })
-  assert.deepEqual(source.tools, ['web_search', 'web_fetch'])
+  assert.deepEqual(source.tools, ['web_search', 'web_fetch', 'read_file'])
 
   const events = await collect(source, 'Cordis 最近有什么更新？')
   assert.deepEqual(events, [
@@ -239,7 +346,7 @@ test('the loop searches, fetches a source, and streams the cited answer', async 
 
   assert.equal(server.bodies.length, 3)
   const first = server.bodies[0] as { tools?: { function?: { name?: string } }[] }
-  assert.deepEqual(first.tools?.map(tool => tool.function?.name), ['web_search', 'web_fetch'])
+  assert.deepEqual(first.tools?.map(tool => tool.function?.name), ['web_search', 'web_fetch', 'read_file'])
 
   // After the first round the transcript must carry the rendered search result.
   const second = server.bodies[1] as { messages?: unknown[] }
@@ -268,6 +375,102 @@ test('the loop searches, fetches a source, and streams the cited answer', async 
 
   assert.deepEqual(web.search.requests, [{ queries: ['cordis 插件'], maxResults: 3 }])
   assert.deepEqual(web.fetch.requests, [{ url: 'https://cordis.example/docs', maxBytes: 200_000 }])
+})
+
+test('a local image reference reaches the provider as an image part', async (t) => {
+  const image = join(homeDir, 'photo.png')
+  await writeFile(image, PNG)
+  const server = await startServer(() => sse([
+    { choices: [{ delta: { content: '这是一张测试图。' } }] },
+    { choices: [{ delta: {}, finish_reason: 'stop' }] },
+  ]))
+  t.after(() => server.close())
+
+  const web = await makeWeb()
+  t.after(() => web.ctx.fiber.dispose())
+  const source = await createLlmChatSource({
+    baseURL: server.baseURL,
+    apiKeyEnv: KEY_ENV,
+    model: 'test-model',
+    web: web.ctx,
+  })
+
+  await collect(source, `@${image} 这是什么？`)
+  const first = server.bodies[0] as {
+    messages?: Array<{ role: string; content: unknown }>
+  }
+  const user = first.messages?.find(message => message.role === 'user')
+  assert.ok(Array.isArray(user?.content))
+  const parts = user?.content as Array<{ type: string; image_url?: { url?: string } }>
+  assert.equal(parts[0]?.type, 'text')
+  assert.ok(parts.some(part => part.type === 'image_url'
+    && part.image_url?.url?.startsWith('data:image/png;base64,')))
+  assert.ok(JSON.stringify(user?.content).includes('📎 photo.png'))
+})
+
+test('a local text file reaches the provider as a read-only handle', async (t) => {
+  const note = join(homeDir, 'note.txt')
+  await writeFile(note, '第一行\n第二行')
+  const server = await startServer(() => sse([
+    { choices: [{ delta: { content: '已经读取。' } }] },
+    { choices: [{ delta: {}, finish_reason: 'stop' }] },
+  ]))
+  t.after(() => server.close())
+
+  const web = await makeWeb()
+  t.after(() => web.ctx.fiber.dispose())
+  const source = await createLlmChatSource({
+    baseURL: server.baseURL,
+    apiKeyEnv: KEY_ENV,
+    model: 'test-model',
+    web: web.ctx,
+  })
+
+  await collect(source, `@${note} 总结一下`)
+  const first = server.bodies[0] as {
+    messages?: Array<{ role: string; content: unknown }>
+    tools?: Array<{ function?: { name?: string } }>
+  }
+  const user = first.messages?.find(message => message.role === 'user')
+  const raw = JSON.stringify(user?.content)
+  // The model gets a durable handle with the stored path, never the bytes.
+  assert.ok(raw.includes('verbatim read-only copy saved at'), raw)
+  assert.ok(raw.includes('note.txt'), raw)
+  assert.ok(raw.includes('/attachments/v1/files/'), raw)
+  assert.ok(!raw.includes('第一行'), raw)
+  assert.deepEqual(first.tools?.map(tool => tool.function?.name), ['web_search', 'web_fetch', 'read_file'])
+})
+
+test('the model can call read_file on a saved attachment', async (t) => {
+  const body = '附件正文\n第二行'
+  const note = join(homeDir, 'read.txt')
+  await writeFile(note, body)
+  // The stored path is content-addressed, so the fake model can address it
+  // without first decoding the attachment handle.
+  const sha = createHash('sha256').update(body).digest('hex')
+  const saved = join(homeDir, 'attachments', 'v1', 'files', sha.slice(0, 2), sha, 'read.txt')
+  const server = await startServer(index => {
+    if (index === 0) return toolTurn('call_read', 'read_file', JSON.stringify({ path: saved }))
+    return sse([
+      { choices: [{ delta: { content: '已读取附件。' } }] },
+      { choices: [{ delta: {}, finish_reason: 'stop' }] },
+    ])
+  })
+  t.after(() => server.close())
+
+  const web = await makeWeb()
+  t.after(() => web.ctx.fiber.dispose())
+  const source = await createLlmChatSource({
+    baseURL: server.baseURL,
+    apiKeyEnv: KEY_ENV,
+    model: 'test-model',
+    web: web.ctx,
+  })
+
+  await collect(source, `@${note} 读一下`)
+  const second = server.bodies[1] as { messages?: { role: string; content: string }[] }
+  const result = second.messages?.find(message => message.role === 'tool')
+  assert.equal(result?.content, body)
 })
 
 test('the loop flags URLs no tool returned and accepts equivalent spellings', async (t) => {
@@ -337,6 +540,74 @@ test('malformed tool arguments become a tool result instead of crashing the loop
   assert.equal(result?.content, 'arguments are not valid JSON')
 })
 
+test('the loop stops a turn after eight search calls', async (t) => {
+  const searches = (prefix: string, count: number) => Array.from({ length: count }, (_, index) => ({
+    id: `${prefix}_${index}`,
+    name: 'web_search',
+    arguments: '{"queries":["a"]}',
+  }))
+  const server = await startServer(index => {
+    if (index === 0) return multiToolTurn(searches('first', 4))
+    if (index === 1) return multiToolTurn(searches('second', 4))
+    if (index === 2) return multiToolTurn(searches('third', 2))
+    return sse([
+      { choices: [{ delta: { content: '按已有信息回答。' } }] },
+      { choices: [{ delta: {}, finish_reason: 'stop' }] },
+    ])
+  })
+  t.after(() => server.close())
+
+  // Unique results per call keep the dry-search stop out of this budget test.
+  const web = await makeWeb(new FreshSearch())
+  t.after(() => web.ctx.fiber.dispose())
+  const source = await createLlmChatSource({
+    baseURL: server.baseURL,
+    apiKeyEnv: KEY_ENV,
+    model: 'test-model',
+    web: web.ctx,
+  })
+
+  const events = await collect(source, '一直搜')
+  assert.equal(web.search.requests.length, 8)
+  assert.ok(events.some(event => event.type === 'tool'
+    && event.phase === 'end'
+    && event.detail.includes('8 次上限')))
+  const final = server.bodies.at(-1) as { messages?: Array<{ role: string; content: string }> }
+  const blocked = final.messages?.filter(message => message.role === 'tool'
+    && typeof message.content === 'string'
+    && message.content.includes('8 次上限'))
+  assert.equal(blocked?.length, 2)
+})
+
+test('a broad survey question gets the larger search budget', async (t) => {
+  const searches = (prefix: string, count: number) => Array.from({ length: count }, (_, index) => ({
+    id: `${prefix}_${index}`,
+    name: 'web_search',
+    arguments: '{"queries":["a"]}',
+  }))
+  const server = await startServer(index => {
+    if (index < 3) return multiToolTurn(searches(`round${index}`, 4))
+    if (index === 3) return multiToolTurn(searches('extra', 2))
+    return sse([
+      { choices: [{ delta: { content: '按已有信息作答。' } }] },
+      { choices: [{ delta: {}, finish_reason: 'stop' }] },
+    ])
+  })
+  t.after(() => server.close())
+
+  const web = await makeWeb(new FreshSearch())
+  t.after(() => web.ctx.fiber.dispose())
+  const source = await createLlmChatSource({
+    baseURL: server.baseURL,
+    apiKeyEnv: KEY_ENV,
+    model: 'test-model',
+    web: web.ctx,
+  })
+
+  await collect(source, '盘点一下最近的热梗')
+  assert.equal(web.search.requests.length, 12)
+})
+
 test('the loop answers after MAX_TOOL_ROUNDS with one tool-free wrap-up request', async (t) => {
   const server = await startServer(index => index < 8
     ? toolTurn(`call_${index}`, 'web_search', '{"queries":["a"]}')
@@ -347,7 +618,7 @@ test('the loop answers after MAX_TOOL_ROUNDS with one tool-free wrap-up request'
     ]))
   t.after(() => server.close())
 
-  const web = await makeWeb()
+  const web = await makeWeb(new FreshSearch())
   t.after(() => web.ctx.fiber.dispose())
 
   const source = await createLlmChatSource({
@@ -376,7 +647,10 @@ test('the loop answers after MAX_TOOL_ROUNDS with one tool-free wrap-up request'
     { type: 'text', delta: '仅找到 1 条来源。' },
     {
       type: 'sources',
-      sources: [{ title: 'Cordis 文档', url: 'https://cordis.example/docs' }],
+      sources: Array.from({ length: 8 }, (_, index) => ({
+        title: `结果 ${index}`,
+        url: `https://fresh${index}.example/page`,
+      })),
       unverified: [],
     },
     { type: 'done' },
@@ -385,6 +659,74 @@ test('the loop answers after MAX_TOOL_ROUNDS with one tool-free wrap-up request'
     events.some(event => event.type === 'text' && event.delta.includes('轮数上限')),
     false,
   )
+})
+
+test('a repeated web_fetch is served from the transcript instead of the network', async (t) => {
+  const server = await startServer(index => {
+    if (index === 0) return toolTurn('call_1', 'web_fetch', '{"url":"https://cordis.example/docs"}')
+    if (index === 1) return toolTurn('call_2', 'web_fetch', '{"url":"https://cordis.example/docs/"}')
+    if (index === 2) {
+      return toolTurn('call_3', 'web_fetch', '{"url":"https://cordis.example/docs","focus":"只看作者"}')
+    }
+    return sse([
+      { choices: [{ delta: { content: '页面已读。' } }] },
+      { choices: [{ delta: {}, finish_reason: 'stop' }] },
+    ])
+  })
+  t.after(() => server.close())
+
+  const web = await makeWeb()
+  t.after(() => web.ctx.fiber.dispose())
+  const source = await createLlmChatSource({
+    baseURL: server.baseURL,
+    apiKeyEnv: KEY_ENV,
+    model: 'test-model',
+    web: web.ctx,
+  })
+
+  const events = await collect(source, '读一下这一页')
+  // The trailing slash is the same canonical URL; the different focus is a
+  // genuinely different read and must still reach the provider.
+  assert.equal(web.fetch.requests.length, 2)
+  assert.ok(events.some(event => event.type === 'tool'
+    && event.phase === 'end'
+    && event.detail === '已抓取过，跳过'))
+
+  const final = server.bodies.at(-1) as { messages?: Array<{ role: string; content: string }> }
+  const skipped = final.messages?.filter(message => message.role === 'tool'
+    && typeof message.content === 'string'
+    && message.content.includes('已抓取过'))
+  assert.equal(skipped?.length, 1)
+})
+
+test('searches that bring no new URLs stop further retrieval', async (t) => {
+  const server = await startServer(index => index < 5
+    ? toolTurn(`call_${index}`, 'web_search', `{"queries":["query ${index}"]}`)
+    : sse([
+      { choices: [{ delta: { content: '按已有来源作答。' } }] },
+      { choices: [{ delta: {}, finish_reason: 'stop' }] },
+    ]))
+  t.after(() => server.close())
+
+  const web = await makeWeb()
+  t.after(() => web.ctx.fiber.dispose())
+  const source = await createLlmChatSource({
+    baseURL: server.baseURL,
+    apiKeyEnv: KEY_ENV,
+    model: 'test-model',
+    web: web.ctx,
+  })
+
+  const events = await collect(source, '查一下')
+  assert.equal(web.search.requests.length, 3)
+  assert.ok(events.some(event => event.type === 'tool'
+    && event.phase === 'end'
+    && event.detail === '连续 2 次无新来源，停止检索'))
+
+  const final = server.bodies.at(-1) as { messages?: Array<{ role: string; content: unknown }> }
+  const results = JSON.stringify(final.messages?.filter(message => message.role === 'tool') ?? [])
+  assert.ok(results.includes('本次搜索没有带来新来源'))
+  assert.ok(results.includes('连续 2 次搜索都没有带来新来源'))
 })
 
 test('an aborted signal stops the loop without emitting anything', async (t) => {
@@ -519,15 +861,17 @@ test('without a search credential the source advertises no web tools', async (t)
     apiKeyEnv: KEY_ENV,
     model: 'test-model',
   })
-  assert.equal(source.tools, undefined)
+  // Without a search key the web stack stays unmounted, but the local
+  // attachment reader is always available to the default preset.
+  assert.deepEqual(source.tools, ['read_file'])
 
   const events = await collect(source, '你好')
   assert.deepEqual(events, [
     { type: 'text', delta: '直接回答。' },
     { type: 'done' },
   ])
-  const first = server.bodies[0] as { tools?: unknown }
-  assert.equal(first.tools, undefined)
+  const first = server.bodies[0] as { tools?: { function?: { name?: string } }[] }
+  assert.deepEqual(first.tools?.map(tool => tool.function?.name), ['read_file'])
 })
 
 for (const key of SEARCH_KEY_ENVS) {
@@ -539,7 +883,7 @@ for (const key of SEARCH_KEY_ENVS) {
     t.after(() => restoreEnvMap(saved))
 
     const source = await createLlmChatSource({ apiKeyEnv: KEY_ENV, model: 'test-model' })
-    assert.deepEqual(source.tools, ['web_search', 'web_fetch'])
+    assert.deepEqual(source.tools, ['web_search', 'web_fetch', 'read_file'])
   })
 }
 
@@ -550,7 +894,7 @@ test('a chat key alone does not mount the web tools', async (t) => {
   t.after(() => restoreEnvMap(saved))
 
   const source = await createLlmChatSource({ apiKeyEnv: KEY_ENV, model: 'test-model' })
-  assert.equal(source.tools, undefined)
+  assert.deepEqual(source.tools, ['read_file'])
 })
 
 test('web_search shows the site name so the model can judge authority', async (t) => {

@@ -39,11 +39,24 @@ zz-agent -p '2026 年诺贝尔文学奖得主是谁？给出官网链接'
 zz-agent --dump-config          # 只看组合后的插件行
 ```
 
+### 本地图片与文件
+
+消息里用 `@路径`、`file:///路径` 或 Markdown 本地链接引用文件，发送时会自动纳入对话：
+
+```bash
+zz-agent -p "@./photo.png 这张图里有什么？"
+zz-agent -p "file:///home/me/report.txt 总结一下要点"
+zz-agent -p "看看 [截图](file:///home/me/shot.png) 里的报错"
+```
+
+图片（PNG / JPEG / WebP / GIF）先归一化成 8-bit sRGB/sRGBA，再以原生图片块送给模型；其他文件按原字节存为只读副本，模型只拿到本地句柄，需要时用 `read_file` 按需读取。文件按内容哈希去重，存在 `$ZZ_AGENT_HOME/attachments/v1`，会话只存 `📎 文件名 (大小) [image|file:sha256:… <字节>B]` 清单行，`/resume` 后仍能加载。只识别显式引用，不猜裸路径；默认单图 50 MB、单条消息 20 张图片、图片总量 200 MB，普通文件不设应用层大小上限。TUI 里也可以先 `/attach <路径...>` 暂存，再用 `/attachments` 查看、`/attachments rm <序号>` 或 `/attachments clear` 管理；暂存的文件随下一条消息一起发送。PDF / Word 暂不做文本抽取；细节与路线图见 `docs/multimodal.md`。
+
 `zz-agent` 来自仓库根目录的启动脚本（已软链到 `~/.local/bin/zz-agent`），
 在任意目录都能运行；直接执行 `./zz-agent` 效果相同。
 
 界面内命令：`/help` 说明 · `/clear` 清空 · `/copy [n|all]` 把回答复制出去（OSC 52 写剪贴板，
-同时存一份 txt）· `/mouse` 开关鼠标上报（关掉后可用终端原生拖选复制）· `/sessions` 列出
+同时存一份 txt）· `/attach <路径...>` 暂存本地文件 · `/attachments [rm n|clear]` 管理暂存 ·
+`/mouse` 开关鼠标上报（关掉后可用终端原生拖选复制）· `/sessions` 列出
 历史会话 · `/resume 序号` 打开某段历史继续聊 · `/fetch <url>` 直接抓一个页面 · `/exit` 退出。
 聊天记录里可以直接左键拖选：高亮后按 Ctrl+C 复制（同样走 OSC 52 并存 txt）；
 拖到上下边界会自动滚动，按住拖选时滚轮也能继续扩大选区，Esc 先取消选区。

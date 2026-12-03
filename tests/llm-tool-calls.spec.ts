@@ -15,6 +15,7 @@ import {
   createToolResultMessage,
 } from '@deepseek-ai/dsh-llm'
 import type { StreamChunk, ToolSchema } from '@deepseek-ai/dsh-llm'
+import { AttachmentId } from '@zz-agent/core/attachment'
 import { OpenAiCompatibleAdapter } from '@zz-agent/providers/openai'
 
 const KEY_ENV = 'ZZ_AGENT_TEST_LLM_KEY'
@@ -155,6 +156,50 @@ test('stream() declares tools and assembles interleaved tool-call fragments', as
     ])
     assert.deepEqual(assembler.finish, { kind: 'tool-calls' })
     assert.deepEqual(assembler.usage, { inputTokens: 10, outputTokens: 5, totalTokens: 15 })
+  } finally {
+    await server.close()
+  }
+})
+
+test('user image blocks become data-URI content parts', async () => {
+  const server = await startServer(() => sse([
+    { choices: [{ delta: { content: 'ok' } }] },
+    { choices: [{ delta: {}, finish_reason: 'stop' }] },
+  ]))
+  try {
+    const image = {
+      type: 'image' as const,
+      attachment: {
+        attachmentId: AttachmentId(`sha256:${'b'.repeat(64)}.png`),
+        mediaType: 'image/png' as const,
+        bytes: 3,
+        width: 1,
+        height: 1,
+        name: 'photo.png',
+      },
+    }
+    const adapter = new OpenAiCompatibleAdapter({
+      provider: 'test',
+      baseURL: server.baseURL,
+      apiKeyEnv: KEY_ENV,
+      models: ['test-model'],
+      timeoutMs: 5_000,
+    }, async () => ({ mediaType: 'image/png', data: Uint8Array.from([1, 2, 3]) }))
+    for await (const _chunk of adapter.stream({
+      provider: 'test',
+      model: 'test-model',
+      messages: [{ role: 'user', content: [{ type: 'text', text: '看图' }, image] }],
+    })) {
+      // Drain the response.
+    }
+    const messages = server.bodies[0]?.messages as Array<{ role: string; content: unknown }>
+    assert.deepEqual(messages[0], {
+      role: 'user',
+      content: [
+        { type: 'text', text: '看图' },
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,AQID' } },
+      ],
+    })
   } finally {
     await server.close()
   }

@@ -12,8 +12,9 @@ import type { Context } from 'cordis'
 import z from 'schemastery'
 import { LlmAdapter, ToolCallId } from '@zz-agent/core/llm'
 import type { ContentBlock, GenerateOptions, StreamChunk, TokenUsage } from '@zz-agent/core/llm'
+import type { ImageMediaType } from '@zz-agent/core/attachment'
 import { ConfigSchema as makeConfigSchema, apply as register, textOf } from './shared.ts'
-import type { Config as BaseConfig } from './shared.ts'
+import type { Config as BaseConfig, ReadImageAttachment } from './shared.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'llm-anthropic'
@@ -47,6 +48,7 @@ export const ConfigSchema = makeConfigSchema(
 /** One content block on the Anthropic wire. */
 type WireContentBlock =
   | { type: 'text'; text: string }
+  | { type: 'image'; source: { type: 'base64'; media_type: ImageMediaType; data: string } }
   | { type: 'tool_use'; id: string; name: string; input: unknown }
   | { type: 'tool_result'; tool_use_id: string; content: string; is_error?: true }
 
@@ -107,8 +109,12 @@ interface PendingBlock {
 export class AnthropicAdapter extends LlmAdapter {
   /**
    * @param config - resolved endpoint, credential source, and model list.
+   * @param readImage - resolve durable image bytes for a multimodal request.
    */
-  constructor(private readonly config: Required<Config>) {
+  constructor(
+    private readonly config: Required<Config>,
+    private readonly readImage?: ReadImageAttachment,
+  ) {
     super()
   }
 
@@ -134,7 +140,7 @@ export class AnthropicAdapter extends LlmAdapter {
     }
     const system = this.systemText(options)
     if (system !== '') body.system = system
-    const messages = this.project(options.messages)
+    const messages = await this.project(options.messages)
     if (messages.length > 0) body.messages = messages
     if (options.tools !== undefined && options.tools.length > 0) {
       body.tools = options.tools.map(tool => ({
@@ -384,12 +390,38 @@ export class AnthropicAdapter extends LlmAdapter {
     return parts.join('\n\n')
   }
 
+  /** Project one user turn, keeping text and image blocks in order. */
+  private async userBlocks(content: readonly ContentBlock[]): Promise<WireContentBlock[]> {
+    const blocks: WireContentBlock[] = []
+    for (const block of content) {
+      if (block.type === 'text') {
+        blocks.push({ type: 'text', text: block.text })
+        continue
+      }
+      if (block.type !== 'image') continue
+      const image = await this.readImage?.(block.attachment)
+      if (image === undefined) {
+        blocks.push({ type: 'text', text: `[图片不可用：${block.attachment.name ?? '未命名'}]` })
+        continue
+      }
+      blocks.push({
+        type: 'image',
+        source: {
+          type: 'base64',
+          media_type: image.mediaType,
+          data: Buffer.from(image.data).toString('base64'),
+        },
+      })
+    }
+    return blocks
+  }
+
   /**
    * Map neutral history onto the Messages wire. Roles must alternate and tool
    * results belong to the turn after their `tool_use`, so adjacent messages of
    * one role are merged — several tool results become one user turn.
    */
-  private project(messages: GenerateOptions['messages']): WireMessage[] {
+  private async project(messages: GenerateOptions['messages']): Promise<WireMessage[]> {
     const wire: WireMessage[] = []
     for (const message of messages) {
       switch (message.role) {
@@ -398,8 +430,8 @@ export class AnthropicAdapter extends LlmAdapter {
           // Hoisted into the top-level `system` field by `systemText()`.
           break
         case 'user': {
-          const text = textOf(message.content)
-          if (text !== '') pushBlocks(wire, 'user', [{ type: 'text', text }])
+          const content = await this.userBlocks(message.content)
+          if (content.length > 0) pushBlocks(wire, 'user', content)
           break
         }
         case 'assistant': {

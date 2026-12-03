@@ -25,6 +25,7 @@ import { authDirectory } from './auth.ts'
 import { DEFAULT_PRESET_NAME, resolvePreset } from '@zz-agent/core/preset'
 import type { AgentPreset } from '@zz-agent/core/preset'
 import type { ChatSource, ToolOutcome } from './tui/chat.ts'
+import { createReadFileTool } from './tools/read-file.ts'
 import { CliToolExecutor, withCliPresentation } from './tui/tool-executor.ts'
 
 /** Endpoint defaults for the model route. */
@@ -133,20 +134,22 @@ export function setSearchMode(
   return searchSwitch(web)?.setSearchMode(mode)
 }
 
-/** The two web tools bound to one web context, keyed by tool name. */
+/** The web tools bound to one web context plus the local attachment reader. */
 export function createTools(
-  web: Context,
+  web: Context | undefined,
   config: Required<ToolWebConfig> = webToolConfig(),
 ): Map<string, ToolDefinition> {
   const available = new Map<string, ToolDefinition>()
-  for (const tool of [
+  const tools: ToolDefinition[] = [withCliPresentation(createReadFileTool())]
+  if (web !== undefined) {
     // Local presentation keeps the status line's wording here; tool-web keeps
     // owning the model contract.
-    withCliPresentation(createWebSearchTool(web, config)),
-    withCliPresentation(createWebFetchTool(web, config)),
-  ]) {
-    available.set(tool.name, tool)
+    tools.push(
+      withCliPresentation(createWebSearchTool(web, config)),
+      withCliPresentation(createWebFetchTool(web, config)),
+    )
   }
+  for (const tool of tools) available.set(tool.name, tool)
   return available
 }
 
@@ -256,10 +259,18 @@ export async function createStack(
   shared: PresetStack | undefined,
 ): Promise<PresetStack> {
   if (shared !== undefined) return shared
-  if (!searchConfigured()) return { available: new Map(), owned: false }
-  const web = await createWebContext(preset.searchOrder)
+  // `read_file` needs the tools registry even when no search key is configured,
+  // so the services host is always created; the web stack is optional.
+  const configured = searchConfigured()
+  const web = configured ? await createWebContext(preset.searchOrder) : new Context()
   try {
-    return { web, services: await mountServices(web), available: createTools(web), owned: true }
+    const services = await mountServices(web)
+    return {
+      ...(configured ? { web } : {}),
+      services,
+      available: createTools(configured ? web : undefined),
+      owned: true,
+    }
   } catch (error) {
     // A half-mounted context would keep providers alive for nothing.
     await web.fiber.dispose()
@@ -304,7 +315,9 @@ export function activatePreset(preset: AgentPreset, stack: PresetStack): ActiveP
 export async function disposePreset(active: ActivePreset): Promise<void> {
   await active.agent?.dispose()
   await active.container?.dispose()
-  if (active.stack.owned) await active.stack.web?.fiber.dispose()
+  if (!active.stack.owned) return
+  if (active.stack.web !== undefined) await active.stack.web.fiber.dispose()
+  else await active.stack.services?.fiber.dispose()
 }
 
 /** Build the caller-supplied stack once, so every preset shares it. */
@@ -365,8 +378,12 @@ export async function crawlPage(url: string, signal: AbortSignal): Promise<ToolO
  * Pick the model route. The offline mock is opt-in via `--mock`; without a
  * credential the CLI fails instead of answering from a scripted source.
  * @param mock - use the offline scripted source.
+ * @param preset - initial agent preset; unknown names fall back to default.
  */
-export async function selectChatSource(mock: boolean = false): Promise<ChatSource> {
+export async function selectChatSource(
+  mock: boolean = false,
+  preset?: string,
+): Promise<ChatSource> {
   if (mock) {
     const { createMockChatSource } = await import('./tui/chat.ts')
     return createMockChatSource()
@@ -385,5 +402,6 @@ export async function selectChatSource(mock: boolean = false): Promise<ChatSourc
   return await createLlmChatSource({
     ...(baseURL === undefined || baseURL === '' ? {} : { baseURL }),
     ...(model === undefined || model === '' ? {} : { model }),
+    ...(preset === undefined || preset === '' ? {} : { preset }),
   })
 }

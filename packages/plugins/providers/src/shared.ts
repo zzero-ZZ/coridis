@@ -7,6 +7,7 @@
 
 import type { Context } from 'cordis'
 import z from 'schemastery'
+import type { ImageAttachmentRef, ImageMediaType } from '@zz-agent/core/attachment'
 import type { ContentBlock, LlmAdapter } from '@zz-agent/core/llm'
 
 /** One validated config field; `z.any()` is the loosest member type. */
@@ -64,6 +65,11 @@ export function textOf(content: readonly ContentBlock[]): string {
     .map(block => block.text)
     .join('\n')
 }
+
+/** Resolve durable image bytes for one request; undefined means the object is gone. */
+export type ReadImageAttachment = (
+  ref: ImageAttachmentRef,
+) => Promise<{ mediaType: ImageMediaType; data: Uint8Array } | undefined>
 
 /** What one dialect contributes on top of this module. */
 export interface PluginSpec<C extends Config> {

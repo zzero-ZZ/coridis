@@ -73,6 +73,37 @@ test('only a readable fetch counts as a source', () => {
   assert.deepEqual(report.unverified, ['https://gone.example/b', 'https://shell.example/c'])
 })
 
+test('publication dates survive both search results and readable fetches', () => {
+  const ledger = new CitationLedger()
+  ledger.recordToolResult('web_search', { queries: ['热点'] }, success({
+    results: [{
+      title: '本周热点',
+      url: 'https://news.example/weekly',
+      publishedAt: '2026-11-28T09:30:00+08:00',
+    }],
+  }))
+  ledger.recordToolResult(
+    'web_fetch',
+    { url: 'https://old.example/story' },
+    success({ content: '[HTTP 200]\n发布日期：2024-05-06\n\n正文' }),
+  )
+
+  const report = ledger.report('')
+  assert.deepEqual(report.sources, [
+    {
+      title: '本周热点',
+      url: 'https://news.example/weekly',
+      publishedAt: '2026-11-28',
+    },
+    {
+      title: 'old.example',
+      url: 'https://old.example/story',
+      publishedAt: '2024-05-06',
+    },
+  ])
+  assert.match(formatSources(report.sources), /本周热点 · 2026-11-28/)
+})
+
 test('failed tool results and unknown tools contribute nothing', () => {
   const ledger = new CitationLedger()
   ledger.recordToolResult('web_search', { queries: ['a'] }, {

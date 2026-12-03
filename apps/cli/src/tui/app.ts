@@ -36,6 +36,14 @@ import {
 } from './picker.ts'
 import type { PickerState } from './picker.ts'
 import { KEPT, deleteSession, listSessions, loadSession, newSessionId, saveSession, sessionRows } from './sessions.ts'
+import {
+  attachLocalPath,
+  formatAttachmentSize,
+  manifestLine,
+  MAX_ATTACHMENT_COUNT,
+  prepareUserText,
+} from './attachments.ts'
+import type { PreparedAttachment } from './attachments.ts'
 import type { SessionEventRecord, SessionRow } from './sessions.ts'
 import { caretPosition, chatLayout, historyLines, renderFrame, SWEEP_INTERVAL_MS } from './render.ts'
 import type { Block, CaretPosition, ChatLayout, PickerRow, Row, Screen, Status, ViewState } from './render.ts'
@@ -66,6 +74,8 @@ export interface TuiStreams {
 const HELP = [
   '/help   显示这份说明',
   '/fetch <url>  直接抓取网页正文（不经过模型，落盘到 output/）',
+  '/attach <路径...>  暂存本地文件，下一条消息一起发送（含空格的路径用引号）',
+  '/attachments [rm n|clear]  查看或管理待发送附件',
   '/new    开一个新话题（清空对话，换新会话）',
   '/clear  同 /new，清空对话并换新会话',
   '/exit   退出，Ctrl+C 亦可',
@@ -83,6 +93,16 @@ const HELP = [
   '滚轮 / PageUp / PageDown  翻看历史；拖选中滚轮可继续扩大选区',
   'Esc 取消选区或中止正在生成的回复；生成中 Ctrl+C 也是中止',
 ].join('\n')
+
+/** Split `/attach` arguments, keeping quoted paths with spaces in one piece. */
+function splitCommandArgs(text: string): string[] {
+  const values: string[] = []
+  for (const match of text.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/gu)) {
+    const value = match[1] ?? match[2] ?? match[3] ?? ''
+    if (value !== '') values.push(value)
+  }
+  return values
+}
 
 /** Bracketed paste markers: the terminal wraps pasted text so it can be told apart from typing. */
 const PASTE_START = '\x1b[200~'
@@ -184,6 +204,8 @@ export class Tui {
   private busy = false
   /** Prompts typed while a turn was streaming; drained when that turn ends. */
   private readonly queue: string[] = []
+  /** Files staged by `/attach`; the next real message consumes them. */
+  private readonly pendingAttachments: PreparedAttachment[] = []
   /** What the last finished turn cost, when the provider reported counters. */
   private usage: { inputTokens: number; outputTokens: number; totalTokens: number } | null = null
   /** Wall-clock of the last finished turn, in milliseconds. */
@@ -619,7 +641,7 @@ export class Tui {
     this.selection = null
     this.selecting = false
     this.clipboardNotice = null
-    this.runCommand('/new')
+    void this.runCommand('/new')
     this.lastFrame = null
     this.render()
   }
@@ -1174,7 +1196,7 @@ export class Tui {
       const selected = Math.min(this.picker.selected, Math.max(0, this.savedSessions.length - 1))
       this.picker = { total: this.savedSessions.length, selected }
     }
-    if (id === this.sessionId) this.runCommand('/new')
+    if (id === this.sessionId) await this.runCommand('/new')
     this.lastFrame = null
     this.render()
   }
@@ -1339,12 +1361,30 @@ export class Tui {
     this.scroll = 0
 
     if (text.startsWith('/')) {
-      this.runCommand(text)
+      await this.runCommand(text)
       this.render()
       return
     }
 
-    this.blocks.push({ kind: 'user', text })
+    let userText = text
+    if (text.includes('@') || text.includes('file://')) {
+      try {
+        userText = (await prepareUserText(text)).text
+      } catch (error) {
+        // Intake failures belong in the transcript, not in an unhandled promise.
+        this.blocks.push({
+          kind: 'error',
+          message: `附件处理失败：${error instanceof Error ? error.message : String(error)}`,
+        })
+        this.render()
+        return
+      }
+    }
+    if (this.pendingAttachments.length > 0) {
+      userText = `${this.pendingAttachments.map(manifestLine).join('\n')}\n\n${userText}`
+      this.pendingAttachments.length = 0
+    }
+    this.blocks.push({ kind: 'user', text: userText })
     this.turns++
     this.dirty = true
     // The previous turn's counters must not sit under a turn that has not
@@ -1602,10 +1642,10 @@ export class Tui {
     return messages
   }
 
-  private runCommand(text: string): void {
+  private async runCommand(text: string): Promise<void> {
     const name = (text.split(/\s+/, 1)[0] ?? text).toLowerCase()
     if (CONSOLE_COMMANDS.has(name)) {
-      void this.runConsole(text)
+      await this.runConsole(text)
       return
     }
     switch (name) {
@@ -1613,7 +1653,13 @@ export class Tui {
         this.blocks.push({ kind: 'notice', text: `${HELP}\n\n${HELP_EXTRA}` })
         return
       case '/fetch':
-        this.runFetch(text.slice(name.length).trim())
+        void this.runFetch(text.slice(name.length).trim())
+        return
+      case '/attach':
+        await this.attachFiles(text.slice(name.length).trim())
+        return
+      case '/attachments':
+        this.attachmentsCommand(text.slice(name.length).trim())
         return
       case '/clear':
       case '/new':
@@ -1621,6 +1667,7 @@ export class Tui {
         // came from: start a fresh id so the next turn saves a new file. The
         // preset and the tool composition are session-independent and stay.
         this.blocks.length = 0
+        this.pendingAttachments.length = 0
         this.blocks.push({ kind: 'notice', text: '对话已清空，新话题已开始。' })
         this.scroll = 0
         this.selection = null
@@ -1639,6 +1686,86 @@ export class Tui {
       default:
         this.blocks.push({ kind: 'notice', text: `未知命令：${name} · 输入 /help 查看命令` })
     }
+  }
+
+  /**
+   * `/attach` stages files without sending them. The next real message folds
+   * their manifest lines in front of the prompt; a command never consumes them.
+   */
+  private async attachFiles(argument: string): Promise<void> {
+    const paths = splitCommandArgs(argument)
+    if (paths.length === 0) {
+      this.blocks.push({ kind: 'notice', text: '用法：/attach <路径...>（含空格的路径用引号）' })
+      this.render()
+      return
+    }
+    const failures: string[] = []
+    let added = 0
+    for (const path of paths) {
+      try {
+        const attachment = await attachLocalPath(path)
+        if (this.pendingAttachments.some(item => item.id === attachment.id)) continue
+        if (this.pendingAttachments.length >= MAX_ATTACHMENT_COUNT) {
+          failures.push(`最多暂存 ${MAX_ATTACHMENT_COUNT} 个附件`)
+          break
+        }
+        this.pendingAttachments.push(attachment)
+        added++
+      } catch (error) {
+        failures.push(`${path}：${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
+    const lines = added === 0 ? [] : [`已暂存 ${added} 个附件，发送下一条消息时一并带上：`]
+    if (added > 0) {
+      lines.push(...this.pendingAttachments.map((attachment, index) =>
+        `${index + 1}. 📎 ${attachment.name} (${formatAttachmentSize(attachment.bytes)})`))
+    }
+    if (failures.length > 0) lines.push(...failures.map(failure => `附件失败：${failure}`))
+    this.blocks.push({
+      kind: 'notice',
+      text: lines.length === 0 ? '没有新增附件（已在暂存列表中）。' : lines.join('\n'),
+    })
+    this.render()
+  }
+
+  /** `/attachments` listing plus `rm <n>` and `clear`. */
+  private attachmentsCommand(argument: string): void {
+    const [action = '', value = ''] = splitCommandArgs(argument)
+    if (action.toLowerCase() === 'clear') {
+      this.pendingAttachments.length = 0
+      this.blocks.push({ kind: 'notice', text: '已清空待发送附件；已存副本保留在本地附件目录。' })
+      this.render()
+      return
+    }
+    if (action.toLowerCase() === 'rm') {
+      const index = Number(value)
+      if (!Number.isInteger(index) || index < 1 || index > this.pendingAttachments.length) {
+        this.blocks.push({ kind: 'notice', text: `用法：/attachments rm <序号>（当前 ${this.pendingAttachments.length} 个）` })
+        this.render()
+        return
+      }
+      const [removed] = this.pendingAttachments.splice(index - 1, 1)
+      this.blocks.push({ kind: 'notice', text: `已移除 📎 ${removed?.name ?? ''}；已存副本保留在本地附件目录。` })
+      this.render()
+      return
+    }
+    if (this.pendingAttachments.length === 0) {
+      this.blocks.push({
+        kind: 'notice',
+        text: '暂无待发送附件。\n用法：/attach <路径...>；发送下一条消息时一并带上。',
+      })
+      this.render()
+      return
+    }
+    const lines = [
+      `待发送附件（${this.pendingAttachments.length}）`,
+      ...this.pendingAttachments.map((attachment, index) =>
+        `${index + 1}. 📎 ${attachment.name} (${formatAttachmentSize(attachment.bytes)})`),
+      '',
+      '发送下一条消息时一并带上；/attachments rm <序号> 移除，/attachments clear 清空。',
+    ]
+    this.blocks.push({ kind: 'notice', text: lines.join('\n') })
+    this.render()
   }
 
   /** Route a command that needs to read or change view state. */

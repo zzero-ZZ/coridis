@@ -11,9 +11,10 @@ import { join } from 'node:path'
 import type { Context } from 'cordis'
 import { AnthropicAdapter } from '@zz-agent/providers/anthropic'
 import { OpenAiCompatibleAdapter } from '@zz-agent/providers/openai'
-import { createAssistantMessage, createToolResultMessage } from '@zz-agent/core/llm'
-import type { GenerateOptions, TokenUsage, ToolCallBlock } from '@zz-agent/core/llm'
+import { createAssistantMessage, createToolResultMessage, fileHandleText } from '@zz-agent/core/llm'
+import type { ContentBlock, GenerateOptions, TokenUsage, ToolCallBlock } from '@zz-agent/core/llm'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { AttachmentStore } from '@zz-agent/core/attachment'
 import type { ToolDefinition, ToolExecutionResult } from '@zz-agent/core/tools'
 import {
   DEFAULT_BASE_URL,
@@ -27,8 +28,11 @@ import {
 } from '../boot.ts'
 import type { ActivePreset, PresetStack } from '../boot.ts'
 import type { AgentPreset } from '@zz-agent/core/preset'
-import { CitationLedger } from './citations.ts'
+import { canonicalUrl } from '@zz-agent/web/search/shared'
+import { CitationLedger, extractUrls } from './citations.ts'
 import type { CitationSource } from './citations.ts'
+import { readImageAttachment, userMessageContent } from './attachments.ts'
+import { attachmentStore } from './attachment-runtime.ts'
 import { clipText } from './text.ts'
 import {
   CliToolExecutor,
@@ -42,6 +46,24 @@ import {
 export interface ChatMessage {
   role: 'user' | 'assistant'
   content: string
+}
+
+/**
+ * Replace durable file blocks with the upstream model-facing handle text.
+ * Providers never receive verbatim file bytes; the model reads the saved
+ * read-only path through `read_file` when it needs the contents.
+ */
+function projectFileBlocks(
+  content: readonly ContentBlock[],
+  store: AttachmentStore,
+): ContentBlock[] {
+  let changed = false
+  const projected = content.map((block): ContentBlock => {
+    if (block.type !== 'file') return block
+    changed = true
+    return { type: 'text', text: fileHandleText(block.attachment, store.fileHostPath(block.attachment)) }
+  })
+  return changed ? projected : content as ContentBlock[]
 }
 
 export type ChatEvent =
@@ -153,6 +175,13 @@ function systemPrompt(model: string, preset: AgentPreset): string {
     '回答简短直接，先给结论；不要在开头复述用户的问题。',
     '输出纯文本，不要使用 Markdown 表格或代码块围栏。',
     `今天是 ${today}。涉及“最近/最新/今天”的问题以这个日期为准，不要为确认日期反复搜索。`,
+    '判断时效：问“最新/最近/今年/现在”时，搜索要带 freshness（day/week/month），并优先点开最近发布的页面核对；不要拿记忆里的旧闻冒充最新进展。',
+    '问明确历史日期或旧信息时，按那个日期检索，不要加 freshness，也不要用今天的热点替换。',
+    '新闻、热点和争议性信息至少找两个独立来源交叉核对；页面没有发布日期时明确说“未标注日期”，不要猜。',
+    '通识、定义和稳定事实不必搜索；只有答案依赖当前网络信息时才调用工具。',
+    '检索策略：一次 web_search 提交 2～4 组互补查询；普通问题总计不超过 8 次检索，盘点/榜单类可以到 12 次；拿到 2～3 个能互相印证的来源就开始回答。',
+    '不要重复抓取已经读过的页面，也不要重复提交相同查询；工具会跳过重复请求，并提示你使用上文已有结果。',
+    '不要把问题拆成单个汉字或“最近/什么”这类泛词去搜；关键事实缺失或来源冲突时才继续换词。',
   ]
   if (preset.persona.trim() !== '') lines.push(preset.persona.trim())
   // This overrides any persona instruction to quote full URLs (including the
@@ -172,6 +201,26 @@ function systemPrompt(model: string, preset: AgentPreset): string {
  * without tools so the user always gets a written answer.
  */
 const MAX_TOOL_ROUNDS = 8
+/** Default hard stop for one turn; broad surveys need a little more recall. */
+const MAX_SEARCH_CALLS = 8
+const BROAD_SEARCH_CALLS = 12
+const BROAD_QUESTION = /盘点|榜单|排行|排名|有哪些|合集|汇总|top\s*\d|list/i
+/** Two dry searches in a row mean the query space is exhausted. */
+const DRY_SEARCH_LIMIT = 2
+
+/** Search budget for one turn: broad list/survey questions get more recall. */
+function searchBudgetFor(prompt: string): number {
+  const override = positiveInt(process.env.ZZ_AGENT_MAX_SEARCH_CALLS)
+  if (override !== undefined) return override
+  return BROAD_QUESTION.test(prompt) ? BROAD_SEARCH_CALLS : MAX_SEARCH_CALLS
+}
+
+/** Parse a positive integer environment override; invalid values are ignored. */
+function positiveInt(raw: string | undefined): number | undefined {
+  if (raw === undefined || raw.trim() === '') return undefined
+  const value = Number(raw)
+  return Number.isInteger(value) && value > 0 ? value : undefined
+}
 /** Build the source that streams real completions from an OpenAI-compatible route. */
 export async function createLlmChatSource(options: LlmSourceOptions = {}): Promise<ChatSource> {
   const model = options.model ?? DEFAULT_MODEL
@@ -195,14 +244,14 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
         timeoutMs,
         maxTokens: ANTHROPIC_MAX_TOKENS,
         apiVersion: '2023-06-01',
-      })
+      }, readImageAttachment)
     : new OpenAiCompatibleAdapter({
         provider,
         baseURL,
         apiKeyEnv,
         models: [model],
         timeoutMs,
-      })
+      }, readImageAttachment)
 
   // A runtime toggle survives preset switches: each preset mounts its own web
   // stack, so the chosen strategy is re-applied to the new one.
@@ -242,12 +291,29 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
       const current = active
       const system = options.system ?? systemPrompt(model, current.preset)
       const schemas = current.schemas
-      const history: GenerateOptions['messages'] = messages.map(message => message.role === 'user'
-        ? { role: 'user', content: [{ type: 'text', text: message.content }] }
-        : createAssistantMessage({
+      const store = await attachmentStore()
+      const history: GenerateOptions['messages'] = []
+      for (const message of messages) {
+        if (message.role === 'user') {
+          // Local references are re-resolved here, so both `/resume` and the
+          // one-shot path can replay a transcript that only stores text.
+          history.push({
+            role: 'user',
+            content: projectFileBlocks(await userMessageContent(message.content), store),
+          })
+          continue
+        }
+        history.push(createAssistantMessage({
           content: [{ type: 'text', text: message.content }],
           source: { provider, model },
         }))
+      }
+      // The latest user question steers passage extraction on long fetched
+      // pages. It is injected only into the executed copy of a `web_fetch`
+      // call; the assistant's recorded tool call keeps exactly what the model
+      // sent, so the next round sees a consistent transcript.
+      const focus = [...messages].reverse().find(message => message.role === 'user')?.content.trim() ?? ''
+      const searchBudget = searchBudgetFor(focus)
 
       // The view lists the sources the tools really returned and warns about
       // URLs the model wrote on its own; both are collected across the turn.
@@ -260,6 +326,13 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
       let outputTokens = 0
       let totalTokens = 0
       let sawUsage = false
+      let searchCalls = 0
+      // A model sometimes re-reads a page or re-runs a query it already used.
+      // Those repeats cost a full round trip without adding evidence, so the
+      // loop remembers what it has seen and answers from the existing text.
+      const fetchedPages = new Map<string, string>()
+      const seenUrls = new Set<string>()
+      let drySearches = 0
 
       try {
         let exhausted = true
@@ -317,25 +390,140 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
           const toolWeb = current.stack.web
           if (toolWeb === undefined || current.agentKey === undefined) return
           const agentKey = current.agentKey
-          for (const call of calls) {
+          const prepared = calls.map(call => ({
+            call,
+            executed: withFetchFocus(call, focus),
+            tool: current.byName.get(call.name),
+          }))
+          // Independent page reads dominate wall time. A batch of web_fetch
+          // calls runs together; the fetch provider already serializes
+          // same-host requests, so different sources overlap safely.
+          if (prepared.length > 1 && calls.every(call => call.name === 'web_fetch')) {
+            const reads = prepared.map(item => ({ item, read: fetchReadKey(item.executed) }))
+            for (const item of prepared) {
+              if (signal.aborted) return
+              yield {
+                type: 'tool',
+                phase: 'start',
+                name: item.call.name,
+                detail: toolCallDetail(item.tool, item.call.arguments),
+              }
+            }
+            // The same URL twice in one batch is still a duplicate: the second
+            // copy waits for the first result instead of fetching again.
+            const batchKeys = new Set<string>()
+            const results = await Promise.all(reads.map(async ({ item, read }) => {
+              const duplicate = read !== undefined
+                && (fetchedPages.has(read.key) || batchKeys.has(read.key))
+              if (read !== undefined && !duplicate) batchKeys.add(read.key)
+              if (duplicate) return { skipped: true as const }
+              const batch = await toolWeb.tools.execute({
+                calls: [item.executed],
+                signal,
+                agent: agentKey,
+              })
+              return { skipped: false as const, result: batch.results[0]?.result }
+            }))
             if (signal.aborted) return
-            const tool = current.byName.get(call.name)
+            for (let index = 0; index < prepared.length; index++) {
+              const { item, read } = reads[index]!
+              const batchResult = results[index]
+              let outcome: ToolOutcome
+              if (batchResult === undefined) {
+                outcome = failure(`${item.call.name} failed: executor returned no result`)
+              } else if (batchResult.skipped) {
+                outcome = duplicateFetchOutcome(read === undefined ? undefined : fetchedPages.get(read.key))
+              } else {
+                if (batchResult.result !== undefined) {
+                  citations.recordToolResult(item.call.name, parseArguments(item.executed.arguments), batchResult.result)
+                }
+                outcome = batchResult.result === undefined
+                  ? failure(`${item.call.name} failed: executor returned no result`)
+                  : await settleToolOutcome(item.tool, item.executed, batchResult.result)
+              }
+              if (!batchResult?.skipped && !outcome.isError && read !== undefined) {
+                fetchedPages.set(read.key, outcome.text)
+                seenUrls.add(canonicalUrl(read.url))
+              }
+              yield {
+                type: 'tool',
+                phase: 'end',
+                name: item.call.name,
+                detail: outcome.detail,
+              }
+              history.push(createToolResultMessage({
+                callId: item.call.id,
+                content: [{ type: 'text', text: outcome.text }],
+                isError: outcome.isError,
+              }))
+            }
+            continue
+          }
+          for (const item of prepared) {
+            if (signal.aborted) return
+            const { call, executed, tool } = item
             yield {
               type: 'tool',
               phase: 'start',
               name: call.name,
               detail: toolCallDetail(tool, call.arguments),
             }
-            // One call per batch preserves start/end interleaving in the view;
-            // execution still goes through core's executor seam.
-            const batch = await toolWeb.tools.execute({ calls: [call], signal, agent: agentKey })
-            const result = batch.results[0]?.result
+            const read = fetchReadKey(executed)
+            const previous = read === undefined ? undefined : fetchedPages.get(read.key)
+            const overBudget = call.name === 'web_search' && searchCalls >= searchBudget
+            const dryStop = call.name === 'web_search' && drySearches >= DRY_SEARCH_LIMIT
+            const skip = overBudget
+              ? 'budget' as const
+              : dryStop
+                ? 'dry' as const
+                : previous === undefined
+                  ? undefined
+                  : 'duplicate' as const
+            if (call.name === 'web_search' && skip === undefined) searchCalls++
+            const batch = skip === undefined
+              ? await toolWeb.tools.execute({ calls: [executed], signal, agent: agentKey })
+              : undefined
+            const result = batch?.results[0]?.result
             if (result !== undefined) {
-              citations.recordToolResult(call.name, parseArguments(call.arguments), result)
+              citations.recordToolResult(call.name, parseArguments(executed.arguments), result)
             }
-            const outcome = result === undefined
-              ? failure(`${call.name} failed: executor returned no result`)
-              : await settleToolOutcome(tool, call, result)
+            let outcome: ToolOutcome
+            if (skip === 'budget') {
+              outcome = {
+                text: `本轮 web_search 已达 ${searchBudget} 次上限，请基于已有结果作答；缺什么就直说。`,
+                detail: `本轮 web_search 已达 ${searchBudget} 次上限`,
+                isError: false,
+              }
+            } else if (skip === 'dry') {
+              outcome = {
+                text: `连续 ${DRY_SEARCH_LIMIT} 次搜索都没有带来新来源，已停止继续检索。请基于已有证据作答；缺什么就直说。`,
+                detail: `连续 ${DRY_SEARCH_LIMIT} 次无新来源，停止检索`,
+                isError: false,
+              }
+            } else if (skip === 'duplicate') {
+              outcome = duplicateFetchOutcome(previous)
+            } else {
+              outcome = result === undefined
+                ? failure(`${call.name} failed: executor returned no result`)
+                : await settleToolOutcome(tool, executed, result)
+            }
+            if (call.name === 'web_search' && skip === undefined && !outcome.isError) {
+              // New URLs are the signal that searching is still productive.
+              // Several dry rounds in a row mean the query space is exhausted.
+              const keys = [...new Set(extractUrls(outcome.text).map(url => canonicalUrl(url)))]
+              const fresh = keys.filter(key => !seenUrls.has(key))
+              for (const key of keys) seenUrls.add(key)
+              if (fresh.length === 0) {
+                drySearches++
+                outcome = { ...outcome, text: `${drySearchNotice(keys.length)}\n\n${outcome.text}` }
+              } else {
+                drySearches = 0
+              }
+            }
+            if (skip === undefined && read !== undefined && result !== undefined && !outcome.isError) {
+              fetchedPages.set(read.key, outcome.text)
+              seenUrls.add(canonicalUrl(read.url))
+            }
             if (signal.aborted) return
             yield { type: 'tool', phase: 'end', name: call.name, detail: outcome.detail }
             history.push(createToolResultMessage({
@@ -466,6 +654,56 @@ function parseArguments(argumentsText: string): unknown {
 }
 
 /**
+ * Add the user's question to a `web_fetch` call unless the model supplied its
+ * own focus. The rewritten call is only executed; the recorded call stays as
+ * the model wrote it, so replaying the transcript remains faithful.
+ */
+function withFetchFocus(call: ToolCallBlock, focus: string): ToolCallBlock {
+  if (call.name !== 'web_fetch' || focus === '') return call
+  const args = parseArguments(call.arguments)
+  if (typeof args !== 'object' || args === null || Array.isArray(args)) return call
+  const record = args as Record<string, unknown>
+  if (typeof record.focus === 'string' && record.focus.trim() !== '') return call
+  return { ...call, arguments: JSON.stringify({ ...record, focus }) }
+}
+
+/**
+ * A page read is identified by canonical URL plus the focus used to extract
+ * passages. Repeating it adds no evidence; a different focus still may.
+ */
+function fetchReadKey(call: ToolCallBlock): { key: string; url: string } | undefined {
+  if (call.name !== 'web_fetch') return undefined
+  const args = parseArguments(call.arguments)
+  if (typeof args !== 'object' || args === null || Array.isArray(args)) return undefined
+  const record = args as { url?: unknown; focus?: unknown }
+  if (typeof record.url !== 'string') return undefined
+  const focus = typeof record.focus === 'string' ? record.focus : ''
+  return { key: `${canonicalUrl(record.url)}\u0000${focus}`, url: record.url }
+}
+
+/** The model already has this page in the transcript; do not bill it twice. */
+function duplicateFetchOutcome(text: string | undefined): ToolOutcome {
+  const status = text === undefined ? undefined : /^\[HTTP (\d+)/.exec(text)?.[1]
+  const summary = text === undefined
+    ? '结果见上文'
+    : status === undefined
+      ? `${text.length} 字符正文见上文`
+      : `HTTP ${status}，${text.length} 字符正文见上文`
+  return {
+    text: `该 URL 本轮已抓取过（${summary}），不再重复请求。信息不足请换来源，不要重复抓同一页。`,
+    detail: '已抓取过，跳过',
+    isError: false,
+  }
+}
+
+/** Turn a search that discovered nothing new into an explicit stop signal. */
+function drySearchNotice(resultCount: number): string {
+  const detail = resultCount === 0 ? '没有返回结果' : `${resultCount} 条结果此前都已出现`
+  return `本次搜索没有带来新来源（${detail}）。不要再用相同或近义关键词重搜；`
+    + '请基于已有证据作答，缺什么就直说。'
+}
+
+/**
  * Persist one fetch as an inspectable data asset. The tool's only output is the
  * rendered `[HTTP status]` header plus body, so status and failure hints are
  * parsed back out here; tool-web's schema stays untouched. Failures are logged
@@ -480,10 +718,13 @@ async function recordFetch(
   if (typeof url !== 'string') return undefined
   const host = sanitizeHost(new URL(url).hostname)
   const fetchedAt = new Date().toISOString()
-  const match = /^\[HTTP (\d+)(?: · ([^\]]*))?\](?:\n\n([\s\S]*))?$/.exec(content)
+  // The optional `发布日期` line is metadata emitted by tool-web; it must not
+  // make the rendered result unparsable here.
+  const match = /^\[HTTP (\d+)(?: · ([^\]]*))?\](?:\n发布日期：(\d{4}-\d{2}-\d{2}))?(?:\n\n([\s\S]*))?$/.exec(content)
   const status = match === null ? 0 : Number(match[1])
   const hint = match?.[2]
-  const body = match?.[3] ?? ''
+  const publishedAt = match?.[3]
+  const body = match?.[4] ?? ''
   const chars = body.length
   const title = firstLine(body) ?? host
 
@@ -504,6 +745,7 @@ async function recordFetch(
   const header = [
     `URL: ${url}`,
     `抓取时间: ${fetchedAt}`,
+    ...(publishedAt === undefined ? [] : [`发布日期: ${publishedAt}`]),
     `HTTP 状态: ${status}`,
     `字符数: ${chars}`,
   ].join('\n')
@@ -519,6 +761,7 @@ async function recordFetch(
     status,
     chars,
     file,
+    ...(publishedAt === undefined ? {} : { publishedAt }),
     ...(hint === undefined ? {} : { warning: hint }),
   })
   return path

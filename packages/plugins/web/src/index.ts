@@ -112,6 +112,8 @@ export interface WebFetchResult {
   readonly status: number
   readonly contentType: string
   readonly body: string
+  /** Publication time as RFC 3339, when the page exposes one. */
+  readonly publishedAt?: string
   readonly truncated?: boolean
 }
 

@@ -9,7 +9,7 @@ import type { Context } from 'cordis'
 import z from 'schemastery'
 import type {} from '@zz-agent/core/system-prompt'
 import type { ToolDefinition, ToolRunContext } from '@zz-agent/core/tools'
-import { WebError, htmlToText, truncate } from './index.ts'
+import { WebError, htmlToText, selectPassages, truncate } from './index.ts'
 import type { FreshnessWindow, WebFetchResult, WebSearchSource } from './index.ts'
 import { hostAllowed, normalizeSites, stripSiteOperators } from './web-search/shared.ts'
 
@@ -136,6 +136,12 @@ export const webFetchToolSpec: ToolSpec = {
     properties: {
       url: { type: 'string', description: 'Absolute HTTP(S) URL.' },
       maxBytes: { type: 'number', description: 'Cap on returned body bytes.' },
+      focus: {
+        type: 'string',
+        description:
+          'Optional question or key terms. On a long page, keeps the opening '
+          + 'paragraph plus the passages that mention these terms.',
+      },
     },
     required: ['url'],
     additionalProperties: false,
@@ -178,7 +184,7 @@ export function createWebSearchTool(ctx: Context, config: Required<Config>): Too
       }, exec.signal)
       // Providers behind the seam are not required to honor `sites`; the tool
       // is the last line of defense and drops anything off-scope itself.
-      const sources = filterSources(result.sources, sites)
+      const sources = diversifyByHost(filterSources(result.sources, sites))
       if (sites.length > 0 && result.sources.length > 0 && sources.length === 0) {
         throw new WebError(
           `no search sources within allowed sites: ${sites.join(', ')}`,
@@ -213,14 +219,14 @@ export function createWebFetchTool(ctx: Context, config: Required<Config>): Tool
       ? {}
       : { description: `${webFetchToolSpec.description} Only URLs on these sites are allowed: ${sites.join(', ')}.` }),
     async execute(args: unknown, exec: ToolRunContext) {
-      const { url, maxBytes } = parseFetchArgs(args, config)
+      const { url, maxBytes, focus } = parseFetchArgs(args, config)
       if (!hostAllowed(url, sites)) {
         throw new Error(
           `blocked by site scope: ${new URL(url).hostname} is not in ${sites.join(', ')}`,
         )
       }
       const result = await ctx.web.fetch({ url, maxBytes }, exec.signal)
-      return { content: withFetchNotice(result, maxBytes) }
+      return { content: withFetchNotice(result, maxBytes, focus) }
     },
   }
 }
@@ -243,6 +249,41 @@ function filterSources(
 ): readonly WebSearchSource[] {
   if (sites.length === 0) return sources
   return sources.filter(source => hostAllowed(source.url, sites))
+}
+
+/** Cap on how many hits one domain may occupy before other domains get a turn. */
+const MAX_SOURCES_PER_HOST = 3
+
+/**
+ * Reorder (never drop) results so the first page a model reads is not five
+ * pages from one site. When the pool is dominated by a single host, the first
+ * pass keeps its best three, then the remaining hits are appended in provider
+ * order. This is a presentation change: recall is unchanged.
+ */
+function diversifyByHost(sources: readonly WebSearchSource[]): readonly WebSearchSource[] {
+  const first: WebSearchSource[] = []
+  const rest: WebSearchSource[] = []
+  const counts = new Map<string, number>()
+  for (const source of sources) {
+    const host = hostOf(source.url)
+    const count = counts.get(host) ?? 0
+    if (count < MAX_SOURCES_PER_HOST) {
+      counts.set(host, count + 1)
+      first.push(source)
+    } else {
+      rest.push(source)
+    }
+  }
+  return [...first, ...rest]
+}
+
+/** Lowercased hostname without `www.`; the raw string when the URL is invalid. */
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '').toLowerCase()
+  } catch {
+    return url
+  }
 }
 
 interface SearchArgs {
@@ -293,11 +334,12 @@ function parseSearchArgs(args: unknown, config: Required<Config>): SearchArgs {
 interface FetchArgs {
   url: string
   maxBytes: number
+  focus?: string
 }
 
 /** Validate model-supplied fetch arguments; failures are plain `Error`s. */
 function parseFetchArgs(args: unknown, config: Required<Config>): FetchArgs {
-  const value = (args ?? {}) as { url?: unknown; maxBytes?: unknown }
+  const value = (args ?? {}) as { url?: unknown; maxBytes?: unknown; focus?: unknown }
   if (typeof value.url !== 'string' || value.url === '') {
     throw new Error(`unsupported url: ${String(value.url)}`)
   }
@@ -319,7 +361,13 @@ function parseFetchArgs(args: unknown, config: Required<Config>): FetchArgs {
     }
     maxBytes = Math.min(value.maxBytes, config.fetchMaxBytes)
   }
-  return { url: parsed.toString(), maxBytes }
+  let focus: string | undefined
+  if (value.focus !== undefined) {
+    if (typeof value.focus !== 'string') throw new Error('focus must be a string')
+    focus = value.focus.trim()
+    if (focus === '') focus = undefined
+  }
+  return { url: parsed.toString(), maxBytes, ...(focus === undefined ? {} : { focus }) }
 }
 
 /**
@@ -327,10 +375,20 @@ function parseFetchArgs(args: unknown, config: Required<Config>): FetchArgs {
  * signal that tells the model whether it read an article, a challenge page, or
  * an error body — without it the model mistakes a 403 or a JS shell for content.
  */
-function withFetchNotice(result: WebFetchResult, maxBytes: number): string {
-  const text = renderBody(result.contentType, result.body, maxBytes)
-  const hint = fetchHint(result.status, result.contentType.toLowerCase(), text)
-  return `[HTTP ${result.status}${hint === undefined ? '' : ` · ${hint}`}]\n\n${text}`
+function withFetchNotice(result: WebFetchResult, maxBytes: number, focus?: string): string {
+  const full = pageText(result.contentType, result.body, maxBytes)
+  const cap = Math.min(maxBytes, passageChars())
+  const text = focus === undefined ? full : selectPassages(full, focus, cap)
+  // The hint describes the page, not the selected excerpt: a short relevant
+  // passage from a long article must not look like a JS shell.
+  const hint = fetchHint(result.status, result.contentType.toLowerCase(), full)
+  const header = `[HTTP ${result.status}${hint === undefined ? '' : ` · ${hint}`}]`
+  // The date is metadata the model needs to weigh freshness; it must sit
+  // outside the body so passage selection can never drop it.
+  const published = result.publishedAt === undefined
+    ? ''
+    : `\n发布日期：${displayDate(result.publishedAt)}`
+  return `${header}${published}\n\n${text}`
 }
 
 /** Why a response cannot be trusted as article text, when it cannot. */
@@ -352,13 +410,31 @@ function fetchHint(status: number, contentType: string, text: string): string | 
 
 /** `YYYY-MM-DD` from an RFC 3339 or RFC 1123 stamp; raw prefix when unparsable. */
 function displayDate(value: string): string {
+  // Keep the declared calendar date; timezone conversion can move it a day.
+  const written = /^(\d{4}-\d{2}-\d{2})/.exec(value)
+  if (written !== null) return written[1]!
   const time = Date.parse(value)
   if (Number.isNaN(time)) return value.slice(0, 10)
   return new Date(time).toISOString().slice(0, 10)
 }
 
-/** Turn a fetched body into model-readable text. */
-function renderBody(contentType: string, body: string, maxBytes: number): string {
+/**
+ * Long pages are reduced to the parts a question needs. The cap is measured in
+ * code points like the rest of the text helpers, so it is kept below the byte
+ * cap and never expands the returned body.
+ */
+const PASSAGE_CHARS = 12_000
+
+/** Positive integer override from `ZZ_AGENT_FETCH_PASSAGE_CHARS`, if valid. */
+function passageChars(): number {
+  const raw = process.env.ZZ_AGENT_FETCH_PASSAGE_CHARS
+  if (raw === undefined || raw.trim() === '') return PASSAGE_CHARS
+  const value = Number(raw)
+  return Number.isInteger(value) && value > 0 ? value : PASSAGE_CHARS
+}
+
+/** Turn a fetched body into model-readable text, before passage selection. */
+function pageText(contentType: string, body: string, maxBytes: number): string {
   const type = contentType.toLowerCase()
   if (type.includes('text/html')) return htmlToText(body, maxBytes)
   if (type.startsWith('text/') || type.includes('application/json') || type.includes('application/xml')) {

@@ -8,6 +8,7 @@
 import type { Context } from 'cordis'
 import z from 'schemastery'
 import { WebError, type WebFetchProvider, type WebFetchRequest, type WebFetchResult } from '../index.ts'
+import { extractPublishedAt } from '../text.ts'
 import { readCookie } from './auth.ts'
 
 export { readCookie, writeCookie } from './auth.ts'
@@ -79,11 +80,13 @@ export class HttpFetchProvider implements WebFetchProvider {
 
       const maxBytes = request.maxBytes ?? this.config.maxBytes
       const { body, truncated } = await readBody(response, maxBytes)
+      const publishedAt = extractPublishedAt(body, response.url)
       return {
         url: response.url,
         status: response.status,
         contentType: response.headers.get('content-type') ?? '',
         body,
+        ...(publishedAt === undefined ? {} : { publishedAt }),
         ...(truncated ? { truncated: true } : {}),
       }
     })

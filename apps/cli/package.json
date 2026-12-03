@@ -26,6 +26,7 @@
   },
   "dependencies": {
     "@zz-agent/app-boot": "*",
+    "@zz-agent/attachment-local": "*",
     "@zz-agent/core": "*",
     "@zz-agent/providers": "*",
     "@zz-agent/util": "*",

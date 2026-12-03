@@ -16,7 +16,9 @@ import {
   createToolResultMessage,
 } from '@deepseek-ai/dsh-llm'
 import type { StreamChunk, ToolSchema } from '@deepseek-ai/dsh-llm'
+import { AttachmentId } from '@zz-agent/core/attachment'
 import { AnthropicAdapter } from '@zz-agent/providers/anthropic'
+import type { ReadImageAttachment } from '@zz-agent/providers/src/shared.ts'
 
 const KEY_ENV = 'ZZ_AGENT_TEST_ANTHROPIC_KEY'
 process.env[KEY_ENV] = 'test-key'
@@ -79,7 +81,11 @@ async function startServer(respond: () => string): Promise<{
   }
 }
 
-function adapterFor(baseURL: string, maxTokens = 4096): AnthropicAdapter {
+function adapterFor(
+  baseURL: string,
+  maxTokens = 4096,
+  readImage?: ReadImageAttachment,
+): AnthropicAdapter {
   return new AnthropicAdapter({
     provider: 'test',
     baseURL,
@@ -88,7 +94,7 @@ function adapterFor(baseURL: string, maxTokens = 4096): AnthropicAdapter {
     timeoutMs: 5_000,
     maxTokens,
     apiVersion: '2023-06-01',
-  })
+  }, readImage)
 }
 
 /** A text block followed by one streamed `tool_use`, ending on `tool_use`. */
@@ -179,6 +185,49 @@ test('stream() posts Messages fields and assembles a native tool_use block', asy
       cacheReadTokens: 3,
       totalTokens: 35,
     })
+  } finally {
+    await server.close()
+  }
+})
+
+test('user image blocks become native base64 image parts', async () => {
+  const server = await startServer(() => [
+    frame('message_start', { type: 'message_start', message: { usage: { input_tokens: 1 } } }),
+    frame('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }),
+    frame('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'ok' } }),
+    frame('content_block_stop', { type: 'content_block_stop', index: 0 }),
+    frame('message_delta', { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 1 } }),
+    frame('message_stop', { type: 'message_stop' }),
+  ].join(''))
+  try {
+    const image = {
+      type: 'image' as const,
+      attachment: {
+        attachmentId: AttachmentId(`sha256:${'a'.repeat(64)}.png`),
+        mediaType: 'image/png' as const,
+        bytes: 3,
+        width: 1,
+        height: 1,
+        name: 'photo.png',
+      },
+    }
+    for await (const _chunk of adapterFor(server.baseURL, 4096, async () => ({
+      mediaType: 'image/png',
+      data: Uint8Array.from([1, 2, 3]),
+    })).stream({
+      provider: 'test',
+      model: 'test-model',
+      messages: [{ role: 'user', content: [{ type: 'text', text: '看图' }, image] }],
+    })) {
+      // Drain the response.
+    }
+    assert.deepEqual(server.bodies[0]?.messages, [{
+      role: 'user',
+      content: [
+        { type: 'text', text: '看图' },
+        { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AQID' } },
+      ],
+    }])
   } finally {
     await server.close()
   }

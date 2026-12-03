@@ -13,6 +13,8 @@ export interface CitationSource {
   title: string
   url: string
   siteName?: string
+  /** Publication date as `YYYY-MM-DD`, when the page or search result reports one. */
+  publishedAt?: string
 }
 
 /** What one answer cited, split by whether a tool produced the URL. */
@@ -53,7 +55,7 @@ export class CitationLedger {
     if (!Array.isArray(results)) return
     for (const item of results) {
       if (typeof item !== 'object' || item === null) continue
-      const source = item as { title?: unknown; url?: unknown; siteName?: unknown }
+      const source = item as { title?: unknown; url?: unknown; siteName?: unknown; publishedAt?: unknown }
       if (typeof source.url !== 'string' || source.url === '') continue
       const title = typeof source.title === 'string' && source.title.trim() !== ''
         ? source.title
@@ -63,6 +65,9 @@ export class CitationLedger {
         url: source.url,
         ...(typeof source.siteName === 'string' && source.siteName !== ''
           ? { siteName: source.siteName }
+          : {}),
+        ...(typeof source.publishedAt === 'string' && source.publishedAt !== ''
+          ? { publishedAt: displayDate(source.publishedAt) }
           : {}),
       })
     }
@@ -79,12 +84,25 @@ export class CitationLedger {
     if (notice === null) return
     const status = Number(notice[1])
     if (status < 200 || status >= 300 || notice[2] !== undefined) return
-    this.add({ title: hostOf(url), url })
+    const published = /^发布日期：(\d{4}-\d{2}-\d{2})$/m.exec(content)?.[1]
+    this.add({
+      title: hostOf(url),
+      url,
+      ...(published === undefined ? {} : { publishedAt: published }),
+    })
   }
 
   private add(source: CitationSource): void {
     const key = canonicalUrl(source.url)
-    if (this.byKey.has(key)) return
+    const existing = this.byKey.get(key)
+    if (existing !== undefined) {
+      // A fetch can recover a date the search snippet did not carry, while the
+      // search result keeps the better title. Merge instead of first-wins.
+      if (existing.publishedAt === undefined && source.publishedAt !== undefined) {
+        existing.publishedAt = source.publishedAt
+      }
+      return
+    }
     this.byKey.set(key, source)
   }
 }
@@ -98,7 +116,8 @@ export function formatSources(sources: readonly CitationSource[], limit = 12): s
   const listed = sources.slice(0, limit)
   const lines = listed.map((source, index) => {
     const site = source.siteName === undefined ? '' : ` · ${source.siteName}`
-    return `[${index + 1}] ${source.title}${site}\n    ${source.url}`
+    const date = source.publishedAt === undefined ? '' : ` · ${source.publishedAt}`
+    return `[${index + 1}] ${source.title}${site}${date}\n    ${source.url}`
   })
   if (sources.length > listed.length) {
     lines.push(`…另有 ${sources.length - listed.length} 条未列出`)
@@ -180,4 +199,14 @@ function hostOf(url: string): string {
   } catch {
     return url
   }
+}
+
+/** `YYYY-MM-DD` from an RFC 3339 stamp; raw prefix when unparsable. */
+function displayDate(value: string): string {
+  // Keep the declared calendar date; timezone conversion can move it a day.
+  const written = /^(\d{4}-\d{2}-\d{2})/.exec(value)
+  if (written !== null) return written[1]!
+  const time = Date.parse(value)
+  if (Number.isNaN(time)) return value.slice(0, 10)
+  return new Date(time).toISOString().slice(0, 10)
 }

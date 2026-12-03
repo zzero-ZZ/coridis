@@ -64,6 +64,56 @@ function urls(sources: readonly WebSearchSource[]): string[] {
   return sources.map(source => source.url)
 }
 
+test('freshness boosts a recent dated source over an older one', async () => {
+  const recent = new Date(Date.now() - 2 * 86_400_000).toISOString()
+  const fusion = new FusionSearchProvider([
+    fake('tavily', [{
+      title: '今晚中超比分',
+      url: 'https://aaa.example/1',
+      publishedAt: '2020-01-01T00:00:00.000Z',
+    }]),
+    fake('bing', [{
+      title: '今晚中超比分',
+      url: 'https://zzz.example/1',
+      publishedAt: recent,
+    }]),
+  ], { logger: QUIET })
+
+  const result = await fusion.search({ queries: ['今晚中超比分'], freshness: 'week' })
+  assert.deepEqual(urls(result.sources), ['https://zzz.example/1', 'https://aaa.example/1'])
+})
+
+test('a freshness window does not penalise undated sources', async () => {
+  const recent = new Date(Date.now() - 2 * 86_400_000).toISOString()
+  const fusion = new FusionSearchProvider([
+    fake('tavily', [{ title: '今晚中超比分', url: 'https://aaa.example/1' }]),
+    fake('bing', [{
+      title: '今晚中超比分',
+      url: 'https://zzz.example/1',
+      publishedAt: recent,
+    }]),
+  ], { logger: QUIET })
+
+  const result = await fusion.search({ queries: ['今晚中超比分'], freshness: 'week' })
+  assert.equal(result.sources.length, 2)
+  // The dated hit wins the tie, but the undated hit stays in the pool.
+  assert.equal(result.sources[0]?.url, 'https://zzz.example/1')
+})
+
+test('the returned slice gives a second domain a turn', async () => {
+  const cluster = Array.from({ length: 5 }, (_, index) => ({
+    title: '今晚中超比分',
+    url: `https://a.example/${index}`,
+  }))
+  const fusion = new FusionSearchProvider([
+    fake('tavily', [...cluster, { title: '今晚中超比分', url: 'https://b.example/1' }]),
+  ], { logger: QUIET })
+
+  const result = await fusion.search({ queries: ['今晚中超比分'], maxResults: 4 })
+  assert.ok(result.sources.some(source => source.url.startsWith('https://b.example/')))
+  assert.equal(result.sources.filter(source => source.url.startsWith('https://a.example/')).length, 3)
+})
+
 test('queries every available backend and records one attempt per child', async () => {
   const calls: string[] = []
   const fusion = new FusionSearchProvider([

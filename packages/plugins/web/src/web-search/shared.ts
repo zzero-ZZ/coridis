@@ -6,7 +6,7 @@
  * @module @zz-agent/web/search/shared
  */
 
-import type { WebSearchSource } from '../index.ts'
+import type { FreshnessWindow, WebSearchSource } from '../index.ts'
 
 /** Compare by identity rather than by a `www` prefix or a trailing slash. */
 export function canonicalUrl(url: string): string {
@@ -115,6 +115,31 @@ export function isRelevant(sources: readonly WebSearchSource[], terms: readonly 
   if (terms.length === 0) return true
   const texts = sources.map(sourceText)
   return terms.some(term => texts.some(text => termMatches(text, term)))
+}
+
+/** Calendar-day windows accepted by {@link FreshnessWindow}, in days. */
+const FRESHNESS_DAYS: Record<FreshnessWindow, number> = {
+  day: 1,
+  week: 7,
+  month: 31,
+  year: 365,
+}
+
+/**
+ * 0–1 recency weight for a dated hit, used only when the caller asked for a
+ * freshness window. A missing or unparsable date gets no boost and no penalty:
+ * many good pages omit metadata, and guessing would make them look stale.
+ */
+export function recencyScore(
+  publishedAt: string | undefined,
+  freshness: FreshnessWindow | undefined,
+): number {
+  if (publishedAt === undefined || freshness === undefined) return 0
+  const time = Date.parse(publishedAt)
+  if (Number.isNaN(time)) return 0
+  const ageDays = Math.max(0, (Date.now() - time) / 86_400_000)
+  const window = FRESHNESS_DAYS[freshness]
+  return ageDays >= window ? 0 : 1 - ageDays / window
 }
 
 /**

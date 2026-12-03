@@ -4,6 +4,7 @@
     "paths": {
       "@zz-agent/util": ["./packages/utils/src/index.ts"],
       "@zz-agent/core/llm": ["./packages/core/llm/index.ts"],
+      "@zz-agent/core/attachment": ["./packages/core/attachment/index.ts"],
       "@zz-agent/core/session": ["./packages/core/session/index.ts"],
       "@zz-agent/core/system-prompt": ["./packages/core/system-prompt/index.ts"],
       "@zz-agent/core/tools": ["./packages/core/tools/index.ts"],
@@ -11,6 +12,8 @@
       "@zz-agent/core/scope": ["./packages/core/scope/index.ts"],
       "@zz-agent/providers": ["./packages/plugins/providers/src/index.ts"],
       "@zz-agent/providers/*": ["./packages/plugins/providers/src/*.ts"],
+      "@zz-agent/attachment-local": ["./packages/plugins/attachment-local/src/index.ts"],
+      "@zz-agent/attachment-local/*": ["./packages/plugins/attachment-local/src/*.ts"],
       "@zz-agent/web": ["./packages/plugins/web/src/index.ts"],
       "@zz-agent/web/fetch/*": ["./packages/plugins/web/src/web-fetch/*.ts"],
       "@zz-agent/web/search/*": ["./packages/plugins/web/src/web-search/*.ts"],

@@ -11,7 +11,7 @@ import type { Context } from 'cordis'
 import { LlmAdapter, ToolCallId } from '@zz-agent/core/llm'
 import type { ContentBlock, GenerateOptions, StreamChunk } from '@zz-agent/core/llm'
 import { ConfigSchema as makeConfigSchema, apply as register, textOf } from './shared.ts'
-import type { Config } from './shared.ts'
+import type { Config, ReadImageAttachment } from './shared.ts'
 
 export type { Config }
 
@@ -37,13 +37,19 @@ interface WireToolCall {
   function: { name: string; arguments: string }
 }
 
+/** One user content part on the chat-completions wire. */
+type WireContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } }
+
 /**
  * One message in the wire format shared by OpenAI and its clones. Assistant
  * messages carry tool calls instead of (or next to) text; tool results are
  * their own role, correlated by `tool_call_id`.
  */
 type WireMessage =
-  | { role: 'system' | 'user'; content: string }
+  | { role: 'system'; content: string }
+  | { role: 'user'; content: string | WireContentPart[] }
   | { role: 'assistant'; content: string | null; tool_calls?: WireToolCall[] }
   | { role: 'tool'; tool_call_id: string; content: string }
 
@@ -85,8 +91,12 @@ interface PendingToolCall {
 export class OpenAiCompatibleAdapter extends LlmAdapter {
   /**
    * @param config - resolved endpoint, credential source, and model list.
+   * @param readImage - resolve durable image bytes for a multimodal request.
    */
-  constructor(private readonly config: Required<Config>) {
+  constructor(
+    private readonly config: Required<Config>,
+    private readonly readImage?: ReadImageAttachment,
+  ) {
     super()
   }
 
@@ -107,7 +117,7 @@ export class OpenAiCompatibleAdapter extends LlmAdapter {
     const endpoint = `${this.config.baseURL.replace(/\/+$/, '')}/chat/completions`
     const body: Record<string, unknown> = {
       model: options.model,
-      messages: this.project(options),
+      messages: await this.project(options),
       stream: true,
       // Without this the stream carries no counters at all; the terminal cannot
       // report what a reply cost. Relays that ignore the field simply stay
@@ -246,8 +256,35 @@ export class OpenAiCompatibleAdapter extends LlmAdapter {
     yield { type: 'finish', reason: stop }
   }
 
+  /**
+   * Keep text-only turns as plain strings for maximum clone compatibility.
+   * A turn with image blocks becomes a content-part array in block order.
+   */
+  private async userContent(content: readonly ContentBlock[]): Promise<string | WireContentPart[] | undefined> {
+    if (!content.some(block => block.type === 'image')) {
+      const text = textOf(content)
+      return text === '' ? undefined : text
+    }
+    const parts: WireContentPart[] = []
+    for (const block of content) {
+      if (block.type === 'text') {
+        parts.push({ type: 'text', text: block.text })
+        continue
+      }
+      if (block.type !== 'image') continue
+      const image = await this.readImage?.(block.attachment)
+      if (image === undefined) {
+        parts.push({ type: 'text', text: `[图片不可用：${block.attachment.name ?? '未命名'}]` })
+        continue
+      }
+      const base64 = Buffer.from(image.data).toString('base64')
+      parts.push({ type: 'image_url', image_url: { url: `data:${image.mediaType};base64,${base64}` } })
+    }
+    return parts.length === 0 ? undefined : parts
+  }
+
   /** Map neutral messages onto the wire format both OpenAI and DeepSeek accept. */
-  private project(options: GenerateOptions): WireMessage[] {
+  private async project(options: GenerateOptions): Promise<WireMessage[]> {
     const wire: WireMessage[] = []
     if (options.system !== undefined && options.system !== '') {
       wire.push({ role: 'system', content: options.system })
@@ -261,8 +298,8 @@ export class OpenAiCompatibleAdapter extends LlmAdapter {
           break
         }
         case 'user': {
-          const text = textOf(message.content)
-          if (text !== '') wire.push({ role: 'user', content: text })
+          const content = await this.userContent(message.content)
+          if (content !== undefined) wire.push({ role: 'user', content })
           break
         }
         case 'assistant': {
