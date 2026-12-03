@@ -33,10 +33,13 @@ import { attachmentStore } from './attachment-runtime.ts'
 import { clipText } from './text.ts'
 import { CliToolExecutor, contentText, describeError } from '../agent/executor.ts'
 import { runAgentTurn } from '../agent/loop.ts'
+import { archiveToolResults } from '../agent/artifacts.ts'
 import { dateStamp, systemPrompt } from '../agent/prompt.ts'
 import type { ChatMessage } from '../agent/types.ts'
 import { DEFAULT_SEARCH_BUDGET, WebTurnPolicy, parseArguments } from '../agent/web-policy.ts'
 import { toolCallDetail, toolResultDetail, withCliPresentation } from './tool-executor.ts'
+import { loadMemories } from '../memory/store.ts'
+import { recall } from '../memory/recall.ts'
 
 export type { ChatMessage } from '../agent/types.ts'
 
@@ -91,6 +94,11 @@ export interface ChatSource {
   setSearchMode?(mode: 'fallback' | 'fusion'): 'fallback' | 'fusion' | undefined
   /** Rebuild the tool composition; the transcript is the caller's business. */
   setPreset?(name: string): Promise<PresetSwitch>
+  /**
+   * Start a new topic (`/new`) or reopen one (`/resume`). Clears the source's
+   * cross-turn URL memory and rehydrates it from the supplied transcript.
+   */
+  reset?(messages?: readonly ChatMessage[]): void
   /**
    * Produce one reply as a stream of events. Implementations should stop
    * yielding once `signal` aborts; the view also checks the signal.
@@ -215,6 +223,11 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
       if (applied !== undefined) searchModeOverride = applied
       return applied
     },
+    reset(messages: readonly ChatMessage[] = []) {
+      seenUrls.clear()
+      const policy = new WebTurnPolicy({ focus: '', seenUrls })
+      policy.hydrate(messages)
+    },
     async setPreset(name: string): Promise<PresetSwitch> {
       const { next, problem } = await switchPreset(active, shared, name, options.extraTools)
       active = next
@@ -229,7 +242,18 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
       // A preset switch rebuilds `active`; a running turn keeps the composition
       // it started with, and the view blocks commands while streaming anyway.
       const current = active
-      const system = options.system ?? systemPrompt(model, current.preset)
+      const focus = [...messages].reverse().find(message => message.role === 'user')?.content.trim() ?? ''
+      // Recall is lexical and local; a read failure must not block the turn.
+      const memory = options.system === undefined
+        ? await loadMemories()
+            .then(entries => recall(entries, focus)?.text)
+            .catch(() => undefined)
+        : undefined
+      const system = options.system ?? systemPrompt(
+        model,
+        current.preset,
+        memory === undefined ? {} : { memory },
+      )
       const services = current.stack.services
       if (services === undefined || current.agentKey === undefined) {
         throw new Error('工具注册表未挂载，无法执行模型调用')
@@ -237,7 +261,6 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
       const agentKey = current.agentKey
       const store = await attachmentStore()
       // The cross-turn URL set survives compaction; a new topic clears it.
-      const focus = [...messages].reverse().find(message => message.role === 'user')?.content.trim() ?? ''
       const policy = new WebTurnPolicy({ focus, budget: searchBudget(), seenUrls })
       const citations = new CitationLedger()
       let answerText = ''
@@ -259,6 +282,7 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
             }),
           },
           userContent: async text => projectFileBlocks(await userMessageContent(text), store),
+          finalizeHistory: async history => await archiveToolResults(history, store),
         })) {
           if (signal.aborted) return
           switch (event.type) {

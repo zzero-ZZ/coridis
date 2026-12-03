@@ -35,7 +35,7 @@ import {
   pickerView,
 } from './picker.ts'
 import type { PickerState } from './picker.ts'
-import { KEPT, deleteSession, listSessions, loadSession, newSessionId, saveSession, sessionRows } from './sessions.ts'
+import { KEPT, deleteSession, historyFromBlocks, listSessions, loadSession, newSessionId, saveSession, sessionRows } from './sessions.ts'
 import {
   attachLocalPath,
   formatAttachmentSize,
@@ -51,6 +51,7 @@ import { selectionIsEmpty, selectionText } from './selection.ts'
 import type { Point, Selection } from './selection.ts'
 import { displayWidth } from './text.ts'
 import { RESET, t } from './theme.ts'
+import { clearMemories, deleteMemory, loadMemories } from '../memory/store.ts'
 
 export interface TuiOptions {
   /** Send this prompt as soon as the frame is up. Skips the launch card. */
@@ -76,6 +77,7 @@ const HELP = [
   '/fetch <url>  直接抓取网页正文（不经过模型，落盘到 output/）',
   '/attach <路径...>  暂存本地文件，下一条消息一起发送（含空格的路径用引号）',
   '/attachments [rm n|clear]  查看或管理待发送附件',
+  '/memory [list|rm <id>|clear]  查看或删除长期记忆',
   '/new    开一个新话题（清空对话，换新会话）',
   '/clear  同 /new，清空对话并换新会话',
   '/exit   退出，Ctrl+C 亦可',
@@ -153,6 +155,8 @@ export class Tui {
 
   private screen: Screen
   private readonly blocks: Block[]
+  /** Structured model transcript; display blocks are not the source of truth. */
+  private history: ChatMessage[] = []
   /** Identity of the stored conversation; `/resume` swaps it. */
   private sessionId = newSessionId()
   private startedAt = new Date().toISOString()
@@ -1218,6 +1222,7 @@ export class Tui {
       startedAt: record.startedAt,
       ...(record.agentPreset === undefined ? {} : { agentPreset: record.agentPreset }),
       ...(record.events === undefined ? {} : { events: record.events }),
+      ...(record.history === undefined ? {} : { history: record.history }),
     })
     this.picker = null
     this.screen = 'chat'
@@ -1385,6 +1390,7 @@ export class Tui {
       this.pendingAttachments.length = 0
     }
     this.blocks.push({ kind: 'user', text: userText })
+    this.history.push({ role: 'user', content: userText })
     this.turns++
     this.dirty = true
     // The previous turn's counters must not sit under a turn that has not
@@ -1601,8 +1607,10 @@ export class Tui {
         return
       }
       case 'history':
-        // Structured history is persisted by the next task. The view keeps
-        // rendering display blocks, so there is nothing to paint here.
+        // The loop's snapshot is authoritative: it includes tool calls and
+        // results that display blocks never carried.
+        this.history = [...event.messages]
+        this.dirty = true
         return
       case 'done':
         return
@@ -1635,15 +1643,10 @@ export class Tui {
   }
 
   private transcript(): ChatMessage[] {
-    const messages: ChatMessage[] = []
-    for (const block of this.blocks) {
-      if (block.kind === 'user') {
-        messages.push({ role: 'user', content: block.text })
-      } else if (block.kind === 'assistant' && block.text !== '') {
-        messages.push({ role: 'assistant', content: block.text })
-      }
-    }
-    return messages
+    // The structured transcript is authoritative. Sessions saved before it
+    // existed still resume: their text is rebuilt from display blocks, with
+    // the launch welcome skipped.
+    return this.history.length === 0 ? historyFromBlocks(this.blocks) : [...this.history]
   }
 
   private async runCommand(text: string): Promise<void> {
@@ -1665,13 +1668,18 @@ export class Tui {
       case '/attachments':
         this.attachmentsCommand(text.slice(name.length).trim())
         return
+      case '/memory':
+        await this.memoryCommand(text.slice(name.length).trim())
+        return
       case '/clear':
       case '/new':
         // A cleared transcript must not be written over the stored session it
         // came from: start a fresh id so the next turn saves a new file. The
         // preset and the tool composition are session-independent and stay.
         this.blocks.length = 0
+        this.history = []
         this.pendingAttachments.length = 0
+        this.source.reset?.()
         this.blocks.push({ kind: 'notice', text: '对话已清空，新话题已开始。' })
         this.scroll = 0
         this.selection = null
@@ -1730,6 +1738,56 @@ export class Tui {
       text: lines.length === 0 ? '没有新增附件（已在暂存列表中）。' : lines.join('\n'),
     })
     this.render()
+  }
+
+  /**
+   * `/memory` is the user-facing control for long-term memory. The next turn
+   * re-reads the store, so a deletion takes effect immediately.
+   */
+  private async memoryCommand(argument: string): Promise<void> {
+    const [action = '', value = ''] = splitCommandArgs(argument)
+    const verb = action.toLowerCase()
+    if (verb === 'clear') {
+      await clearMemories()
+      this.blocks.push({ kind: 'notice', text: '已清空长期记忆；之后的对话不会再召回这些内容。' })
+      return
+    }
+    if (verb === 'rm') {
+      if (value === '') {
+        this.blocks.push({ kind: 'notice', text: '用法：/memory rm <id>（先输入 /memory 查看 id）' })
+        return
+      }
+      const removed = await deleteMemory(value)
+      this.blocks.push({
+        kind: 'notice',
+        text: removed
+          ? `已删除记忆 ${value}；下一轮不会再召回。`
+          : `没有找到记忆 ${value}；输入 /memory 查看当前条目。`,
+      })
+      return
+    }
+    if (verb !== '' && verb !== 'list') {
+      this.blocks.push({ kind: 'notice', text: '用法：/memory [list|rm <id>|clear]' })
+      return
+    }
+    const entries = await loadMemories()
+    if (entries.length === 0) {
+      this.blocks.push({
+        kind: 'notice',
+        text: '还没有长期记忆。对模型说“请记住……”之后，它会用 memory_save 保存偏好或事实。',
+      })
+      return
+    }
+    const lines = [
+      `长期记忆（${entries.length} 条，只保存在本机）`,
+      ...entries.map(entry => {
+        const kind = entry.kind === 'preference' ? '偏好' : '事实'
+        return `${entry.id} · ${kind} · ${entry.text.replace(/\s+/g, ' ')}`
+      }),
+      '',
+      '删除：/memory rm <id>；全部清空：/memory clear。',
+    ]
+    this.blocks.push({ kind: 'notice', text: lines.join('\n') })
   }
 
   /** `/attachments` listing plus `rm <n>` and `clear`. */
@@ -1818,11 +1876,16 @@ export class Tui {
         this.sessionId = session.id
         this.startedAt = session.startedAt
         this.events = session.events === undefined ? [] : [...session.events]
+        this.history = session.history === undefined
+          ? historyFromBlocks(blocks)
+          : [...session.history]
         // Reopen the recorded composition; this is not a user selection, so
         // it appends no event and leaves the snapshot as stored.
         if (session.agentPreset !== undefined && this.source.setPreset !== undefined) {
           await this.source.setPreset(session.agentPreset)
         }
+        // URL dedupe is session-scoped; rebuild it from the reopened turn.
+        this.source.reset?.(this.history)
         this.scroll = 0
         this.selection = null
         this.selecting = false
@@ -1860,6 +1923,7 @@ export class Tui {
       updatedAt: new Date().toISOString(),
       turns: this.turns,
       blocks: this.blocks,
+      ...(this.history.length === 0 ? {} : { history: [...this.history] }),
       // Older readers ignore both fields; `/resume` uses them to rebuild the
       // tool composition without replaying the whole selection history.
       ...(preset === undefined ? {} : { agentPreset: preset }),

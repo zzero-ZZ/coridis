@@ -26,6 +26,7 @@ import { DEFAULT_PRESET_NAME, resolvePreset } from '@zz-agent/core/preset'
 import type { AgentPreset } from '@zz-agent/core/preset'
 import type { ChatSource, ToolOutcome } from './tui/chat.ts'
 import { createReadFileTool } from './tools/read-file.ts'
+import { createMemorySaveTool } from './tools/memory-save.ts'
 import { CliToolExecutor } from './agent/executor.ts'
 import { withCliPresentation } from './tui/tool-executor.ts'
 
@@ -142,7 +143,10 @@ export function createTools(
   extraTools: readonly ToolDefinition[] = [],
 ): Map<string, ToolDefinition> {
   const available = new Map<string, ToolDefinition>()
-  const tools: ToolDefinition[] = [withCliPresentation(createReadFileTool())]
+  const tools: ToolDefinition[] = [
+    withCliPresentation(createReadFileTool()),
+    withCliPresentation(createMemorySaveTool()),
+  ]
   if (web !== undefined) {
     // Local presentation keeps the status line's wording here; tool-web keeps
     // owning the model contract.

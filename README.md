@@ -57,7 +57,8 @@ zz-agent -p "看看 [截图](file:///home/me/shot.png) 里的报错"
 界面内命令：`/help` 说明 · `/clear` 清空 · `/copy [n|all]` 把回答复制出去（OSC 52 写剪贴板，
 同时存一份 txt）· `/attach <路径...>` 暂存本地文件 · `/attachments [rm n|clear]` 管理暂存 ·
 `/mouse` 开关鼠标上报（关掉后可用终端原生拖选复制）· `/sessions` 列出
-历史会话 · `/resume 序号` 打开某段历史继续聊 · `/fetch <url>` 直接抓一个页面 · `/exit` 退出。
+历史会话 · `/resume 序号` 打开某段历史继续聊 · `/memory [list|rm <id>|clear]` 查看或删除长期记忆 ·
+`/fetch <url>` 直接抓一个页面 · `/exit` 退出。
 聊天记录里可以直接左键拖选：高亮后按 Ctrl+C 复制（同样走 OSC 52 并存 txt）；
 拖到上下边界会自动滚动，按住拖选时滚轮也能继续扩大选区，Esc 先取消选区。
 右键不接管复制，避免和终端自己的右键菜单/粘贴冲突；外框宽度跟随终端，不再固定 118 列。
@@ -66,8 +67,13 @@ zz-agent -p "看看 [截图](file:///home/me/shot.png) 里的报错"
 Ctrl+W / Ctrl+K / Ctrl+U 删除、Ctrl+←/→ 按词移动、Shift+←/→/Home/End 扩选；
 有草稿选区时 Ctrl+C 复制、Ctrl+X 剪切，Esc 先取消选区。
 回答末尾的来源列表默认折叠成一行摘要，按 Ctrl+O 展开或收起（`/copy` 始终带完整链接）。
-每轮对话结束后自动存到 `~/.zz-agent/sessions/<id>.json`；`ZZ_AGENT_HOME` 或启动参数
+每轮对话结束后自动存到 `~/.zz-agent/sessions/<id>.json`；会话同时保存结构化 `history`（含工具调用与结果），`/resume` 后模型看到的是完整对话而不是只剩文本。`ZZ_AGENT_HOME` 或启动参数
 `--home <dir>` 可改存放位置（`/copy` 的 txt 也在同一目录下）。
+
+长期记忆默认开启：用户明确要求记住或陈述长期偏好/事实时，模型可调用 `memory_save`，条目存到
+`$ZZ_AGENT_HOME/memory/v1/memories.json`（本机、0600），下一轮自动按词法相关性召回进 system prompt。
+`/memory` 查看、`/memory rm <id>` 删除、`/memory clear` 清空，删除后下一轮不再召回；密码、Cookie、API key、令牌、私钥等敏感信息在写入前直接拒绝，不回显内容。
+上下文按字符预算压缩：超过 `ZZ_AGENT_CONTEXT_CHARS`（默认 60000）时，较早的完整用户轮次压成一条确定性摘要，绝不拆开 assistant 的 tool_call 与对应 tool_result；单条工具结果超过 `ZZ_AGENT_TOOL_RESULT_CHARS`（默认 8000）时存为只读附件句柄，模型需要时再用 `read_file` 读取。
 
 界面直接通过 OpenAI 兼容适配器连接 DeepSeek；没有凭据时回退到模拟源。CLI 启动时
 装配一个真实的 Cordis 上下文：`ctx.web` 挂上 `web/search/fallback` 降级链

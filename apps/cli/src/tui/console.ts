@@ -9,7 +9,7 @@
  */
 
 import type { Block } from './render.ts'
-import type { PresetSwitch } from './chat.ts'
+import type { ChatMessage, PresetSwitch } from './chat.ts'
 import { deliverCopy } from './clipboard.ts'
 import { isSourceNoticeText } from './citations.ts'
 import { listPresets } from '@zz-agent/core/preset'
@@ -22,6 +22,8 @@ export interface RestoredSession {
   startedAt: string
   agentPreset?: string
   events?: readonly SessionEventRecord[]
+  /** Structured transcript stored with the session, when it has one. */
+  history?: readonly ChatMessage[]
 }
 
 /** What a console command may do to the view. */
@@ -100,6 +102,7 @@ export async function runConsoleCommand(
         startedAt: record.startedAt,
         ...(record.agentPreset === undefined ? {} : { agentPreset: record.agentPreset }),
         ...(record.events === undefined ? {} : { events: record.events }),
+        ...(record.history === undefined ? {} : { history: record.history }),
       })
       host.setScroll(0)
       host.render()

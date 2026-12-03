@@ -13,7 +13,7 @@ import z from 'schemastery'
 import { LlmAdapter, ToolCallId } from '@zz-agent/core/llm'
 import type { ContentBlock, GenerateOptions, StreamChunk, TokenUsage } from '@zz-agent/core/llm'
 import type { ImageMediaType } from '@zz-agent/core/attachment'
-import { ConfigSchema as makeConfigSchema, apply as register, textOf } from './shared.ts'
+import { ConfigSchema as makeConfigSchema, apply as register, textOf, validateSequence } from './shared.ts'
 import type { Config as BaseConfig, ReadImageAttachment } from './shared.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
@@ -131,6 +131,8 @@ export class AnthropicAdapter extends LlmAdapter {
     if (apiKey === undefined || apiKey === '') {
       throw new Error(`missing credential: $${this.config.apiKeyEnv} is not set`)
     }
+
+    validateSequence(options.messages, 'anthropic')
 
     const endpoint = `${this.config.baseURL.replace(/\/+$/, '')}/messages`
     const body: Record<string, unknown> = {

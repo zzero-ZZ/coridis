@@ -131,7 +131,7 @@ test('built-ins switch tools immediately and keep one source', async (t) => {
   const source = await createLlmChatSource({ web, apiKeyEnv: KEY_ENV, model: 'test-model' })
 
   assert.equal(source.preset, 'default')
-  assert.deepEqual(source.tools, ['web_search', 'web_fetch', 'read_file'])
+  assert.deepEqual(source.tools, ['web_search', 'web_fetch', 'read_file', 'memory_save'])
 
   const chat = await source.setPreset('chat')
   assert.deepEqual(chat, { name: 'chat', tools: [] })
@@ -139,7 +139,7 @@ test('built-ins switch tools immediately and keep one source', async (t) => {
   assert.deepEqual(source.tools, [])
 
   const back = await source.setPreset('default')
-  assert.deepEqual(back.tools, ['web_search', 'web_fetch', 'read_file'])
+  assert.deepEqual(back.tools, ['web_search', 'web_fetch', 'read_file', 'memory_save'])
 })
 
 test('an unknown preset falls back to default and says why', async (t) => {
@@ -149,7 +149,7 @@ test('an unknown preset falls back to default and says why', async (t) => {
 
   const applied = await source.setPreset('does-not-exist')
   assert.equal(applied.name, 'default')
-  assert.deepEqual(applied.tools, ['web_search', 'web_fetch', 'read_file'])
+  assert.deepEqual(applied.tools, ['web_search', 'web_fetch', 'read_file', 'memory_save'])
   assert.match(applied.problem ?? '', /未找到预设 does-not-exist/)
 })
 
@@ -258,6 +258,7 @@ test('/resume hands the recorded preset and events to the view', async () => {
     ],
     agentPreset: 'chat',
     events: [{ type: 'agent-preset/selected', preset: 'chat', at: '2026-01-01T00:00:30.000Z' }],
+    history: [{ role: 'user', content: '你好' }, { role: 'assistant', content: '在。' }],
   })
 
   let restored: RestoredSession | undefined
@@ -271,6 +272,7 @@ test('/resume hands the recorded preset and events to the view', async () => {
   const notice = await runConsoleCommand('/resume 1', host)
   assert.equal(restored?.agentPreset, 'chat')
   assert.deepEqual(restored?.events?.map(event => event.type), ['agent-preset/selected'])
+  assert.deepEqual(restored?.history, [{ role: 'user', content: '你好' }, { role: 'assistant', content: '在。' }])
   assert.match(notice ?? '', /已打开/)
   assert.equal(rendered, 1)
 })

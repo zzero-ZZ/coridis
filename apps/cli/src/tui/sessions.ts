@@ -10,6 +10,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { readJson } from '@zz-agent/util'
 import type { Block } from './render.ts'
+import type { ChatMessage } from '../agent/types.ts'
 
 /** One durable view event, replayed by `/resume`. */
 export interface SessionEventRecord {
@@ -27,6 +28,8 @@ export interface SessionRecord {
   updatedAt: string
   turns: number
   blocks: Block[]
+  /** Structured model history; absent on sessions saved before this field. */
+  history?: ChatMessage[]
   /** Preset active when the snapshot was written; absent on older files. */
   agentPreset?: string
   /** Selection history, so a reopened session rebuilds the same composition. */
@@ -69,6 +72,26 @@ export function sessionTitle(blocks: readonly Block[]): string {
     }
   }
   return '（空会话）'
+}
+
+/**
+ * Rebuild text history from display blocks for a session saved before the
+ * structured transcript existed. Assistant blocks before the first user block
+ * are the launch welcome, not conversation, so they are skipped; otherwise an
+ * Anthropic request would start with an assistant turn.
+ */
+export function historyFromBlocks(blocks: readonly Block[]): ChatMessage[] {
+  const messages: ChatMessage[] = []
+  let sawUser = false
+  for (const block of blocks) {
+    if (block.kind === 'user') {
+      sawUser = true
+      messages.push({ role: 'user', content: block.text })
+    } else if (block.kind === 'assistant' && sawUser && block.text !== '') {
+      messages.push({ role: 'assistant', content: block.text })
+    }
+  }
+  return messages
 }
 
 /** Write a snapshot, replacing the previous one for the same id. */

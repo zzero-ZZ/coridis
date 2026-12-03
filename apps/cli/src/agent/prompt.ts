@@ -38,6 +38,8 @@ export function systemPrompt(
     '新闻、热点和争议性信息优先找独立来源交叉核对；页面没有发布日期时明确说“未标注日期”，不要猜。',
     '来源冲突、关键事实缺失或多个说法并存时，优先原发/权威来源并交叉核对；拿不到就如实说明。',
     '不要把问题拆成单个汉字或“最近/什么”这类泛词去搜。',
+    '用户明确要求记住、或陈述长期偏好/身份信息时，可以用 memory_save 保存一条简短记忆；'
+    + '不要保存密码、Cookie、API key、令牌等敏感信息。',
   ]
   if (preset.persona.trim() !== '') lines.push(preset.persona.trim())
   // This overrides any persona instruction to quote full URLs. A URL the model

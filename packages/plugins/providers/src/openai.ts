@@ -10,7 +10,7 @@
 import type { Context } from 'cordis'
 import { LlmAdapter, ToolCallId } from '@zz-agent/core/llm'
 import type { ContentBlock, GenerateOptions, StreamChunk } from '@zz-agent/core/llm'
-import { ConfigSchema as makeConfigSchema, apply as register, textOf } from './shared.ts'
+import { ConfigSchema as makeConfigSchema, apply as register, textOf, validateSequence } from './shared.ts'
 import type { Config, ReadImageAttachment } from './shared.ts'
 
 export type { Config }
@@ -285,6 +285,7 @@ export class OpenAiCompatibleAdapter extends LlmAdapter {
 
   /** Map neutral messages onto the wire format both OpenAI and DeepSeek accept. */
   private async project(options: GenerateOptions): Promise<WireMessage[]> {
+    validateSequence(options.messages, 'openai')
     const wire: WireMessage[] = []
     if (options.system !== undefined && options.system !== '') {
       wire.push({ role: 'system', content: options.system })

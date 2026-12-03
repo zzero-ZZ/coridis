@@ -86,8 +86,15 @@ export interface AgentTurnOptions {
   policy?: TurnPolicy
   /** Hard cap on model/tool rounds in one user turn. */
   maxRounds?: number
+  /** Character budget for the durable transcript; older turns are summarized. */
+  contextChars?: number
   /** Resolve user text into content blocks (attachments, images). */
   userContent?: (text: string) => Promise<readonly ContentBlock[]>
+  /**
+   * Last chance to transform the transcript before it is emitted and persisted
+   * (for example, archiving oversized tool results as attachment handles).
+   */
+  finalizeHistory?: (messages: readonly ChatMessage[]) => Promise<readonly ChatMessage[]>
   signal: AbortSignal
 }
 

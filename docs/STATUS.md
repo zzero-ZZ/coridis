@@ -38,6 +38,7 @@
 - TUI 文本选择与复制：聊天记录里左键拖选（`?1002` 按键事件 + `?1006` SGR，X10 回退仍兼容），选区按内容行/显示列保存并反色高亮；Ctrl+C 复制选区（OSC 52，同时存一份 txt 到 `ZZ_AGENT_HOME/copy/`），右键不接管、避免和终端右键菜单/粘贴冲突，选区为空时 Ctrl+C 才退回中止/退出。拖到聊天框上下边界会自动逐行滚动，按住拖选时滚轮也把焦点扩到新露出的边缘；长对话因此能选到视口外的内容。窗口 resize 会清空选区（行/列坐标随重排失效）、把 scroll 夹回有效范围并整屏重绘。外框尺寸直接跟随终端（每侧留 1 列，不再固定 118 列上限）；顶栏宽度不足时按「新话题 → 时钟」的顺序收起，命中区与绘制共用同一套 `headerModel`，不会让收起的标签仍可点击。终端自身的隐藏光标每帧停在输入框光标处（`caretPosition`，按显示列计算），中文/日文 IME 的预编辑和候选窗因此贴着正在输入的位置，而不是上一次重绘结束的右下角。顶栏的「融合 关 / 融合 开」按钮（或 `Ctrl+F`）在顺序降级与并行融合之间切换，只影响后续搜索；不重建工具栈、不丢对话。
 - 输入框编辑：Ctrl+Z 撤销、Ctrl+Y（或 Ctrl+Shift+Z）重做，连续输入/退格在 700ms 内合成一步，最多保留 100 步；Ctrl+A 全选草稿，草稿为空时全选对话；Ctrl+W / Ctrl+K / Ctrl+U 分别删除前一个词 / 到行尾 / 到行首，Ctrl+←/→（或 Alt+←/→）按词移动，Shift+←/→/Home/End 扩展草稿选区；有草稿选区时 Ctrl+C 复制、Ctrl+X 剪切，Esc 先清除草稿选区。
 - 工具循环（2026-12-03）：循环、策略、提示词与执行器已移到 `apps/cli/src/agent/`；web 预算/去重/focus 在 `web-policy.ts`，TUI 只做事件翻译。工具经 scoped registry 执行，没有 web 栈时 `read_file` 仍可用。最多 8 轮工具调用，耗尽后追加一次不带工具的收尾请求；`isConcurrencySafe` 的工具相邻批次可并发。
+- 上下文与记忆（2026-12-03）：会话文件新增结构化 `history`（user / assistant + tool_calls / tool 结果），旧文件仍从 `blocks` 重建并过滤启动欢迎语；TUI 每轮以 loop 发出的快照为准，`/resume`、`/new` 会重置跨轮 URL 去重集。超过 `ZZ_AGENT_CONTEXT_CHARS`（默认 60000）时按完整用户轮次压缩，旧轮次变成首条确定性 system 摘要，当前轮的工具对永不拆开；单条工具结果超过 `ZZ_AGENT_TOOL_RESULT_CHARS`（默认 8000）时存为只读附件句柄，下一轮可用 `read_file` 回读。`@zz-agent/providers` 在投影前校验两种协议的消息序列：重复/孤儿/缺失/乱序 tool_result 与 Anthropic 非 user 首轮都显式报错。长期记忆存 `$ZZ_AGENT_HOME/memory/v1/memories.json`（本机、0600），`memory_save` 工具（`default` / `news` 预设）保存偏好/事实，下一轮按词法相关性自动召回；`/memory` 查看、`/memory rm <id>` 删除、`/memory clear` 清空；Cookie、API key、密码、令牌、私钥及当前敏感环境变量值在写入前拒绝。离线用例见 `tests/cli-history.spec.ts`、`tests/llm-sequence.spec.ts`、`tests/cli-artifacts.spec.ts`、`tests/cli-memory.spec.ts`。
 - 会话：每轮自动存到 `~/.zz-agent/sessions/<id>.json`，支持 `/sessions`、`/resume`、`/copy`、`/fetch`、`/clear`、`/help`、`/mouse`、`/exit`；`ZZ_AGENT_HOME` / `--home` 可改目录。保留上限从 40 提到 200（`KEPT`）。
 - 会话入口：聊天界面顶部常驻 header bar（`⏱ 会话(N)` · preset · 当前时间）；点击标签或按 Ctrl+G 打开选择器，列表按「标题 + 相对时间」显示（刚刚 / N 小时前 / N 天前 / M月D日），每页 10 条、显示当前页/总页数；↑↓ 或 j/k 移动、Enter 打开、Esc/q 收起、PgUp/PgDn 翻页；选择器内点击某行直接打开、滚轮移动选中行、点击 header 收起。打开会话复用现有 `setTranscript` 路径，`/resume` 与 `/sessions` 序号用法不变。
 - 删除会话：选择器里按 `d`（或 Delete）先「上膛」——该行变红并显示 `✕`，底栏提示「再按 d 删除「标题」」，再按一次 `d` 或点击该行才真正删除文件；其它按键先取消上膛（Esc/q 只取消、不关闭选择器）。删的是当前打开的会话时，同时执行 `/new` 开新话题，避免下一轮把同一段对话又写回刚删的 id。`deleteSession()` 只接受安全 id，文件不存在视为已删除。
@@ -45,9 +46,9 @@
 - 启动卡重做：外框、`ZZ-AGENT` 字标、`◆ Concise Guide` 副标题与 `PROFILE` / `MODEL` 状态栏保持不变，中间区域的 Available Tools / Available Skills 两栏连同 GETTING_STARTED 一并删除，换成满铺的 LV 风格 Monogram 点阵（`✦✧❖◆◇✤` 六种纹样、四格一拍、只用 whisper/faint/muted/brown/gold/goldLight 六种品牌色）。字标加了扫光：高光带从左向右走过（`SWEEP_INTERVAL_MS` = 100ms，28 步约 2.8s），走完后停留 8 步（0.8s）再重来；静止期间四行字标与上一帧逐字节相同，diff 绘制不写任何字节，所以一帧只重绘 4 行。计时器只在 splash 屏推进，进入聊天后自动空转。
 - 预设：内置 `default` / `news` / `chat`，每个预设绑定人格、工具白名单与搜索顺序；`/preset` 切换只重建工具组合，不丢对话；`$ZZ_AGENT_HOME/presets/<name>.yml` 可覆盖或新增。
 - 双协议模型接入：`llm-openai` 与 `llm-anthropic` 合并为 `@zz-agent/providers`（子路径 `/openai` 与 `/anthropic`），按 Messages 协议（`/v1/messages` SSE）流式解析 `tool_use`，把 `input_json_delta` 拼回参数、按索引发 `block-start` / `tool-call-delta` / `block-end`，并负责把中性历史投影回线上格式（`system` 提升到顶层、连续的 tool 结果合并成一个 user 轮、`is_error` 透传）。`ZZ_AGENT_LLM_PROTOCOL=anthropic` 时 CLI 走这条路由，默认仍是 OpenAI 兼容口；两条路由共用同一个 `ChatSource` 工具循环。离线用例见 `tests/llm-anthropic.spec.ts`。
-- TUI 工具循环已接入 core `ToolExecutor`；`news` 人格要求当天时效、两个不同域名正文交叉验证，`default` 允许 4～6 组关键词重试。
+- TUI 工具循环已接入 core `ToolExecutor`；`news` 人格要求当天时效与独立来源交叉验证，`default` 允许社区/百科来源，两者都由模型按证据缺口决定查询，代码只保留搜索预算与去重。
 - 修复 TUI 鼠标输入：点击/拖拽报文也标记为已消费，不再漏进输入框；未完成的鼠标报文残片会跨 chunk 缓冲，只有滚轮改变 `scroll` 并触发重绘。除 SGR（`?1006`）外也识别终端回退的 X10 报文（`ESC [ M` + 3 字节）——不支持 `?1006` 的终端会把点击/滚轮字节漏进输入框显示成乱码。离线用例见 `tests/cli-mouse.spec.ts`。
-- 修复 `default` 预设只发一个词不搜索：单词/短语强制先搜，一次 `web_search` 严格发两条查询（网络义查询放第一位，避免被字面义结果挤掉），回答分字面/网络两层，无证据不得断言“没有梗”或自行联想；`news` 人格未改。
+- `default` 预设对单词/短语同时考虑字面义与网络流行义，回答分层；只有搜索证据里确实没有线索时才说“未见广泛使用的网络义”，不得凭联想编造。查询条数与顺序由模型决定，提示词不写死。
 - 引用来源防伪（2026-11-30）：系统提示词在 persona 之后追加硬约束——引用只写来源标题和站点名，不要手写 URL。本轮 `web_search` 返回的 URL 与 `web_fetch` 读取成功（2xx 且无异常提示）的 URL 进入引用账本，按 `canonicalUrl` 去重（`www.`、尾斜杠、http/https 视为同一来源）；回答结束后终端追加「来源（本轮工具实际返回）」列表，`-p` 模式同样输出到 stdout。答案里出现账本之外的 URL 时，TUI 以红色「未核对链接」提示，`-p` 模式写到 stderr；`/copy` 会带上最近一条回答的来源列表，不再因为模型不写 URL 而丢链接。账本与 URL 提取在 `apps/cli/src/tui/citations.ts`，离线用例见 `tests/citation-guard.spec.ts`；端到端用例在 `tests/cli-tool-loop.spec.ts` 覆盖 `sources` 事件与伪造链接告警。TUI 里来源列表默认折叠成一行摘要（「来源（本轮工具实际返回） · N 条 · Ctrl+O 展开」），Ctrl+O 全局展开/收起；折叠只影响绘制，块文本与 `/copy` 保持完整，`-p` 模式仍直接输出完整列表。
 
 ### 多模态附件
@@ -63,7 +64,7 @@
 - `docs/tui-style.md` 与 TUI 截图；`AGENTS.md` 记录协作、风格与测试约定。
 - `docs/benchmark.md`：现场评测的 `--json` 字段、批量跑题脚本、后端日志解读，以及按答案 / token / 耗时 / 来源四项汇总的方法。
 - `docs/multimodal.md`：本地附件用法、上游对齐的 `ctx.attachments` 架构与存储布局、图片归一化 / 文件句柄与 `read_file`、限制和 P1～P4 路线图。
-- 离线测试覆盖 fetch / auth / 搜索链 / 搜索融合 / 搜索站点围栏 / 搜索相关性闸 / 引用账本 / DeepSeek 与 Serper 映射 / Tavily 映射 / CLI 工具循环 / 重复抓取与空转停止 / 本地附件 / 附件暂存命令 / 预设 / CLI 鼠标 / CLI 选区复制 / CLI 输入框编辑 / CLI 宽窄终端布局 / CLI 会话选择器 / Cordis 组合 / LLM 工具调用 / 发布日期与段落选取 / 一次性参数；live 测试单独保留。`pnpm test` 用通配 `tests/*.spec.ts`，共 28 个文件、186 项（含 tencent-sports）。
+- 离线测试覆盖 fetch / auth / 搜索链 / 搜索融合 / 搜索站点围栏 / 搜索相关性闸 / 引用账本 / DeepSeek 与 Serper 映射 / Tavily 映射 / CLI 工具循环 / 重复抓取与空转停止 / 本地附件 / 附件暂存命令 / 预设 / CLI 鼠标 / CLI 选区复制 / CLI 输入框编辑 / CLI 宽窄终端布局 / CLI 会话选择器 / Cordis 组合 / LLM 工具调用 / 发布日期与段落选取 / 一次性参数；live 测试单独保留。`pnpm test` 用通配 `tests/*.spec.ts`，共 32 个文件、208 项（含 tencent-sports）。
 - 会话选择器与顶栏的离线用例在 `tests/cli-picker.spec.ts`（header 命中、点击展开、点击第 3 行打开第 3 个会话、Esc 不改动、相对时间四段、短列表不翻页、滚轮移动选中、恢复后同 id 续写、两个顶栏标签命中区间互不重叠、窄宽度收起新话题且不溢出、点击「＋新话题」换新 id 且保留 preset、新旧会话分别落盘、`d` 两次删除、其它键取消上膛、删除当前会话开新话题、点击上膛行确认删除），需显式运行。
 - 选区与剪贴板的离线用例在 `tests/cli-selection.spec.ts`（反向拖选归一化、宽字符不切半、跨行文本与行尾填充、反色高亮跨 SGR 重置、真实 `Tui` 左键拖选 + Ctrl+C、右键不复制也不清选区、单击不残留选区、Esc 清空、拖出上边界与拖选中滚轮扩到隐藏历史）；鼠标编码在 `tests/cli-mouse.spec.ts`；输入框编辑的用例在 `tests/cli-composer.spec.ts`（显示列选区、按词边界、连续输入合并为一步撤销、重做、Ctrl+A 全选草稿/空草稿全选对话、Ctrl+C 复制草稿、Ctrl+X 剪切并可撤销、Shift 扩选、Ctrl+W/K/U、粘贴作为一步撤销）；启动卡 / 聊天 / 选择器在 20～40 列窄终端下不溢出、在 140/200 列宽终端下铺满（每侧 1 列边距）、隐藏光标停在输入框 caret（含中文宽字符与长输入滚动）的用例在 `tests/cli-render.spec.ts`。
 
@@ -76,14 +77,14 @@
 2. **接回 vendored agent / agent-loop**——`src/core/agent{,loop}` 的代码在 tsx 下引用 `FiberState` const enum，加载即 `SyntaxError`，所以上游主循环未启用、CLI 自带循环；接回后把 CLI 的 8 轮工具循环迁过去，并接上 `@zz-agent/core/session` 持久化，CLI 只保留界面与交互。
 3. **Web 能力 P1 / P2**——P1：`web-fetch-deepseek` 与 fetch chain、把原问题作为 `intent` 透传；P2：同 query 短期缓存、按 `rerank_score` 过滤、`authority` 参与排序。
 4. **PRD 验收回归**——按验收标准跑一次多源事件时间线：至少两个独立来源、每节点真实 URL、抓取失败换源、旧闻与“未获取到”如实标注，并记录结果。
-5. **测试补强**——`pnpm test` 改为通配 `tests/*.spec.ts`，共 28 个文件（186 项），`tencent-sports.spec.ts` 已纳入；需要真实网络与 `TAVILY_API_KEY` 的 `web-search-live.spec.ts` 移到 `tests/live/`，由 `pnpm run test:live` 单独跑。
+5. **测试补强**——`pnpm test` 改为通配 `tests/*.spec.ts`，共 32 个文件（208 项），`tencent-sports.spec.ts` 已纳入；需要真实网络与 `TAVILY_API_KEY` 的 `web-search-live.spec.ts` 移到 `tests/live/`，由 `pnpm run test:live` 单独跑。
 6. **多模态 P2～P4**——P2 剩余：PDF / Word / Markdown 文本抽取（`/attach` 暂存与 `/attachments` 列表/删除已完成；上游 office kit 的原生引擎体积过大，暂不引入）；P3：按模型能力选择原生图片或文本占位、接入上游 route-specific `readImageRequest` 图片变体、图片预算与旧图淘汰；P4：附件 GC、总容量上限、项目级 `.zz-agent/uploads`。详见 `docs/multimodal.md`。
 
 ## 已知坑
 
 - **不要改 `src/core/**`**：这是 vendored 上游核心，类型检查会覆盖它；改动应落在 `packages/**`、`apps/**`、`tests/**`。消费者也不能 import 具体提供者，只能依赖接缝。
 - **核心接缝收在一个包里**：消费者用 `@zz-agent/core/{llm,session,system-prompt,tools,preset,scope}`，模型适配器用 `@zz-agent/providers/{openai,anthropic}`。package.json 的 dependencies 只能写包名（`@zz-agent/core`、`@zz-agent/providers`），不能写子路径——pnpm 会把 `@zz-agent/core/llm` 当成非法依赖名拒绝安装。
-- **测试靠通配发现、live 单独跑**：`pnpm test` 跑 `tests/*.spec.ts`（当前 28 个文件、186 项，含需要真实网络的 `tencent-sports.spec.ts`）；`tests/live/web-search-live.spec.ts` 需要真实网络与 `TAVILY_API_KEY`，用 `pnpm run test:live` 单独执行。
+- **测试靠通配发现、live 单独跑**：`pnpm test` 跑 `tests/*.spec.ts`（当前 32 个文件、208 项，含需要真实网络的 `tencent-sports.spec.ts`）；`tests/live/web-search-live.spec.ts` 需要真实网络与 `TAVILY_API_KEY`，用 `pnpm run test:live` 单独执行。
 - **网络可达性不是程序错误**：ESPN 返回 202 空壳、AP 403、BBC / Reuters / Guardian 超时、懂球帝 567、微博热搜正文由 JS 渲染；遇到这些应换源，不要反复重试同一站点。腾讯对非浏览器 UA 返回 501，抓取时需带浏览器 UA。
 - **搜索默认是顺序降级，融合是 opt-in**：每次 `web_search` 默认按 preset 的 `searchOrder` 依次尝试后端（默认 DeepSeek → Tavily → Serper → Google → Bing），首个「非空且相关」批次胜出、不再查询后续后端，耗时等于第一个成功者。非空但不含任何查询词（离题）的后端会被 `off-topic … trying next` 跳过继续换下一家——这正是「问网络热梗答得不着边」的修复：不能因为 bing 返回了非空页面就短路，后面的 keyed 后端必须有机会出场；全部后端都离题时才返回命中词最多的 best-effort。日志里 `tavily failed … trying next` 只是该后端这次没答，链会自动换下一家；要换首选就调 preset 的 `searchOrder`。设 `ZZ_AGENT_SEARCH_MODE=fusion`（或 chain 配置 `mode: fusion`）改为并行融合：所有可用后端同时召回，canonical URL 合并后按 RRF + 共识 + 相关性排序，单后端 5s / 整体 6s 超时，失败只丢一票；日志前缀是 `[web-search-fusion]`，结果带 `searchId` / `attempts[]`。开融合后一次搜索会真的打 2～5 家后端，费用随之上升；实测同一批两条查询 fallback 约 1.0s、fusion 约 3.5～5s（Tavily 偶发 5s 超时），融合是用延迟换来源多样性。
 - **站点围栏只约束模型工具，且不保证站点可抓**：`ZZ_AGENT_SEARCH_SITES=taobao.com,jd.com` 时，`web_search` 的查询会追加 `site:` 且结果按 host 后缀过滤（`item.taobao.com` 算 `taobao.com`，`evil-taobao.com` 不算），`web_fetch` 拒绝站外 URL；手动 `/fetch` 仍可读任意 URL。全部后端都只有站外结果时抛 `WEB_SEARCH_SCOPE_EMPTY`，而不是把站外结果混进来。围栏只决定「去哪搜/读」，不解决淘宝、京东的登录墙与 JS 渲染：抓不到价格时应如实说明，不要为了凑答案换到站外来源。
@@ -94,5 +95,5 @@
 - **本地附件只认显式引用**：`@path`、`file://` 和 Markdown 本地链接才会被带走，裸路径不猜；`@scope/pkg` 这类不存在的写法原样保留。图片归一化后以原生图片块发送，要求当前模型支持视觉；纯文本端点会拒绝带图请求。文件按内容哈希存到 `$ZZ_AGENT_HOME/attachments/v1`（`objects/` 图片、`file-objects/` 文件、`files/<2>/<sha>/<name>` 只读别名），目前没有自动 GC。模型拿到的句柄只在 `files/` 根内可读，`read_file` 会拒绝越界路径并校验 sha256 / 字节数。
 - **上游 agent / agent-loop 未启用，CLI 自带循环**：vendored 主循环因 `FiberState` const enum 问题未接线（接口包已删），CLI 的通用循环住在 `apps/cli/src/agent/`，上限 8 轮后强制收尾，别误以为换 profile 就会走上游主循环。
 - **profile patch 是整块替换**：按 `id` 替换整个 `config`，不做深合并；patch 只读两层：bundles → `~/.zz-agent/cordis.patch.yml`。`profiles/<name>/cordis.patch.yml`、profile 包声明的 `patch` 和 `--patch <file>` 现在会让启动报错；patch 文件只支持 `${ZZ_AGENT_HOME}` / `${CWD}` 两个占位符。
-- **本地状态都在 home 目录**：会话、拷贝文本、预设、Cookie 分别在 `~/.zz-agent/`（或 `ZZ_AGENT_HOME` / `--home`）下；`output/`、`.zz-agent/`、`.env` 均已 gitignore，注意不要提交凭据或会话内容。
+- **本地状态都在 home 目录**：会话、长期记忆、拷贝文本、预设、Cookie 分别在 `~/.zz-agent/`（或 `ZZ_AGENT_HOME` / `--home`）下；`output/`、`.zz-agent/`、`.env` 均已 gitignore，注意不要提交凭据或会话内容。
 - **ESM + NodeNext**：相对导入必须带 `.ts` 扩展名，类型导入用 `import type`；严格模式含 `exactOptionalPropertyTypes`，可选属性不要随手传 `undefined`。

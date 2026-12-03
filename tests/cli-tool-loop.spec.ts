@@ -336,7 +336,7 @@ test('the loop searches, fetches a source, and streams the cited answer', async 
     model: 'test-model',
     web: web.ctx,
   })
-  assert.deepEqual(source.tools, ['web_search', 'web_fetch', 'read_file'])
+  assert.deepEqual(source.tools, ['web_search', 'web_fetch', 'read_file', 'memory_save'])
 
   const events = await collect(source, 'Cordis 最近有什么更新？')
   assert.deepEqual(events, [
@@ -356,7 +356,7 @@ test('the loop searches, fetches a source, and streams the cited answer', async 
 
   assert.equal(server.bodies.length, 3)
   const first = server.bodies[0] as { tools?: { function?: { name?: string } }[] }
-  assert.deepEqual(first.tools?.map(tool => tool.function?.name), ['web_search', 'web_fetch', 'read_file'])
+  assert.deepEqual(first.tools?.map(tool => tool.function?.name), ['web_search', 'web_fetch', 'read_file', 'memory_save'])
 
   // After the first round the transcript must carry the rendered search result.
   const second = server.bodies[1] as { messages?: unknown[] }
@@ -448,7 +448,7 @@ test('a local text file reaches the provider as a read-only handle', async (t) =
   assert.ok(raw.includes('note.txt'), raw)
   assert.ok(raw.includes('/attachments/v1/files/'), raw)
   assert.ok(!raw.includes('第一行'), raw)
-  assert.deepEqual(first.tools?.map(tool => tool.function?.name), ['web_search', 'web_fetch', 'read_file'])
+  assert.deepEqual(first.tools?.map(tool => tool.function?.name), ['web_search', 'web_fetch', 'read_file', 'memory_save'])
 })
 
 test('the model can call read_file on a saved attachment', async (t) => {
@@ -873,7 +873,7 @@ test('without a search credential the source advertises no web tools', async (t)
   })
   // Without a search key the web stack stays unmounted, but the local
   // attachment reader is always available to the default preset.
-  assert.deepEqual(source.tools, ['read_file'])
+  assert.deepEqual(source.tools, ['read_file', 'memory_save'])
 
   const events = await collect(source, '你好')
   assert.deepEqual(events, [
@@ -881,7 +881,7 @@ test('without a search credential the source advertises no web tools', async (t)
     { type: 'done' },
   ])
   const first = server.bodies[0] as { tools?: { function?: { name?: string } }[] }
-  assert.deepEqual(first.tools?.map(tool => tool.function?.name), ['read_file'])
+  assert.deepEqual(first.tools?.map(tool => tool.function?.name), ['read_file', 'memory_save'])
 })
 
 for (const key of SEARCH_KEY_ENVS) {
@@ -893,7 +893,7 @@ for (const key of SEARCH_KEY_ENVS) {
     t.after(() => restoreEnvMap(saved))
 
     const source = await createLlmChatSource({ apiKeyEnv: KEY_ENV, model: 'test-model' })
-    assert.deepEqual(source.tools, ['web_search', 'web_fetch', 'read_file'])
+    assert.deepEqual(source.tools, ['web_search', 'web_fetch', 'read_file', 'memory_save'])
   })
 }
 
@@ -904,7 +904,7 @@ test('a chat key alone does not mount the web tools', async (t) => {
   t.after(() => restoreEnvMap(saved))
 
   const source = await createLlmChatSource({ apiKeyEnv: KEY_ENV, model: 'test-model' })
-  assert.deepEqual(source.tools, ['read_file'])
+  assert.deepEqual(source.tools, ['read_file', 'memory_save'])
 })
 
 test('web_search shows the site name so the model can judge authority', async (t) => {

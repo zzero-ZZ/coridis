@@ -81,7 +81,7 @@ const BUILT_IN: readonly AgentPreset[] = [
   {
     name: DEFAULT_PRESET_NAME,
     persona: DEFAULT_PERSONA,
-    tools: ['web_search', 'web_fetch', 'read_file'],
+    tools: ['web_search', 'web_fetch', 'read_file', 'memory_save'],
     // The order's single source of truth is the fallback ConfigSchema; a
     // preset may only override it. Same value here keeps the CLI profile on
     // the documented default: keyed indexes first, scrapers as the last resort.
@@ -90,7 +90,7 @@ const BUILT_IN: readonly AgentPreset[] = [
   {
     name: 'news',
     persona: NEWS_PERSONA,
-    tools: ['web_search', 'web_fetch', 'read_file'],
+    tools: ['web_search', 'web_fetch', 'read_file', 'memory_save'],
     // Same order as the default: DeepSeek honours after: for recency, Tavily
     // has a news index, and Serper takes a Google tbs window; only the
     // scrapers have no date filter, so they stay last.
