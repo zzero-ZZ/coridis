@@ -84,7 +84,7 @@ done < questions.txt
 
 ## 质量与成本的旋钮
 
-默认值偏“够用且省”：普通问题最多 8 次搜索、盘点/榜单类 12 次，单页只送 12k 字符。现场如果更看重召回而不是 token，可以在命令前加环境变量：
+默认值偏“够用且省”：单轮最多 8 次搜索，题型不再改变预算；单页只送 12k 字符。现场如果更看重召回而不是 token，可以在命令前加环境变量：
 
 ```bash
 ZZ_AGENT_MAX_SEARCH_CALLS=16 \
@@ -93,7 +93,7 @@ ZZ_AGENT_FETCH_PASSAGE_CHARS=24000 \
   -p "盘点最近一周的十个网络热梗" --json --search-mode fusion
 ```
 
-- `ZZ_AGENT_MAX_SEARCH_CALLS`：覆盖单轮搜索次数上限；`web_search` 一次可带 2～4 条查询，所以 8 次调用实际是 16～32 条查询。
+- `ZZ_AGENT_MAX_SEARCH_CALLS`：覆盖单轮搜索次数上限；`web_search` 一次最多带 4 条查询，提示词不再规定条数，由模型按证据缺口决定。
 - `ZZ_AGENT_FETCH_PASSAGE_CHARS`：覆盖单页送入模型的字符上限；调大能保留更多上下文，但 token 会线性上升。
 - 这两个旋钮只影响检索预算，不改工具契约和架构。
 
@@ -121,5 +121,5 @@ ZZ_AGENT_FETCH_PASSAGE_CHARS=24000 \
 
 1. 先跑一道通识题（不应调用工具）确认模型通路；再跑一道最新热梗题确认检索、日期和来源都出现。
 2. 热梗题优先 `fusion`；旧信息/定义题用 `fallback`，并在问题里写清年代，模型不会加 `freshness`。
-3. 看 `toolCalls`：超过 8 次的题通常要改问法或检查后端；`unverified` 非 0 说明模型在编链接。
+3. 看 `toolCalls`：接近 8 次上限的题通常要改问法或检查后端；`unverified` 非 0 说明模型在编链接。
 4. 截图时保留 `answer.json` 的字段和 stderr 的后端日志，四类指标能在一屏内讲清楚。

@@ -74,8 +74,8 @@ Ctrl+W / Ctrl+K / Ctrl+U 删除、Ctrl+←/→ 按词移动、Shift+←/→/Home
 （按 preset 的 `searchOrder` 依次尝试 DeepSeek → Tavily → Serper → Google → Bing，首个非空且与查询词相关的批次胜出，
 非空但离题的批次会记一行 `off-topic … trying next` 换下一家；全部离题时返回命中词最多的那批兜底）与
 `web/fetch/http`，模型按需调用 `web_search` / `web_fetch`。至少有一把搜索凭据时这两个工具才对模型可见；
-缺少哪家的 key 就自动跳过哪家，三家 keyed 后端都缺时靠 Bing / Google 抓取兜底。这条循环目前住在 CLI 里：
-最多 8 轮工具调用，耗尽后追加一次不带工具的收尾请求，保证用户拿到完整回答；
+缺少哪家的 key 就自动跳过哪家，三家 keyed 后端都缺时靠 Bing / Google 抓取兜底。通用循环在 `apps/cli/src/agent/`：
+模型自己决定搜什么、搜几次、读哪一页；搜索 8 次和工具 8 轮是硬护栏，耗尽后追加一次不带工具的收尾请求，保证用户拿到完整回答；
 Esc 可随时中止（signal 一路传到搜索与抓取），坏参数或提供者失败
 会作为工具错误回传给模型而不是中断对话。每次 `web_fetch` 的正文会写入
 `output/<当天日期>/<host>-<hash>.md`，并在同目录 `index.jsonl` 追加一行；
@@ -84,7 +84,7 @@ Esc 可随时中止（signal 一路传到搜索与抓取），坏参数或提供
 搜索支持时效窗口：模型在问“今天/最新/刚刚”时会带 `freshness`（`day` / `week` / `month` /
 `year`），DeepSeek 追加 `after:`、Tavily 换成 news 索引按天数过滤、Serper 带 `tbs` 时间窗；
 结果里带 `published_date` 时会在工具输出中显示日期，模型据此判断是否“旧闻新发”。插件组合仍只用于 `--dump-config`，
-vendored 上游的通用 agent / agent-loop 未启用，CLI 自带 8 轮工具循环。
+vendored 上游的通用 agent / agent-loop 未启用，CLI 自带通用工具循环（`apps/cli/src/agent/`）。
 
 ## 目录结构
 
