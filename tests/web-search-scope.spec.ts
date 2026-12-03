@@ -6,7 +6,10 @@
  */
 
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test, { after, before } from 'node:test'
 import { Context } from 'cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { ConfigSchema, createWebFetchTool, createWebSearchTool } from '@zz-agent/web/tools'
@@ -25,6 +28,16 @@ import { ChainSearchProvider } from '@zz-agent/web/search/fallback'
 import { FusionSearchProvider } from '@zz-agent/web/search/fusion'
 import { SEARCH_SITES_ENV, searchSites } from '../apps/cli/src/boot.ts'
 import { executeTool } from '../apps/cli/src/tui/chat.ts'
+
+let outputDir = ''
+before(async () => {
+  outputDir = await mkdtemp(join(tmpdir(), 'zz-agent-scope-'))
+  process.env.ZZ_AGENT_OUTPUT_DIR = outputDir
+})
+after(async () => {
+  delete process.env.ZZ_AGENT_OUTPUT_DIR
+  await rm(outputDir, { recursive: true, force: true })
+})
 
 const QUIET = (): void => {}
 

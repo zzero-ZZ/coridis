@@ -4,7 +4,10 @@
  */
 
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test, { after, before } from 'node:test'
 import { Context } from 'cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import WebRuntime from '@zz-agent/web'
@@ -17,6 +20,16 @@ import { createWebFetchTool } from '@zz-agent/web/tools'
 import type { Config as ToolWebConfig } from '@zz-agent/web/tools'
 import { extractPublishedAt, focusTerms, selectPassages } from '@zz-agent/web/text'
 import { executeTool } from '../apps/cli/src/tui/chat.ts'
+
+let outputDir = ''
+before(async () => {
+  outputDir = await mkdtemp(join(tmpdir(), 'zz-agent-passage-'))
+  process.env.ZZ_AGENT_OUTPUT_DIR = outputDir
+})
+after(async () => {
+  delete process.env.ZZ_AGENT_OUTPUT_DIR
+  await rm(outputDir, { recursive: true, force: true })
+})
 
 const TOOL_CONFIG: Required<ToolWebConfig> = {
   search: false,
