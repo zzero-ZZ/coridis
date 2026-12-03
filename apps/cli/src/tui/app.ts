@@ -1745,6 +1745,17 @@ export class Tui {
    * re-reads the store, so a deletion takes effect immediately.
    */
   private async memoryCommand(argument: string): Promise<void> {
+    try {
+      await this.memoryCommandBody(argument)
+    } catch (error) {
+      this.blocks.push({
+        kind: 'notice',
+        text: `记忆操作失败：${error instanceof Error ? error.message : String(error)}`,
+      })
+    }
+  }
+
+  private async memoryCommandBody(argument: string): Promise<void> {
     const [action = '', value = ''] = splitCommandArgs(argument)
     const verb = action.toLowerCase()
     if (verb === 'clear') {
