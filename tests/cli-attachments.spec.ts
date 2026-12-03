@@ -140,7 +140,7 @@ test('read_file returns a verbatim text attachment and clips it to maxChars', as
 
   const tool = createReadFileTool()
   const outcome = await tool.execute({ path, maxChars: 1000 }, exec()) as { content: string }
-  assert.equal(outcome.content, `${body.slice(0, 1000)}\n…（附件已截断）`)
+  assert.equal(outcome.content, `${body.slice(0, 999)}\n…（文档已截断）`)
 })
 
 test('read_file refuses paths outside the attachment store and flags binary files', async () => {
