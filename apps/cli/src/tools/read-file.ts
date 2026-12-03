@@ -61,6 +61,8 @@ function clip(value: string, maxChars: number): string {
 export function createReadFileTool(): ToolDefinition {
   return {
     name: 'read_file',
+    // Reading an immutable attachment has no shared mutable state.
+    isConcurrencySafe: () => true,
     description:
       'Read a local file saved by this conversation as an attachment. '
       + 'Pass the absolute path shown in the attachment handle. The copy is '

@@ -11,9 +11,8 @@ import { join } from 'node:path'
 import type { Context } from 'cordis'
 import { AnthropicAdapter } from '@zz-agent/providers/anthropic'
 import { OpenAiCompatibleAdapter } from '@zz-agent/providers/openai'
-import { createAssistantMessage, createToolResultMessage, fileHandleText } from '@zz-agent/core/llm'
-import type { ContentBlock, GenerateOptions, TokenUsage, ToolCallBlock } from '@zz-agent/core/llm'
-import type { Agent } from '@deepseek-ai/dsh-agent'
+import { fileHandleText } from '@zz-agent/core/llm'
+import type { ContentBlock, TokenUsage, ToolCallBlock } from '@zz-agent/core/llm'
 import type { AttachmentStore } from '@zz-agent/core/attachment'
 import type { ToolDefinition, ToolExecutionResult } from '@zz-agent/core/tools'
 import {
@@ -27,26 +26,19 @@ import {
   switchPreset,
 } from '../boot.ts'
 import type { ActivePreset, PresetStack } from '../boot.ts'
-import type { AgentPreset } from '@zz-agent/core/preset'
-import { canonicalUrl } from '@zz-agent/web/search/shared'
-import { CitationLedger, extractUrls } from './citations.ts'
+import { CitationLedger } from './citations.ts'
 import type { CitationSource } from './citations.ts'
 import { readImageAttachment, userMessageContent } from './attachments.ts'
 import { attachmentStore } from './attachment-runtime.ts'
 import { clipText } from './text.ts'
-import {
-  CliToolExecutor,
-  contentText,
-  describeError,
-  toolCallDetail,
-  toolResultDetail,
-  withCliPresentation,
-} from './tool-executor.ts'
+import { CliToolExecutor, contentText, describeError } from '../agent/executor.ts'
+import { runAgentTurn } from '../agent/loop.ts'
+import { dateStamp, systemPrompt } from '../agent/prompt.ts'
+import type { ChatMessage } from '../agent/types.ts'
+import { DEFAULT_SEARCH_BUDGET, WebTurnPolicy, parseArguments } from '../agent/web-policy.ts'
+import { toolCallDetail, toolResultDetail, withCliPresentation } from './tool-executor.ts'
 
-export interface ChatMessage {
-  role: 'user' | 'assistant'
-  content: string
-}
+export type { ChatMessage } from '../agent/types.ts'
 
 /**
  * Replace durable file blocks with the upstream model-facing handle text.
@@ -73,6 +65,8 @@ export type ChatEvent =
   | { type: 'sources'; sources: readonly CitationSource[]; unverified: readonly string[] }
   /** Tokens billed across every tool round of this turn, when reported. */
   | { type: 'usage'; usage: TokenUsage }
+  /** The structured transcript after this turn, including tool calls/results. */
+  | { type: 'history'; messages: readonly ChatMessage[] }
   | { type: 'error'; message: string }
   | { type: 'done' }
 
@@ -138,6 +132,8 @@ export interface LlmSourceOptions {
    * providers; production leaves it unset and the CLI mounts the real stack.
    */
   web?: Context
+  /** Additional local tools available to presets (tests and embedders). */
+  extraTools?: readonly ToolDefinition[]
 }
 
 /** Wire dialects the CLI can speak to a model endpoint. */
@@ -151,68 +147,9 @@ function defaultProtocol(): LlmProtocol {
   return process.env.ZZ_AGENT_LLM_PROTOCOL === 'anthropic' ? 'anthropic' : 'openai'
 }
 
-/** Local calendar date, used both in the prompt and the output folder. */
-function dateStamp(date: Date): string {
-  return [
-    date.getFullYear(),
-    String(date.getMonth() + 1).padStart(2, '0'),
-    String(date.getDate()).padStart(2, '0'),
-  ].join('-')
-}
-
-/**
- * The system prompt names the model on purpose. Left unnamed, the model
- * improvises an identity answer ("具体模型名没有在这层配置里暴露") the moment
- * the user asks what it is, which reads like a bug in the terminal.
- *
- * The shared frame lives here; the mode-specific sourcing rules ride on the
- * active preset so switching modes changes behaviour without a restart.
- */
-function systemPrompt(model: string, preset: AgentPreset): string {
-  const today = dateStamp(new Date())
-  const lines = [
-    `你是 zz-agent 的命令行助手，运行在 ${model} 上。被问到身份或模型时直接照这句回答。`,
-    '回答简短直接，先给结论；不要在开头复述用户的问题。',
-    '输出纯文本，不要使用 Markdown 表格或代码块围栏。',
-    `今天是 ${today}。涉及“最近/最新/今天”的问题以这个日期为准，不要为确认日期反复搜索。`,
-    '答案依赖当前外部信息时使用工具，通识、定义和稳定事实直接回答。',
-    '搜什么、搜几次、先读哪一页、是否换来源都由你判断：以补足答案所需的证据为目标，证据够了就停止。',
-    '不要重复相同查询或已经读过的页面；没有新证据时换角度或换来源，而不是机械重试。',
-    '时间问题在查询和来源判断里表达时间范围；历史日期按那个日期查，不要把今天的热点套到过去。',
-    '新闻、热点和争议性信息优先找独立来源交叉核对；页面没有发布日期时明确说“未标注日期”，不要猜。',
-    '来源冲突、关键事实缺失或多个说法并存时，优先原发/权威来源并交叉核对；拿不到就如实说明。',
-    '不要把问题拆成单个汉字或“最近/什么”这类泛词去搜。',
-  ]
-  if (preset.persona.trim() !== '') lines.push(preset.persona.trim())
-  // This overrides any persona instruction to quote full URLs (including the
-  // built-in news/default text). A URL the model types is a guess; the view
-  // lists the URLs the tools actually returned after the answer instead.
-  lines.push(
-    '引用来源时不要手写 URL：写来源标题和站点名即可，终端会把本轮工具实际返回的链接列在回答末尾。'
-    + '只有用户明确要链接时，才可以从工具结果里原样复制；不得拼接、补全或猜测 URL。',
-  )
-  return lines.join('\n')
-}
-
-/**
- * One tool-calling model request per round. Eight leaves room for two searches,
- * several page reads, and a correction after a failed source. If the model
- * still calls tools on the last round, the loop makes one extra request
- * without tools so the user always gets a written answer.
- */
-const MAX_TOOL_ROUNDS = 8
-/**
- * Hard stop for one turn's searches. The model decides what to search and how
- * often; this cap only stops a runaway loop. It is deliberately the single
- * source of truth for the budget — prompts do not repeat the number.
- */
-const MAX_SEARCH_CALLS = 8
-/** Two dry searches in a row mean the query space is exhausted. */
-const DRY_SEARCH_LIMIT = 2
-
 /** Search budget for one turn, or a positive environment override. */
 function searchBudget(): number {
-  return positiveInt(process.env.ZZ_AGENT_MAX_SEARCH_CALLS) ?? MAX_SEARCH_CALLS
+  return positiveInt(process.env.ZZ_AGENT_MAX_SEARCH_CALLS) ?? DEFAULT_SEARCH_BUDGET
 }
 
 /** Parse a positive integer environment override; invalid values are ignored. */
@@ -227,8 +164,8 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
   const apiKeyEnv = options.apiKeyEnv ?? DEFAULT_KEY_ENV
   // Caller-supplied web stacks are shared across presets: their provider set,
   // not the CLI chain order, decides routing.
-  const shared: PresetStack | undefined = await createSharedStack(options.web)
-  let active = await openPreset(options.preset, shared)
+  const shared: PresetStack | undefined = await createSharedStack(options.web, options.extraTools)
+  let active = await openPreset(options.preset, shared, options.extraTools)
   const protocol = options.protocol ?? defaultProtocol()
   const baseURL = options.baseURL ?? DEFAULT_BASE_URL
   const timeoutMs = options.timeoutMs ?? 60_000
@@ -256,6 +193,9 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
   // A runtime toggle survives preset switches: each preset mounts its own web
   // stack, so the chosen strategy is re-applied to the new one.
   let searchModeOverride: 'fallback' | 'fusion' | undefined
+  // Canonical URLs already read by this conversation. Keeping the set outside
+  // the turn means history compaction cannot make the model re-fetch a page.
+  const seenUrls = new Set<string>()
 
   return {
     label: model,
@@ -276,7 +216,7 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
       return applied
     },
     async setPreset(name: string): Promise<PresetSwitch> {
-      const { next, problem } = await switchPreset(active, shared, name)
+      const { next, problem } = await switchPreset(active, shared, name, options.extraTools)
       active = next
       if (searchModeOverride !== undefined) setSearchModeOnStack(next.stack.web, searchModeOverride)
       return {
@@ -290,288 +230,88 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
       // it started with, and the view blocks commands while streaming anyway.
       const current = active
       const system = options.system ?? systemPrompt(model, current.preset)
-      const schemas = current.schemas
-      const store = await attachmentStore()
-      const history: GenerateOptions['messages'] = []
-      for (const message of messages) {
-        if (message.role === 'user') {
-          // Local references are re-resolved here, so both `/resume` and the
-          // one-shot path can replay a transcript that only stores text.
-          history.push({
-            role: 'user',
-            content: projectFileBlocks(await userMessageContent(message.content), store),
-          })
-          continue
-        }
-        history.push(createAssistantMessage({
-          content: [{ type: 'text', text: message.content }],
-          source: { provider, model },
-        }))
+      const services = current.stack.services
+      if (services === undefined || current.agentKey === undefined) {
+        throw new Error('工具注册表未挂载，无法执行模型调用')
       }
-      // The latest user question steers passage extraction on long fetched
-      // pages. It is injected only into the executed copy of a `web_fetch`
-      // call; the assistant's recorded tool call keeps exactly what the model
-      // sent, so the next round sees a consistent transcript.
+      const agentKey = current.agentKey
+      const store = await attachmentStore()
+      // The cross-turn URL set survives compaction; a new topic clears it.
       const focus = [...messages].reverse().find(message => message.role === 'user')?.content.trim() ?? ''
-      const budget = searchBudget()
-
-      // The view lists the sources the tools really returned and warns about
-      // URLs the model wrote on its own; both are collected across the turn.
+      const policy = new WebTurnPolicy({ focus, budget: searchBudget(), seenUrls })
       const citations = new CitationLedger()
       let answerText = ''
-      // A turn can span several rounds, and every round is billed on its own
-      // prompt. The view shows one figure per turn, so sum what each round
-      // reports instead of keeping only the last round's counters.
-      let inputTokens = 0
-      let outputTokens = 0
-      let totalTokens = 0
-      let sawUsage = false
-      let searchCalls = 0
-      // A model sometimes re-reads a page or re-runs a query it already used.
-      // Those repeats cost a full round trip without adding evidence, so the
-      // loop remembers what it has seen and answers from the existing text.
-      const fetchedPages = new Map<string, string>()
-      const seenUrls = new Set<string>()
-      let drySearches = 0
 
       try {
-        let exhausted = true
-        for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-          const request: GenerateOptions = {
-            provider,
-            model,
-            system,
-            signal,
-            messages: history,
-            // A preset with no tools (chat) must send no tool declaration at
-            // all, so the model cannot request a call the loop cannot route.
-            ...(schemas.length === 0 ? {} : { tools: [...schemas] }),
-          }
-
-          let text = ''
-          const calls: ToolCallBlock[] = []
-          let reason: { kind: string } | undefined
-
-          for await (const chunk of adapter.stream(request)) {
-            if (signal.aborted) return
-            if (chunk.type === 'text-delta') {
-              text += chunk.text
-              answerText += chunk.text
-              yield { type: 'text', delta: chunk.text }
-            } else if (chunk.type === 'block-end' && chunk.block.type === 'tool-call') {
-              calls.push(chunk.block)
-            } else if (chunk.type === 'usage') {
-              sawUsage = true
-              inputTokens += chunk.usage.inputTokens
-              outputTokens += chunk.usage.outputTokens
-              totalTokens += chunk.usage.totalTokens
-                ?? chunk.usage.inputTokens + chunk.usage.outputTokens
-            } else if (chunk.type === 'finish') {
-              reason = chunk.reason
-            }
-          }
-
+        for await (const event of runAgentTurn(messages, {
+          adapter,
+          provider,
+          model,
+          system,
+          tools: current.schemas,
+          signal,
+          policy,
+          runtime: {
+            execute: (calls, runSignal) => services.tools.execute({
+              calls,
+              signal: runSignal,
+              agent: agentKey,
+            }),
+          },
+          userContent: async text => projectFileBlocks(await userMessageContent(text), store),
+        })) {
           if (signal.aborted) return
-          if (reason?.kind !== 'tool-calls' || calls.length === 0) {
-            exhausted = false
-            break
-          }
-
-          history.push(createAssistantMessage({
-            content: [
-              ...(text === '' ? [] : [{ type: 'text' as const, text }]),
-              ...calls,
-            ],
-            source: { provider, model },
-          }))
-
-          // The model can only call tools when the registry exists; bail out
-          // rather than dereference a missing context if that ever changes.
-          const toolWeb = current.stack.web
-          if (toolWeb === undefined || current.agentKey === undefined) return
-          const agentKey = current.agentKey
-          const prepared = calls.map(call => ({
-            call,
-            executed: withFetchFocus(call, focus),
-            tool: current.byName.get(call.name),
-          }))
-          // Independent page reads dominate wall time. A batch of web_fetch
-          // calls runs together; the fetch provider already serializes
-          // same-host requests, so different sources overlap safely.
-          if (prepared.length > 1 && calls.every(call => call.name === 'web_fetch')) {
-            const reads = prepared.map(item => ({ item, read: fetchReadKey(item.executed) }))
-            for (const item of prepared) {
-              if (signal.aborted) return
+          switch (event.type) {
+            case 'text':
+              answerText += event.delta
+              yield { type: 'text', delta: event.delta }
+              break
+            case 'tool-start': {
+              const tool = current.byName.get(event.call.name)
               yield {
                 type: 'tool',
                 phase: 'start',
-                name: item.call.name,
-                detail: toolCallDetail(item.tool, item.call.arguments),
+                name: event.call.name,
+                detail: toolCallDetail(tool, event.call.arguments),
               }
+              break
             }
-            // The same URL twice in one batch is still a duplicate: the second
-            // copy waits for the first result instead of fetching again.
-            const batchKeys = new Set<string>()
-            const results = await Promise.all(reads.map(async ({ item, read }) => {
-              const duplicate = read !== undefined
-                && (fetchedPages.has(read.key) || batchKeys.has(read.key))
-              if (read !== undefined && !duplicate) batchKeys.add(read.key)
-              if (duplicate) return { skipped: true as const }
-              const batch = await toolWeb.tools.execute({
-                calls: [item.executed],
-                signal,
-                agent: agentKey,
-              })
-              return { skipped: false as const, result: batch.results[0]?.result }
-            }))
-            if (signal.aborted) return
-            for (let index = 0; index < prepared.length; index++) {
-              const { item, read } = reads[index]!
-              const batchResult = results[index]
-              let outcome: ToolOutcome
-              if (batchResult === undefined) {
-                outcome = failure(`${item.call.name} failed: executor returned no result`)
-              } else if (batchResult.skipped) {
-                outcome = duplicateFetchOutcome(read === undefined ? undefined : fetchedPages.get(read.key))
-              } else {
-                if (batchResult.result !== undefined) {
-                  citations.recordToolResult(item.call.name, parseArguments(item.executed.arguments), batchResult.result)
-                }
-                outcome = batchResult.result === undefined
-                  ? failure(`${item.call.name} failed: executor returned no result`)
-                  : await settleToolOutcome(item.tool, item.executed, batchResult.result)
-              }
-              if (!batchResult?.skipped && !outcome.isError && read !== undefined) {
-                fetchedPages.set(read.key, outcome.text)
-                seenUrls.add(canonicalUrl(read.url))
+            case 'tool-end': {
+              const tool = current.byName.get(event.call.name)
+              let detail = event.detail
+              if (event.result !== undefined) {
+                citations.recordToolResult(
+                  event.call.name,
+                  parseArguments(event.executed.arguments),
+                  event.result,
+                )
+                // The observer owns durable artifacts; the loop only sees text.
+                detail = (await settleToolOutcome(tool, event.executed, event.result)).detail
               }
               yield {
                 type: 'tool',
                 phase: 'end',
-                name: item.call.name,
-                detail: outcome.detail,
+                name: event.call.name,
+                detail: detail ?? clipText(event.text, 60),
               }
-              history.push(createToolResultMessage({
-                callId: item.call.id,
-                content: [{ type: 'text', text: outcome.text }],
-                isError: outcome.isError,
-              }))
+              break
             }
-            continue
-          }
-          for (const item of prepared) {
-            if (signal.aborted) return
-            const { call, executed, tool } = item
-            yield {
-              type: 'tool',
-              phase: 'start',
-              name: call.name,
-              detail: toolCallDetail(tool, call.arguments),
-            }
-            const read = fetchReadKey(executed)
-            const previous = read === undefined ? undefined : fetchedPages.get(read.key)
-            const overBudget = call.name === 'web_search' && searchCalls >= budget
-            const dryStop = call.name === 'web_search' && drySearches >= DRY_SEARCH_LIMIT
-            const skip = overBudget
-              ? 'budget' as const
-              : dryStop
-                ? 'dry' as const
-                : previous === undefined
-                  ? undefined
-                  : 'duplicate' as const
-            if (call.name === 'web_search' && skip === undefined) searchCalls++
-            const batch = skip === undefined
-              ? await toolWeb.tools.execute({ calls: [executed], signal, agent: agentKey })
-              : undefined
-            const result = batch?.results[0]?.result
-            if (result !== undefined) {
-              citations.recordToolResult(call.name, parseArguments(executed.arguments), result)
-            }
-            let outcome: ToolOutcome
-            if (skip === 'budget') {
-              outcome = {
-                text: `本轮 web_search 已达 ${budget} 次上限，请基于已有结果作答；缺什么就直说。`,
-                detail: `本轮 web_search 已达 ${budget} 次上限`,
-                isError: false,
-              }
-            } else if (skip === 'dry') {
-              outcome = {
-                text: `连续 ${DRY_SEARCH_LIMIT} 次搜索都没有带来新来源，已停止继续检索。请基于已有证据作答；缺什么就直说。`,
-                detail: `连续 ${DRY_SEARCH_LIMIT} 次无新来源，停止检索`,
-                isError: false,
-              }
-            } else if (skip === 'duplicate') {
-              outcome = duplicateFetchOutcome(previous)
-            } else {
-              outcome = result === undefined
-                ? failure(`${call.name} failed: executor returned no result`)
-                : await settleToolOutcome(tool, executed, result)
-            }
-            if (call.name === 'web_search' && skip === undefined && !outcome.isError) {
-              // New URLs are the signal that searching is still productive.
-              // Several dry rounds in a row mean the query space is exhausted.
-              const keys = [...new Set(extractUrls(outcome.text).map(url => canonicalUrl(url)))]
-              const fresh = keys.filter(key => !seenUrls.has(key))
-              for (const key of keys) seenUrls.add(key)
-              if (fresh.length === 0) {
-                drySearches++
-                outcome = { ...outcome, text: `${drySearchNotice(keys.length)}\n\n${outcome.text}` }
-              } else {
-                drySearches = 0
-              }
-            }
-            if (skip === undefined && read !== undefined && result !== undefined && !outcome.isError) {
-              fetchedPages.set(read.key, outcome.text)
-              seenUrls.add(canonicalUrl(read.url))
-            }
-            if (signal.aborted) return
-            yield { type: 'tool', phase: 'end', name: call.name, detail: outcome.detail }
-            history.push(createToolResultMessage({
-              callId: call.id,
-              content: [{ type: 'text', text: outcome.text }],
-              isError: outcome.isError,
-            }))
+            case 'usage':
+              yield { type: 'usage', usage: event.usage }
+              break
+            case 'history':
+              yield { type: 'history', messages: event.messages }
+              break
+            case 'error':
+              yield { type: 'error', message: event.message }
+              break
           }
         }
 
-        // The model kept calling tools on the last round. Ask once more without
-        // tools so the turn ends with an answer, not a bare round-limit notice.
-        if (exhausted) {
-          history.push({
-            role: 'user',
-            content: [{
-              type: 'text',
-              text: '工具调用轮数已用尽。只根据上面已拿到的信息给出完整结论，明确说明哪些没拿到。',
-            }],
-          })
-          const request: GenerateOptions = {
-            provider,
-            model,
-            system,
-            signal,
-            messages: history,
-          }
-          for await (const chunk of adapter.stream(request)) {
-            if (signal.aborted) return
-            if (chunk.type === 'text-delta') {
-              answerText += chunk.text
-              yield { type: 'text', delta: chunk.text }
-            } else if (chunk.type === 'usage') {
-              sawUsage = true
-              inputTokens += chunk.usage.inputTokens
-              outputTokens += chunk.usage.outputTokens
-              totalTokens += chunk.usage.totalTokens
-                ?? chunk.usage.inputTokens + chunk.usage.outputTokens
-            }
-          }
-        }
-
+        if (signal.aborted) return
         const report = citations.report(answerText)
         if (report.sources.length > 0 || report.unverified.length > 0) {
           yield { type: 'sources', sources: report.sources, unverified: report.unverified }
-        }
-        if (sawUsage) {
-          yield { type: 'usage', usage: { inputTokens, outputTokens, totalTokens } }
         }
       } catch (error) {
         // A user interrupt is not a failure worth a red line in the view.
@@ -642,65 +382,6 @@ async function settleToolOutcome(
     }
   }
   return { text, detail, isError: result.isError, ...(file === undefined ? {} : { file }) }
-}
-
-/** Parsed arguments for presentation and persistence; malformed JSON has none. */
-function parseArguments(argumentsText: string): unknown {
-  try {
-    return JSON.parse(argumentsText)
-  } catch {
-    return undefined
-  }
-}
-
-/**
- * Add the user's question to a `web_fetch` call unless the model supplied its
- * own focus. The rewritten call is only executed; the recorded call stays as
- * the model wrote it, so replaying the transcript remains faithful.
- */
-function withFetchFocus(call: ToolCallBlock, focus: string): ToolCallBlock {
-  if (call.name !== 'web_fetch' || focus === '') return call
-  const args = parseArguments(call.arguments)
-  if (typeof args !== 'object' || args === null || Array.isArray(args)) return call
-  const record = args as Record<string, unknown>
-  if (typeof record.focus === 'string' && record.focus.trim() !== '') return call
-  return { ...call, arguments: JSON.stringify({ ...record, focus }) }
-}
-
-/**
- * A page read is identified by canonical URL plus the focus used to extract
- * passages. Repeating it adds no evidence; a different focus still may.
- */
-function fetchReadKey(call: ToolCallBlock): { key: string; url: string } | undefined {
-  if (call.name !== 'web_fetch') return undefined
-  const args = parseArguments(call.arguments)
-  if (typeof args !== 'object' || args === null || Array.isArray(args)) return undefined
-  const record = args as { url?: unknown; focus?: unknown }
-  if (typeof record.url !== 'string') return undefined
-  const focus = typeof record.focus === 'string' ? record.focus : ''
-  return { key: `${canonicalUrl(record.url)}\u0000${focus}`, url: record.url }
-}
-
-/** The model already has this page in the transcript; do not bill it twice. */
-function duplicateFetchOutcome(text: string | undefined): ToolOutcome {
-  const status = text === undefined ? undefined : /^\[HTTP (\d+)/.exec(text)?.[1]
-  const summary = text === undefined
-    ? '结果见上文'
-    : status === undefined
-      ? `${text.length} 字符正文见上文`
-      : `HTTP ${status}，${text.length} 字符正文见上文`
-  return {
-    text: `该 URL 本轮已抓取过（${summary}），不再重复请求。信息不足请换来源，不要重复抓同一页。`,
-    detail: '已抓取过，跳过',
-    isError: false,
-  }
-}
-
-/** Turn a search that discovered nothing new into an explicit stop signal. */
-function drySearchNotice(resultCount: number): string {
-  const detail = resultCount === 0 ? '没有返回结果' : `${resultCount} 条结果此前都已出现`
-  return `本次搜索没有带来新来源（${detail}）。不要再用相同或近义关键词重搜；`
-    + '请基于已有证据作答，缺什么就直说。'
 }
 
 /**

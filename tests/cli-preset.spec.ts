@@ -180,7 +180,9 @@ test('a user file can add or override a preset; malformed files are ignored', as
 
   const preset = await loadPreset('research')
   assert.ok(preset !== undefined)
-  assert.deepEqual(preset.tools, ['web_search'])
+  // Tool names survive parsing; activation intersects them with the mounted
+  // roster, so an unavailable `shell` never reaches the model.
+  assert.deepEqual(preset.tools, ['web_search', 'shell'])
   assert.deepEqual(preset.searchOrder, ['bing', 'tavily'])
 
   const names = (await listPresets()).map(item => item.name)

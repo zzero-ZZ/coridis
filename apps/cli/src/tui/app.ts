@@ -1600,6 +1600,10 @@ export class Tui {
         }
         return
       }
+      case 'history':
+        // Structured history is persisted by the next task. The view keeps
+        // rendering display blocks, so there is nothing to paint here.
+        return
       case 'done':
         return
     }

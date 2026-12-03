@@ -270,7 +270,7 @@ async function runOneShot(
           process.stdout.write(`\n来源（本轮工具实际返回）：\n${formatSources(sources)}\n`)
           wrote = true
         }
-      } else {
+      } else if (event.type === 'error') {
         errorMessage = event.message
         if (!options.json) process.stderr.write(`${event.message}\n`)
         process.exitCode = 1

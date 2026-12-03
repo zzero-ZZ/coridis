@@ -39,8 +39,6 @@ export interface ResolvedPreset {
 /** Name used when no preset is requested and when a request cannot be loaded. */
 export const DEFAULT_PRESET_NAME = 'default'
 
-/** Tools the CLI can mount. A preset naming anything else gets no such tool. */
-const KNOWN_TOOLS = new Set(['web_search', 'web_fetch', 'read_file'])
 /** Providers the chain knows; the order is passed through as the try order. */
 const KNOWN_PROVIDERS = new Set(['deepseek', 'tavily', 'serper', 'google', 'bing'])
 
@@ -165,7 +163,7 @@ export async function resolvePreset(name?: string): Promise<ResolvedPreset> {
   return { preset: fallback, problem: `未找到预设 ${wanted}，已使用 ${fallback.name}` }
 }
 
-/** Parse and validate one YAML file; every field is required and unknown ids dropped. */
+/** Parse and validate one YAML file; every field is required and unknown providers dropped. */
 function parsePreset(text: string, file: string): AgentPreset | undefined {
   let raw: unknown
   try {
@@ -185,7 +183,9 @@ function parsePreset(text: string, file: string): AgentPreset | undefined {
   return {
     name,
     persona,
-    tools: tools.filter(tool => KNOWN_TOOLS.has(tool)),
+    // Tool names are resolved against the mounted roster at activation, so a
+    // registered local tool can be allowlisted here without editing the core.
+    tools,
     searchOrder: searchOrder.filter(provider => KNOWN_PROVIDERS.has(provider)),
   }
 }

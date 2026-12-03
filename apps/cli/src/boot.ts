@@ -26,7 +26,8 @@ import { DEFAULT_PRESET_NAME, resolvePreset } from '@zz-agent/core/preset'
 import type { AgentPreset } from '@zz-agent/core/preset'
 import type { ChatSource, ToolOutcome } from './tui/chat.ts'
 import { createReadFileTool } from './tools/read-file.ts'
-import { CliToolExecutor, withCliPresentation } from './tui/tool-executor.ts'
+import { CliToolExecutor } from './agent/executor.ts'
+import { withCliPresentation } from './tui/tool-executor.ts'
 
 /** Endpoint defaults for the model route. */
 export const DEFAULT_BASE_URL = 'https://api.deepseek.com/v1'
@@ -138,6 +139,7 @@ export function setSearchMode(
 export function createTools(
   web: Context | undefined,
   config: Required<ToolWebConfig> = webToolConfig(),
+  extraTools: readonly ToolDefinition[] = [],
 ): Map<string, ToolDefinition> {
   const available = new Map<string, ToolDefinition>()
   const tools: ToolDefinition[] = [withCliPresentation(createReadFileTool())]
@@ -149,6 +151,9 @@ export function createTools(
       withCliPresentation(createWebFetchTool(web, config)),
     )
   }
+  // Extra tools are registered by the caller (tests, embedders); the preset's
+  // tool list decides which of them actually reach a scope.
+  tools.push(...extraTools)
   for (const tool of tools) available.set(tool.name, tool)
   return available
 }
@@ -257,6 +262,7 @@ export async function mountServices(ctx: Context): Promise<Context> {
 export async function createStack(
   preset: AgentPreset,
   shared: PresetStack | undefined,
+  extraTools: readonly ToolDefinition[] = [],
 ): Promise<PresetStack> {
   if (shared !== undefined) return shared
   // `read_file` needs the tools registry even when no search key is configured,
@@ -268,7 +274,7 @@ export async function createStack(
     return {
       ...(configured ? { web } : {}),
       services,
-      available: createTools(configured ? web : undefined),
+      available: createTools(configured ? web : undefined, webToolConfig(), extraTools),
       owned: true,
     }
   } catch (error) {
@@ -321,12 +327,15 @@ export async function disposePreset(active: ActivePreset): Promise<void> {
 }
 
 /** Build the caller-supplied stack once, so every preset shares it. */
-export async function createSharedStack(web: Context | undefined): Promise<PresetStack | undefined> {
+export async function createSharedStack(
+  web: Context | undefined,
+  extraTools: readonly ToolDefinition[] = [],
+): Promise<PresetStack | undefined> {
   if (web === undefined) return undefined
   return {
     web,
     services: await mountServices(web),
-    available: createTools(web),
+    available: createTools(web, webToolConfig(), extraTools),
     owned: false,
   }
 }
@@ -335,9 +344,10 @@ export async function createSharedStack(web: Context | undefined): Promise<Prese
 export async function openPreset(
   name: string | undefined,
   shared: PresetStack | undefined,
+  extraTools: readonly ToolDefinition[] = [],
 ): Promise<ActivePreset> {
   const initial = await resolvePreset(name ?? DEFAULT_PRESET_NAME)
-  return activatePreset(initial.preset, await createStack(initial.preset, shared))
+  return activatePreset(initial.preset, await createStack(initial.preset, shared, extraTools))
 }
 
 /**
@@ -348,9 +358,10 @@ export async function switchPreset(
   current: ActivePreset,
   shared: PresetStack | undefined,
   name: string,
+  extraTools: readonly ToolDefinition[] = [],
 ): Promise<{ next: ActivePreset; problem?: string }> {
   const resolved = await resolvePreset(name)
-  const next = activatePreset(resolved.preset, await createStack(resolved.preset, shared))
+  const next = activatePreset(resolved.preset, await createStack(resolved.preset, shared, extraTools))
   await disposePreset(current)
   return { next, ...(resolved.problem === undefined ? {} : { problem: resolved.problem }) }
 }

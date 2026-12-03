@@ -230,7 +230,8 @@ async function startServer(respond: (index: number) => string): Promise<{
   }
 }
 
-async function collect(
+/** Every event, including the structured history snapshot. */
+async function collectAll(
   source: ChatSource,
   prompt: string,
   signal: AbortSignal = new AbortController().signal,
@@ -240,6 +241,15 @@ async function collect(
     events.push(event)
   }
   return events
+}
+
+/** Display events only; the history snapshot has its own tests. */
+async function collect(
+  source: ChatSource,
+  prompt: string,
+  signal: AbortSignal = new AbortController().signal,
+): Promise<ChatEvent[]> {
+  return (await collectAll(source, prompt, signal)).filter(event => event.type !== 'history')
 }
 
 /** A fetch provider that tracks overlap, proving parallel execution. */

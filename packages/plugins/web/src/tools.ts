@@ -128,6 +128,9 @@ export const webSearchToolSpec: ToolSpec = {
 /** The `web_fetch` declaration. Register it via `createWebFetchTool`. */
 export const webFetchToolSpec: ToolSpec = {
   name: 'web_fetch',
+  // Independent page reads do not share mutable state; the fetch provider
+  // still serializes same-host requests. The batch executor may overlap them.
+  isConcurrencySafe: () => true,
   description:
     'Fetch one public URL and return its text content. '
     + 'HTML is converted to readable text; binary responses are rejected.',
