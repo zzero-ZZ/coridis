@@ -5,7 +5,7 @@
  * @module @zz-agent/cli/tui/sessions
  */
 
-import { mkdir, readdir, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { readJson } from '@zz-agent/util'
@@ -125,6 +125,24 @@ export async function listSessions(limit: number = LISTED): Promise<SessionRecor
 /** Load one session by its exact id. */
 export async function loadSession(id: string): Promise<SessionRecord | undefined> {
   return await readJson<SessionRecord>(join(root(), `${id}.json`))
+}
+
+/**
+ * Every attachment id still named by any saved session. The GC treats this as
+ * its keep set, so deleting a session is what eventually makes its stored
+ * copies collectable. Reading the JSON as text also catches ids in old session
+ * files whose structured fields predate the current schema.
+ */
+export async function referencedAttachmentIds(): Promise<Set<string>> {
+  const directory = root()
+  const files = await readdir(directory).catch(() => [] as string[])
+  const ids = new Set<string>()
+  for (const file of files) {
+    if (!file.endsWith('.json')) continue
+    const body = await readFile(join(directory, file), 'utf8').catch(() => '')
+    for (const match of body.matchAll(/sha256:[0-9a-f]{64}/gu)) ids.add(match[0])
+  }
+  return ids
 }
 
 /** Session ids are filename stems; anything else is not ours to remove. */

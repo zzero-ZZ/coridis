@@ -5,7 +5,8 @@
  */
 
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Key } from 'node:readline'
@@ -79,6 +80,8 @@ let photo = ''
 before(async () => {
   home = await mkdtemp(join(tmpdir(), 'zz-agent-attach-command-'))
   process.env.ZZ_AGENT_HOME = home
+  // The GC command is exercised below; keep its retention window deterministic.
+  process.env.ZZ_AGENT_ATTACHMENT_GC_GRACE_MS = '0'
   note = join(home, 'note.txt')
   photo = join(home, 'my photo.txt')
   await writeFile(note, '附件正文')
@@ -87,6 +90,7 @@ before(async () => {
 
 after(async () => {
   delete process.env.ZZ_AGENT_HOME
+  delete process.env.ZZ_AGENT_ATTACHMENT_GC_GRACE_MS
   await rm(home, { recursive: true, force: true })
 })
 
@@ -160,5 +164,45 @@ test('/new clears pending attachments', async () => {
   await run(app, '新话题')
   assert.equal(turns.length, 1)
   assert.ok(!turns[0]!.at(-1)!.content.includes('📎'))
+  app.stop()
+})
+
+test('/attachments gc keeps objects named by sessions and removes orphans', async () => {
+  const file = join(home, 'gc-target.txt')
+  const body = 'GC 专用内容'
+  await writeFile(file, body)
+  const digest = createHash('sha256').update(body).digest('hex')
+  const stored = join(home, 'attachments', 'v1', 'files', digest.slice(0, 2), digest, 'gc-target.txt')
+
+  const { source } = recordingSource()
+  const app = new Tui({ source, profile: 'cli', prompt: 'go' }, () => {}, streams())
+  await run(app, `/attach ${file}`)
+  await waitFor(() => noticeText(app).includes('已暂存 1 个附件'))
+  assert.equal(await readFile(stored, 'utf8'), body)
+
+  // Staged bytes are not named by a session yet; the command must keep them.
+  const completed = (): number => noticeText(app).split('附件清理完成').length - 1
+  await run(app, '/attachments gc')
+  await waitFor(() => completed() === 1)
+  assert.equal(await readFile(stored, 'utf8'), body, 'a staged attachment must survive collection')
+
+  const sessions = join(home, 'sessions')
+  await mkdir(sessions, { recursive: true })
+  const session = join(sessions, 'gc-target.json')
+  await writeFile(session, JSON.stringify({
+    id: 'gc-target',
+    history: [{ role: 'user', content: `[file:sha256:${digest}]` }],
+  }))
+  await run(app, '/attachments clear')
+  await waitFor(() => noticeText(app).includes('已清空待发送附件'))
+
+  await run(app, '/attachments gc')
+  await waitFor(() => completed() === 2)
+  assert.equal(await readFile(stored, 'utf8'), body, 'a referenced object must survive collection')
+
+  await unlink(session)
+  await run(app, '/attachments gc')
+  await waitFor(() => completed() === 3)
+  await assert.rejects(readFile(stored, 'utf8'), /ENOENT/u)
   app.stop()
 })

@@ -52,6 +52,7 @@ import type { Point, Selection } from './selection.ts'
 import { displayWidth } from './text.ts'
 import { RESET, t } from './theme.ts'
 import { clearMemories, deleteMemory, loadMemories } from '../memory/store.ts'
+import { garbageCollectAttachments } from './attachment-runtime.ts'
 
 export interface TuiOptions {
   /** Send this prompt as soon as the frame is up. Skips the launch card. */
@@ -76,7 +77,7 @@ const HELP = [
   '/help   显示这份说明',
   '/fetch <url>  直接抓取网页正文（不经过模型，落盘到 output/）',
   '/attach <路径...>  暂存本地文件，下一条消息一起发送（含空格的路径用引号）',
-  '/attachments [rm n|clear]  查看或管理待发送附件',
+  '/attachments [rm n|clear|gc]  查看、管理待发送附件，或清理未被会话引用的旧附件',
   '/memory [list|rm <id>|clear]  查看或删除长期记忆',
   '/new    开一个新话题（清空对话，换新会话）',
   '/clear  同 /new，清空对话并换新会话',
@@ -1666,7 +1667,7 @@ export class Tui {
         await this.attachFiles(text.slice(name.length).trim())
         return
       case '/attachments':
-        this.attachmentsCommand(text.slice(name.length).trim())
+        await this.attachmentsCommand(text.slice(name.length).trim())
         return
       case '/memory':
         await this.memoryCommand(text.slice(name.length).trim())
@@ -1801,9 +1802,33 @@ export class Tui {
     this.blocks.push({ kind: 'notice', text: lines.join('\n') })
   }
 
-  /** `/attachments` listing plus `rm <n>` and `clear`. */
-  private attachmentsCommand(argument: string): void {
+  /** `/attachments` listing plus `rm <n>`, `clear`, and `gc`. */
+  private async attachmentsCommand(argument: string): Promise<void> {
     const [action = '', value = ''] = splitCommandArgs(argument)
+    if (action.toLowerCase() === 'gc') {
+      try {
+        const result = await garbageCollectAttachments(
+          this.pendingAttachments.map(attachment => attachment.id),
+        )
+        this.blocks.push({
+          kind: 'notice',
+          text: [
+            '附件清理完成。',
+            `删除图片对象 ${result.removedImageObjects} 个、文件对象 ${result.removedFileObjects} 个、`
+              + `别名 ${result.removedAliases} 个，释放 ${formatAttachmentSize(result.freedBytes)}。`,
+            `当前附件占用 ${formatAttachmentSize(result.remainingBytes)}`
+              + (result.overBudget ? '；仍超过容量上限，请删除旧会话后重试。' : '。'),
+          ].join('\n'),
+        })
+      } catch (error) {
+        this.blocks.push({
+          kind: 'notice',
+          text: `附件清理失败：${error instanceof Error ? error.message : String(error)}`,
+        })
+      }
+      this.render()
+      return
+    }
     if (action.toLowerCase() === 'clear') {
       this.pendingAttachments.length = 0
       this.blocks.push({ kind: 'notice', text: '已清空待发送附件；已存副本保留在本地附件目录。' })

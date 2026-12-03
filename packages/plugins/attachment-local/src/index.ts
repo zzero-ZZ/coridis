@@ -27,6 +27,9 @@ import {
 } from './store.ts'
 import { readFileStreamVerbatim, saveFileStreamVerbatim, saveFileVerbatim, storedFilePath } from './file-store.ts'
 import type { NormalizationPolicy } from './normalization.ts'
+import { assertAttachmentCapacity, attachmentUsage, collectAttachmentGarbage } from './garbage.ts'
+import type { AttachmentUsage, GarbageCollectOptions, GarbageCollectResult } from './garbage.ts'
+import type { PublishGuard } from './store.ts'
 
 export {
   commitPreparedImageFile, normalizedImagePath, prepareImageFile, readImageFile, saveImageFile, validateImageFile,
@@ -36,6 +39,12 @@ export { normalizeImage } from './normalization.ts'
 export type { NormalizedImage, NormalizationPolicy } from './normalization.ts'
 export { detectImage, probeImage } from './image.ts'
 export type { DetectedImage } from './image.ts'
+export {
+  assertAttachmentCapacity, attachmentHash, attachmentUsage, collectAttachmentGarbage,
+} from './garbage.ts'
+export type {
+  AttachmentObjectEntry, AttachmentUsage, GarbageCollectOptions, GarbageCollectResult,
+} from './garbage.ts'
 
 /** Default maximum encoded bytes for one submitted image; oversized sources are refused, not shrunk. */
 export const DEFAULT_MAX_IMAGE_BYTES = 50 * 1024 * 1024
@@ -57,6 +66,10 @@ export const DEFAULT_NORMALIZED_IMAGE_MAX_BYTES = 4 * 1024 * 1024
 export const DEFAULT_IMAGE_COMPRESSION_CONCURRENCY = 2
 /** Maximum configurable native image transformations per store. */
 export const MAX_IMAGE_COMPRESSION_CONCURRENCY = 8
+/** Default canonical-object capacity; aliases and staging files are not counted. */
+export const DEFAULT_MAX_STORE_BYTES = 2 * 1024 * 1024 * 1024
+/** Default retention window for unreferenced objects before automatic collection. */
+export const DEFAULT_GC_GRACE_MS = 24 * 60 * 60 * 1000
 
 /** Local attachment backend configuration. */
 export interface Config {
@@ -80,6 +93,10 @@ export interface Config {
   normalizedImageMaxBytes?: number
   /** Maximum simultaneous normalization transformations in this service instance. */
   imageCompressionConcurrency?: number
+  /** Maximum canonical object bytes; zero disables the cap. Default: 2 GiB. */
+  maxStoreBytes?: number
+  /** Retention window for unreferenced objects before `/attachments gc` removes them. Default: 24h. */
+  gcGraceMs?: number
 }
 
 /** Resolve the harness home the same way the rest of the CLI does. */
@@ -104,6 +121,8 @@ export class LocalAttachmentStore extends AttachmentStore {
     normalizedImageMaxBytes: z.number().step(1).min(1).default(DEFAULT_NORMALIZED_IMAGE_MAX_BYTES),
     imageCompressionConcurrency: z.number().step(1).min(1).max(MAX_IMAGE_COMPRESSION_CONCURRENCY)
       .default(DEFAULT_IMAGE_COMPRESSION_CONCURRENCY),
+    maxStoreBytes: z.number().step(1).min(0).default(DEFAULT_MAX_STORE_BYTES),
+    gcGraceMs: z.number().step(1).min(0).default(DEFAULT_GC_GRACE_MS),
   })
 
   /** Absolute versioned storage root. */
@@ -113,7 +132,12 @@ export class LocalAttachmentStore extends AttachmentStore {
   readonly normalizationPolicy: Readonly<NormalizationPolicy>
   /** Resolved instance-level compression limit. */
   readonly imageCompressionConcurrency: number
+  /** Resolved canonical-object byte cap; zero means unlimited. */
+  readonly maxStoreBytes: number
+  /** Resolved retention window for unreferenced objects. */
+  readonly gcGraceMs: number
   private readonly compression: CompressionLimiter
+  private readonly capacityGuard: PublishGuard
 
   constructor(ctx: Context, config: Config) {
     super(ctx)
@@ -138,6 +162,28 @@ export class LocalAttachmentStore extends AttachmentStore {
     }
     this.imageCompressionConcurrency = concurrency
     this.compression = new CompressionLimiter(concurrency)
+    this.maxStoreBytes = config.maxStoreBytes ?? DEFAULT_MAX_STORE_BYTES
+    this.gcGraceMs = config.gcGraceMs ?? DEFAULT_GC_GRACE_MS
+    if (!Number.isSafeInteger(this.maxStoreBytes) || this.maxStoreBytes < 0) {
+      throw new Error('attachment-local: maxStoreBytes is out of range')
+    }
+    this.capacityGuard = async ({ target, bytes }) => {
+      await assertAttachmentCapacity(this.root, target, bytes, this.maxStoreBytes)
+    }
+  }
+
+  /** Canonical object usage, excluding hard-link aliases counted twice. */
+  async usage(): Promise<AttachmentUsage> {
+    return attachmentUsage(this.root)
+  }
+
+  /** Remove unreferenced objects and enforce the configured capacity target. */
+  async garbageCollect(options: GarbageCollectOptions = {}): Promise<GarbageCollectResult> {
+    return collectAttachmentGarbage(this.root, {
+      ...options,
+      maxBytes: options.maxBytes ?? this.maxStoreBytes,
+      graceMs: options.graceMs ?? this.gcGraceMs,
+    })
   }
 
   async validateImage(input: SaveImageAttachment): Promise<void> {
@@ -150,7 +196,7 @@ export class LocalAttachmentStore extends AttachmentStore {
       () => prepareImageFile(input, this.imageLimits, this.normalizationPolicy),
     )))
     const refs: ImageAttachmentRef[] = []
-    for (const image of prepared) refs.push(await commitPreparedImageFile(this.root, image))
+    for (const image of prepared) refs.push(await commitPreparedImageFile(this.root, image, this.capacityGuard))
     return refs
   }
 
@@ -158,7 +204,7 @@ export class LocalAttachmentStore extends AttachmentStore {
     const prepared = await this.compression.run(
       () => prepareImageFile(input, this.imageLimits, this.normalizationPolicy),
     )
-    return commitPreparedImageFile(this.root, prepared)
+    return commitPreparedImageFile(this.root, prepared, this.capacityGuard)
   }
 
   async readImage(ref: ImageAttachmentRef, signal?: AbortSignal): Promise<StoredImageAttachment> {
@@ -170,11 +216,11 @@ export class LocalAttachmentStore extends AttachmentStore {
   }
 
   override async saveFile(input: SaveFileAttachment): Promise<FileAttachmentRef> {
-    return saveFileVerbatim(this.root, input)
+    return saveFileVerbatim(this.root, input, this.capacityGuard)
   }
 
   override async saveFileStream(input: SaveFileStreamAttachment): Promise<FileAttachmentRef> {
-    return saveFileStreamVerbatim(this.root, input)
+    return saveFileStreamVerbatim(this.root, input, this.capacityGuard)
   }
 
   override readFileStream(ref: FileAttachmentRef, signal?: AbortSignal): AsyncIterable<Uint8Array> {

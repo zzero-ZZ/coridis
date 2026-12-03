@@ -179,22 +179,31 @@ async function ensureDurableHome(path: string): Promise<string> {
   return home
 }
 
+/** Called after a digest is known and before a new object becomes visible. */
+export type PublishGuard = (info: {
+  sha256: string
+  bytes: number
+  target: string
+}) => Promise<void>
+
 /**
  * Publish one already verified normalized image below a versioned attachment root.
  * @param root - absolute `DSH_HOME/attachments/v1` root.
  * @param prepared - deterministic normalized bytes and reference.
+ * @param guard - optional capacity/write admission before publication.
  * @returns durable content-addressed normalized image reference.
  */
 export async function commitPreparedImageFile(
   root: string,
   prepared: PreparedImageFile,
+  guard?: PublishGuard,
 ): Promise<ImageAttachmentRef> {
   const normalized = prepared.data
   const sha256 = ensureReference(prepared.ref)
   if (digest(normalized) !== sha256 || normalized.byteLength !== prepared.ref.bytes) {
     throw new AttachmentError('Prepared attachment bytes do not match their reference.', 'ATTACHMENT_CORRUPT')
   }
-  await publishImmutableObject(root, normalizedImagePath(root, prepared.ref), normalized, sha256)
+  await publishImmutableObject(root, normalizedImagePath(root, prepared.ref), normalized, sha256, guard)
   return prepared.ref
 }
 
@@ -207,12 +216,14 @@ export async function commitPreparedImageFile(
  * @param target - absolute final object path below `root`.
  * @param data - exact object bytes whose digest is `sha256`.
  * @param sha256 - hex digest the stored bytes must match on deduplication.
+ * @param guard - optional capacity/write admission before publication.
  */
 export async function publishImmutableObject(
   root: string,
   target: string,
   data: Uint8Array,
   sha256: string,
+  guard?: PublishGuard,
 ): Promise<void> {
   const staged = await stageImmutableObject(root, (function* (): Iterable<Uint8Array> {
     yield data
@@ -220,6 +231,14 @@ export async function publishImmutableObject(
   if (staged.sha256 !== sha256) {
     await removeTemporary(staged.path)
     throw new AttachmentError('Attachment bytes do not match their publication digest.', 'ATTACHMENT_CORRUPT')
+  }
+  if (guard !== undefined) {
+    try {
+      await guard({ sha256, bytes: staged.bytes, target })
+    } catch (error) {
+      await removeTemporary(staged.path)
+      throw error
+    }
   }
   await publishStagedObject(root, target, staged)
 }
@@ -237,6 +256,7 @@ export interface StreamedImmutableObject {
  * @param data - exact object bytes in order.
  * @param targetFor - derive the final absolute target from the completed digest and byte count.
  * @param signal - optional cancellation for source reads and storage writes.
+ * @param guard - optional capacity/write admission before publication.
  * @returns digest and exact byte count of the published object.
  */
 export async function publishImmutableObjectStream(
@@ -244,11 +264,13 @@ export async function publishImmutableObjectStream(
   data: AsyncIterable<Uint8Array>,
   targetFor: (sha256: string, bytes: number) => string,
   signal?: AbortSignal,
+  guard?: PublishGuard,
 ): Promise<StreamedImmutableObject> {
   const staged = await stageImmutableObject(root, data, signal)
   let target: string
   try {
     target = targetFor(staged.sha256, staged.bytes)
+    if (guard !== undefined) await guard({ sha256: staged.sha256, bytes: staged.bytes, target })
   } catch (error) {
     /* v8 ignore start -- The local target callback constructs a validated reference from this function's digest. */
     await removeTemporary(staged.path)
@@ -406,6 +428,7 @@ async function removeTemporary(path: string): Promise<void> {
  * @param input - submitted encoded bytes and declared media type.
  * @param limits - resolved source admission policy.
  * @param policy - resolved normalization policy.
+ * @param guard - optional capacity/write admission before publication.
  * @returns durable content-addressed normalized image reference.
  */
 export async function saveImageFile(
@@ -413,8 +436,9 @@ export async function saveImageFile(
   input: SaveImageAttachment,
   limits: ImageAttachmentLimits,
   policy: NormalizationPolicy,
+  guard?: PublishGuard,
 ): Promise<ImageAttachmentRef> {
-  return commitPreparedImageFile(root, await prepareImageFile(input, limits, policy))
+  return commitPreparedImageFile(root, await prepareImageFile(input, limits, policy), guard)
 }
 
 /**
