@@ -49,13 +49,13 @@ zz-agent -p "file:///home/me/report.txt 总结一下要点"
 zz-agent -p "看看 [截图](file:///home/me/shot.png) 里的报错"
 ```
 
-图片（PNG / JPEG / WebP / GIF）先归一化成 8-bit sRGB/sRGBA，再以原生图片块送给模型；其他文件按原字节存为只读副本，模型只拿到本地句柄，需要时用 `read_file` 按需读取。文件按内容哈希去重，存在 `$ZZ_AGENT_HOME/attachments/v1`，会话只存 `📎 文件名 (大小) [image|file:sha256:… <字节>B]` 清单行，`/resume` 后仍能加载。只识别显式引用，不猜裸路径；默认单图 50 MB、单条消息 20 张图片、图片总量 200 MB，普通文件不设应用层大小上限。TUI 里也可以先 `/attach <路径...>` 暂存，再用 `/attachments` 查看、`/attachments rm <序号>` 或 `/attachments clear` 管理；暂存的文件随下一条消息一起发送。PDF / Word 暂不做文本抽取；细节与路线图见 `docs/multimodal.md`。
+图片（PNG / JPEG / WebP / GIF）先归一化成 8-bit sRGB/sRGBA，再按模型能力选择原生图片块或文本占位；PDF / DOCX / Markdown / 纯文本在 `read_file` 时抽取文本，其他文件按原字节存为只读副本，模型只拿到本地句柄。文件按内容哈希去重，存在 `$ZZ_AGENT_HOME/attachments/v1`，会话只存 `📎 文件名 (大小) [image|file:sha256:… <字节>B]` 清单行，`/resume` 后仍能加载。只识别显式引用，不猜裸路径；默认单图 50 MB、单条消息 20 张图片、图片总量 200 MB，每次请求最多带 8 张 / 16 MiB 历史图片（从最旧的开始淘汰），普通文件不设应用层大小上限。TUI 里也可以先 `/attach <路径...>` 暂存，再用 `/attachments` 查看、`/attachments rm <序号>`、`/attachments clear` 管理；暂存的文件随下一条消息一起发送。附件 store 默认上限 2 GiB，`/attachments gc` 清理未被会话或暂存列表引用的对象。PDF 无文本层、旧版 `.doc` 等限制见 `docs/multimodal.md`。
 
 `zz-agent` 来自仓库根目录的启动脚本（已软链到 `~/.local/bin/zz-agent`），
 在任意目录都能运行；直接执行 `./zz-agent` 效果相同。
 
 界面内命令：`/help` 说明 · `/clear` 清空 · `/copy [n|all]` 把回答复制出去（OSC 52 写剪贴板，
-同时存一份 txt）· `/attach <路径...>` 暂存本地文件 · `/attachments [rm n|clear]` 管理暂存 ·
+同时存一份 txt）· `/attach <路径...>` 暂存本地文件 · `/attachments [rm n|clear|gc]` 管理暂存或清理旧附件 ·
 `/mouse` 开关鼠标上报（关掉后可用终端原生拖选复制）· `/sessions` 列出
 历史会话 · `/resume 序号` 打开某段历史继续聊 · `/memory [list|rm <id>|clear]` 查看或删除长期记忆 ·
 `/fetch <url>` 直接抓一个页面 · `/exit` 退出。
