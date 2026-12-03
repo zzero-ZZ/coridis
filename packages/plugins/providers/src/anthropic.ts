@@ -10,7 +10,7 @@
 
 import type { Context } from 'cordis'
 import z from 'schemastery'
-import { LlmAdapter, ToolCallId } from '@zz-agent/core/llm'
+import { LlmAdapter, ToolCallId, offloadedImageText, textOnlyImageText } from '@zz-agent/core/llm'
 import type { ContentBlock, GenerateOptions, StreamChunk, TokenUsage } from '@zz-agent/core/llm'
 import type { ImageMediaType } from '@zz-agent/core/attachment'
 import { ConfigSchema as makeConfigSchema, apply as register, textOf, validateSequence } from './shared.ts'
@@ -105,17 +105,28 @@ interface PendingBlock {
   named: boolean
 }
 
+/** Optional route capabilities supplied by the CLI or an embedder. */
+export interface AdapterOptions {
+  /** Whether this exact model accepts native image parts. Default: true. */
+  supportsImages?: boolean
+}
+
 /** The adapter implementation registered on `ctx.llm`. */
 export class AnthropicAdapter extends LlmAdapter {
+  private readonly supportsImages: boolean
+
   /**
    * @param config - resolved endpoint, credential source, and model list.
    * @param readImage - resolve durable image bytes for a multimodal request.
+   * @param options - route capabilities that are not part of the wire config.
    */
   constructor(
     private readonly config: Required<Config>,
     private readonly readImage?: ReadImageAttachment,
+    options: AdapterOptions = {},
   ) {
     super()
+    this.supportsImages = options.supportsImages ?? true
   }
 
   get id(): string {
@@ -401,6 +412,14 @@ export class AnthropicAdapter extends LlmAdapter {
         continue
       }
       if (block.type !== 'image') continue
+      if (block.offloaded === true) {
+        blocks.push({ type: 'text', text: offloadedImageText(block.attachment) })
+        continue
+      }
+      if (!this.supportsImages) {
+        blocks.push({ type: 'text', text: textOnlyImageText(block.attachment) })
+        continue
+      }
       const image = await this.readImage?.(block.attachment)
       if (image === undefined) {
         blocks.push({ type: 'text', text: `[图片不可用：${block.attachment.name ?? '未命名'}]` })

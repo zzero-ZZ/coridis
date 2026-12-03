@@ -37,6 +37,7 @@ import { archiveToolResults } from '../agent/artifacts.ts'
 import { dateStamp, systemPrompt } from '../agent/prompt.ts'
 import type { ChatMessage } from '../agent/types.ts'
 import { DEFAULT_SEARCH_BUDGET, WebTurnPolicy, parseArguments } from '../agent/web-policy.ts'
+import { modelSupportsImages } from '../agent/vision.ts'
 import { toolCallDetail, toolResultDetail, withCliPresentation } from './tool-executor.ts'
 import { loadMemories } from '../memory/store.ts'
 import { recall } from '../memory/recall.ts'
@@ -133,6 +134,11 @@ export interface LlmSourceOptions {
   protocol?: LlmProtocol
   /** System prompt prepended to every request, overriding the preset persona. */
   system?: string
+  /**
+   * Whether the selected model accepts native image parts. Omit to resolve it
+   * from the model id and `ZZ_AGENT_LLM_VISION`.
+   */
+  vision?: boolean
   /** Initial agent preset; unknown names fall back to `default`. */
   preset?: string
   /**
@@ -180,6 +186,7 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
   // Both adapters expose the same `stream()` contract; the route id follows the
   // dialect so reply provenance in the transcript matches the wire actually used.
   const provider = protocol === 'anthropic' ? 'anthropic-messages' : 'openai-compatible'
+  const supportsImages = options.vision ?? modelSupportsImages(model)
   const adapter = protocol === 'anthropic'
     ? new AnthropicAdapter({
         provider,
@@ -189,14 +196,14 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
         timeoutMs,
         maxTokens: ANTHROPIC_MAX_TOKENS,
         apiVersion: '2023-06-01',
-      }, readImageAttachment)
+      }, readImageAttachment, { supportsImages })
     : new OpenAiCompatibleAdapter({
         provider,
         baseURL,
         apiKeyEnv,
         models: [model],
         timeoutMs,
-      }, readImageAttachment)
+      }, readImageAttachment, { supportsImages })
 
   // A runtime toggle survives preset switches: each preset mounts its own web
   // stack, so the chosen strategy is re-applied to the new one.

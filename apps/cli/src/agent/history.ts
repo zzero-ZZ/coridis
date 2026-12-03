@@ -13,13 +13,17 @@ import {
   createUserMessage,
   ToolCallId,
 } from '@zz-agent/core/llm'
-import type { ContentBlock } from '@zz-agent/core/llm'
+import type { ContentBlock, Message } from '@zz-agent/core/llm'
 import type { ChatMessage, WireMessages } from './types.ts'
 
 /** Default transcript budget; one turn's tool results usually fit well below it. */
 export const DEFAULT_CONTEXT_CHARS = 60_000
 /** Cap for the deterministic summary that replaces old turns. */
 export const DEFAULT_SUMMARY_CHARS = 4_000
+/** Most images one request may carry, across the whole rehydrated history. */
+export const DEFAULT_IMAGE_BUDGET_COUNT = 8
+/** Aggregate normalized-image bytes one request may carry. */
+export const DEFAULT_IMAGE_BUDGET_BYTES = 16 * 1024 * 1024
 
 /** Positive integer environment override, or the default. */
 function positiveInt(raw: string | undefined, fallback: number): number {
@@ -163,6 +167,84 @@ function clip(value: string, maxChars: number): string {
 }
 
 
+/**
+ * One image occurrence selected for request construction. Counting whole
+ * occurrences rather than durable message groups means a single old message
+ * with five images can be partly retained without touching tool pairs.
+ */
+interface ImageOccurrence {
+  message: number
+  block: number
+  bytes: number
+}
+
+/** Per-request image budget; defaults are overridable by environment. */
+export interface ImageBudget {
+  maxImages?: number
+  maxBytes?: number
+}
+
+/** Resolve the image budget from explicit options, the environment, then defaults. */
+export function imageBudget(explicit: ImageBudget = {}): Required<ImageBudget> {
+  return {
+    maxImages: explicit.maxImages !== undefined && explicit.maxImages > 0
+      ? Math.floor(explicit.maxImages)
+      : positiveInt(process.env.ZZ_AGENT_IMAGE_BUDGET_COUNT, DEFAULT_IMAGE_BUDGET_COUNT),
+    maxBytes: explicit.maxBytes !== undefined && explicit.maxBytes > 0
+      ? Math.floor(explicit.maxBytes)
+      : positiveInt(process.env.ZZ_AGENT_IMAGE_BUDGET_BYTES, DEFAULT_IMAGE_BUDGET_BYTES),
+  }
+}
+
+/**
+ * Mark the oldest images as `offloaded` until the request fits its image
+ * count/byte budget. The newest image is always retained even when it alone
+ * exceeds the byte budget; sending one oversized image is better than silently
+ * turning the user's current screenshot into a placeholder. Adapters project an
+ * offloaded block to text, so no later stage reads its bytes.
+ * @param messages - wire messages after user content rehydration.
+ * @param options - count and byte ceilings.
+ * @returns the original array when every image fits, otherwise shallow message
+ *   copies with `offloaded: true` on the oldest occurrences.
+ */
+export function applyImageBudget(
+  messages: readonly Message[],
+  options: ImageBudget = {},
+): Message[] {
+  const { maxImages, maxBytes } = imageBudget(options)
+  const occurrences: ImageOccurrence[] = []
+  for (const [messageIndex, message] of messages.entries()) {
+    for (const [blockIndex, block] of message.content.entries()) {
+      if (block.type === 'image' && block.offloaded !== true) {
+        occurrences.push({ message: messageIndex, block: blockIndex, bytes: block.attachment.bytes })
+      }
+    }
+  }
+  if (occurrences.length === 0) return [...messages]
+
+  let remaining = occurrences.length
+  let bytes = occurrences.reduce((sum, occurrence) => sum + occurrence.bytes, 0)
+  const offloaded = new Set<string>()
+  for (let index = 0; index < occurrences.length - 1; index++) {
+    if (remaining <= maxImages && bytes <= maxBytes) break
+    const occurrence = occurrences[index]!
+    offloaded.add(`${occurrence.message}:${occurrence.block}`)
+    remaining--
+    bytes -= occurrence.bytes
+  }
+  if (offloaded.size === 0) return [...messages]
+
+  return messages.map((message, messageIndex): Message => {
+    let changed = false
+    const content = message.content.map((block, blockIndex) => {
+      if (!offloaded.has(`${messageIndex}:${blockIndex}`) || block.type !== 'image') return block
+      changed = true
+      return { ...block, offloaded: true as const }
+    })
+    return changed ? { ...message, content } : message
+  })
+}
+
 /** Turn one durable transcript into adapter input, preserving tool pair order. */
 export async function toWireMessages(
   messages: readonly ChatMessage[],
@@ -203,5 +285,5 @@ export async function toWireMessages(
         break
     }
   }
-  return wire
+  return applyImageBudget(wire)
 }
