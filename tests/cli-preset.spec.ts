@@ -153,21 +153,18 @@ test('an unknown preset falls back to default and says why', async (t) => {
   assert.match(applied.problem ?? '', /未找到预设 does-not-exist/)
 })
 
-test('news and default carry different sourcing rules', async () => {
+test('news and default carry different sourcing principles, not step lists', async () => {
   const news = await loadPreset('news')
   const fallback = await loadPreset('default')
   assert.ok(news !== undefined && fallback !== undefined)
 
-  // News keeps the hard two-search cap and keeps the per-window rule: day for
-  // "today", week/month for wider windows. The old "always day" rule is gone.
-  assert.match(news.persona, /最多调用 web_search 两次/)
-  assert.match(news.persona, /freshness: "day"；周内用 "week"，月内用 "month"/)
-  assert.doesNotMatch(news.persona, /一律按当天处理/)
-  assert.match(news.persona, /当天报道抓不到时/)
-  // Default drops the cap and accepts community/encyclopedia sources.
-  assert.doesNotMatch(fallback.persona, /最多调用 web_search 两次/)
-  assert.match(fallback.persona, /社区讨论、百科、视频/)
-  assert.match(fallback.persona, /4～6 组/)
+  // News states goals and source quality; the budget lives only in the loop.
+  assert.match(news.persona, /原发与权威来源/)
+  assert.match(news.persona, /独立来源交叉验证/)
+  assert.doesNotMatch(news.persona, /最多调用 web_search|第一轮|第二轮|\d+ 次/)
+  // Default accepts community/encyclopedia sources and has no query-count rule.
+  assert.match(fallback.persona, /社区讨论、百科/)
+  assert.doesNotMatch(fallback.persona, /最多调用 web_search|4～6 组|严格只发两条/)
 })
 
 test('a user file can add or override a preset; malformed files are ignored', async () => {

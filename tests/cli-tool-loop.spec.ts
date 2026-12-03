@@ -579,7 +579,7 @@ test('the loop stops a turn after eight search calls', async (t) => {
   assert.equal(blocked?.length, 2)
 })
 
-test('a broad survey question gets the larger search budget', async (t) => {
+test('question shape no longer changes the search budget', async (t) => {
   const searches = (prefix: string, count: number) => Array.from({ length: count }, (_, index) => ({
     id: `${prefix}_${index}`,
     name: 'web_search',
@@ -587,7 +587,6 @@ test('a broad survey question gets the larger search budget', async (t) => {
   }))
   const server = await startServer(index => {
     if (index < 3) return multiToolTurn(searches(`round${index}`, 4))
-    if (index === 3) return multiToolTurn(searches('extra', 2))
     return sse([
       { choices: [{ delta: { content: '按已有信息作答。' } }] },
       { choices: [{ delta: {}, finish_reason: 'stop' }] },
@@ -604,8 +603,9 @@ test('a broad survey question gets the larger search budget', async (t) => {
     web: web.ctx,
   })
 
+  // The old regex gave list/survey prompts 12 calls. The loop now has one cap.
   await collect(source, '盘点一下最近的热梗')
-  assert.equal(web.search.requests.length, 12)
+  assert.equal(web.search.requests.length, 8)
 })
 
 test('the loop answers after MAX_TOOL_ROUNDS with one tool-free wrap-up request', async (t) => {

@@ -175,13 +175,13 @@ function systemPrompt(model: string, preset: AgentPreset): string {
     '回答简短直接，先给结论；不要在开头复述用户的问题。',
     '输出纯文本，不要使用 Markdown 表格或代码块围栏。',
     `今天是 ${today}。涉及“最近/最新/今天”的问题以这个日期为准，不要为确认日期反复搜索。`,
-    '判断时效：问“最新/最近/今年/现在”时，搜索要带 freshness（day/week/month），并优先点开最近发布的页面核对；不要拿记忆里的旧闻冒充最新进展。',
-    '问明确历史日期或旧信息时，按那个日期检索，不要加 freshness，也不要用今天的热点替换。',
-    '新闻、热点和争议性信息至少找两个独立来源交叉核对；页面没有发布日期时明确说“未标注日期”，不要猜。',
-    '通识、定义和稳定事实不必搜索；只有答案依赖当前网络信息时才调用工具。',
-    '检索策略：一次 web_search 提交 2～4 组互补查询；普通问题总计不超过 8 次检索，盘点/榜单类可以到 12 次；拿到 2～3 个能互相印证的来源就开始回答。',
-    '不要重复抓取已经读过的页面，也不要重复提交相同查询；工具会跳过重复请求，并提示你使用上文已有结果。',
-    '不要把问题拆成单个汉字或“最近/什么”这类泛词去搜；关键事实缺失或来源冲突时才继续换词。',
+    '答案依赖当前外部信息时使用工具，通识、定义和稳定事实直接回答。',
+    '搜什么、搜几次、先读哪一页、是否换来源都由你判断：以补足答案所需的证据为目标，证据够了就停止。',
+    '不要重复相同查询或已经读过的页面；没有新证据时换角度或换来源，而不是机械重试。',
+    '时间问题在查询和来源判断里表达时间范围；历史日期按那个日期查，不要把今天的热点套到过去。',
+    '新闻、热点和争议性信息优先找独立来源交叉核对；页面没有发布日期时明确说“未标注日期”，不要猜。',
+    '来源冲突、关键事实缺失或多个说法并存时，优先原发/权威来源并交叉核对；拿不到就如实说明。',
+    '不要把问题拆成单个汉字或“最近/什么”这类泛词去搜。',
   ]
   if (preset.persona.trim() !== '') lines.push(preset.persona.trim())
   // This overrides any persona instruction to quote full URLs (including the
@@ -201,18 +201,18 @@ function systemPrompt(model: string, preset: AgentPreset): string {
  * without tools so the user always gets a written answer.
  */
 const MAX_TOOL_ROUNDS = 8
-/** Default hard stop for one turn; broad surveys need a little more recall. */
+/**
+ * Hard stop for one turn's searches. The model decides what to search and how
+ * often; this cap only stops a runaway loop. It is deliberately the single
+ * source of truth for the budget — prompts do not repeat the number.
+ */
 const MAX_SEARCH_CALLS = 8
-const BROAD_SEARCH_CALLS = 12
-const BROAD_QUESTION = /盘点|榜单|排行|排名|有哪些|合集|汇总|top\s*\d|list/i
 /** Two dry searches in a row mean the query space is exhausted. */
 const DRY_SEARCH_LIMIT = 2
 
-/** Search budget for one turn: broad list/survey questions get more recall. */
-function searchBudgetFor(prompt: string): number {
-  const override = positiveInt(process.env.ZZ_AGENT_MAX_SEARCH_CALLS)
-  if (override !== undefined) return override
-  return BROAD_QUESTION.test(prompt) ? BROAD_SEARCH_CALLS : MAX_SEARCH_CALLS
+/** Search budget for one turn, or a positive environment override. */
+function searchBudget(): number {
+  return positiveInt(process.env.ZZ_AGENT_MAX_SEARCH_CALLS) ?? MAX_SEARCH_CALLS
 }
 
 /** Parse a positive integer environment override; invalid values are ignored. */
@@ -313,7 +313,7 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
       // call; the assistant's recorded tool call keeps exactly what the model
       // sent, so the next round sees a consistent transcript.
       const focus = [...messages].reverse().find(message => message.role === 'user')?.content.trim() ?? ''
-      const searchBudget = searchBudgetFor(focus)
+      const budget = searchBudget()
 
       // The view lists the sources the tools really returned and warns about
       // URLs the model wrote on its own; both are collected across the turn.
@@ -470,7 +470,7 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
             }
             const read = fetchReadKey(executed)
             const previous = read === undefined ? undefined : fetchedPages.get(read.key)
-            const overBudget = call.name === 'web_search' && searchCalls >= searchBudget
+            const overBudget = call.name === 'web_search' && searchCalls >= budget
             const dryStop = call.name === 'web_search' && drySearches >= DRY_SEARCH_LIMIT
             const skip = overBudget
               ? 'budget' as const
@@ -490,8 +490,8 @@ export async function createLlmChatSource(options: LlmSourceOptions = {}): Promi
             let outcome: ToolOutcome
             if (skip === 'budget') {
               outcome = {
-                text: `本轮 web_search 已达 ${searchBudget} 次上限，请基于已有结果作答；缺什么就直说。`,
-                detail: `本轮 web_search 已达 ${searchBudget} 次上限`,
+                text: `本轮 web_search 已达 ${budget} 次上限，请基于已有结果作答；缺什么就直说。`,
+                detail: `本轮 web_search 已达 ${budget} 次上限`,
                 isError: false,
               }
             } else if (skip === 'dry') {
