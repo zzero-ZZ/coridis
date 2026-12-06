@@ -40,6 +40,7 @@ export class WebTurnPolicy implements TurnPolicy {
   private readonly seenBefore: Set<string>
   private readonly seenNow = new Set<string>()
   private readonly fetchedPages = new Map<string, string>()
+  private readonly failedPages = new Map<string, string>()
   private searchCalls = 0
   private drySearches = 0
 
@@ -94,6 +95,13 @@ export class WebTurnPolicy implements TurnPolicy {
       const executed = withFetchFocus(call, this.focus)
       const read = fetchReadKey(executed)
       if (read !== undefined) {
+        // A failed read has no text to re-select, so a different `focus` is
+        // not a reason to retry: the page will fail the same way and only
+        // burns another request and another tool round.
+        const failed = this.failedPages.get(canonicalUrl(read.url))
+        if (failed !== undefined) {
+          return { executed, skip: failedFetchOutcome(failed) }
+        }
         const withinTurn = this.fetchedPages.has(read.key)
         // A URL read in an earlier turn stays skipped even if its full text
         // was compacted away; the model can cite the existing source instead.
@@ -112,7 +120,18 @@ export class WebTurnPolicy implements TurnPolicy {
   }
 
   after(call: ToolCallBlock, executed: ToolCallBlock, result: ToolExecutionResult): ToolResultPatch {
-    if (result.isError) return {}
+    if (result.isError) {
+      if (call.name === 'web_fetch') {
+        const read = fetchReadKey(executed)
+        if (read !== undefined) {
+          this.failedPages.set(
+            canonicalUrl(read.url),
+            clipDetail(contentText(result.content)),
+          )
+        }
+      }
+      return {}
+    }
     const text = contentText(result.content)
     if (call.name === 'web_search') {
       const keys = [...new Set(extractUrls(text).map(url => canonicalUrl(url)))]
@@ -129,6 +148,8 @@ export class WebTurnPolicy implements TurnPolicy {
     if (call.name === 'web_fetch') {
       const read = fetchReadKey(executed)
       if (read !== undefined) {
+        const failed = failedFetchReason(text)
+        if (failed !== undefined) this.failedPages.set(canonicalUrl(read.url), failed)
         this.fetchedPages.set(read.key, text)
         this.seenNow.add(canonicalUrl(read.url))
       }
@@ -182,6 +203,33 @@ function duplicateFetchOutcome(text: string | undefined): NonNullable<ToolDecisi
     text: `该 URL 此前已抓取过（${summary}），不再重复请求。信息不足请换来源，不要重复抓同一页。`,
     detail: '已抓取过，跳过',
   }
+}
+
+/**
+ * A response that cannot be used as article text: non-2xx, an anti-bot
+ * challenge, or an empty/JS shell. The header is produced by `web_fetch`, so
+ * the same rule that warns the model also drives the retry guard. A missing
+ * header (an older provider or a malformed result) is not treated as failure.
+ */
+function failedFetchReason(text: string): string | undefined {
+  const notice = /^\[HTTP (\d+)(?: · ([^\]]*))?\]/.exec(text)
+  if (notice === null) return undefined
+  const status = Number(notice[1])
+  if (status >= 200 && status < 300 && notice[2] === undefined) return undefined
+  return clipDetail(notice[2] === undefined ? `HTTP ${status}` : `HTTP ${status} · ${notice[2]}`)
+}
+
+/** One-line reason for a skipped retry; bounded so it cannot flood the log. */
+function failedFetchOutcome(reason: string): NonNullable<ToolDecision['skip']> {
+  return {
+    text: `该 URL 此前抓取失败（${reason}），本轮不再重试。请换来源，或基于搜索摘要作答。`,
+    detail: '此前抓取失败，跳过',
+  }
+}
+
+function clipDetail(text: string): string {
+  const flat = text.replace(/\s+/g, ' ').trim()
+  return flat.length <= 80 ? flat : `${flat.slice(0, 80)}…`
 }
 
 /** Turn a search that discovered nothing new into an explicit stop signal. */
