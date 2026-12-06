@@ -12,6 +12,8 @@ import type { Config as ToolWebConfig } from '@zz-agent/web/tools'
 import { normalizeSites } from '@zz-agent/web/search/shared'
 import WebRuntime from '@zz-agent/web'
 import * as HttpFetchPlugin from '@zz-agent/web/fetch/http'
+import * as TavilyExtractPlugin from '@zz-agent/web/fetch/tavily-extract'
+import { FetchChainProvider } from '@zz-agent/web/fetch/chain'
 import * as ChainPlugin from '@zz-agent/web/search/fallback'
 import ToolsService from '@zz-agent/core/tools'
 import type { ToolDefinition } from '@zz-agent/core/tools'
@@ -94,11 +96,39 @@ export function llmCredentialsPresent(apiKeyEnv: string = DEFAULT_KEY_ENV): bool
 }
 
 /**
+ * Mount the fetch stack shared by conversations and `/fetch`: direct HTTP
+ * first, then Tavily Extract only when the direct response is unusable
+ * (403/202 challenge, empty body, JS shell). The extract provider is a no-op
+ * without `TAVILY_API_KEY`, so local-only setups keep working.
+ */
+async function mountFetchStack(ctx: Context): Promise<void> {
+  await ctx.plugin(HttpFetchPlugin, {
+    timeoutMs: 30_000,
+    maxBytes: 1_000_000,
+    userAgent: BROWSER_USER_AGENT,
+    authDir: authDirectory(),
+  })
+  await ctx.plugin(TavilyExtractPlugin, { timeoutMs: 12_000 })
+  const http = ctx.web.getFetchProvider('http')
+  const extract = ctx.web.getFetchProvider('tavily-extract')
+  const children = [http, extract].filter(
+    (provider): provider is NonNullable<typeof provider> => provider !== undefined,
+  )
+  const chain = new FetchChainProvider(children, {
+    logger: message => console.debug(message),
+  })
+  ctx.effect(
+    () => ctx.web.registerFetchProvider(chain),
+    'cli.fetch-chain.registerFetchProvider()',
+  )
+}
+
+/**
  * Mount the CLI's web stack: one search provider (the sequential chain by
  * default, the parallel fusion strategy when `ZZ_AGENT_SEARCH_MODE=fusion`),
- * plus the local HTTP fetch. Mounting the chain's children individually as well
- * would leave five usable search providers and make `ctx.web` selection
- * ambiguous.
+ * plus the HTTP → Tavily Extract fetch chain. Mounting the search chain's
+ * children individually as well would leave five usable providers and make
+ * `ctx.web` selection ambiguous.
  *
  * The order comes from the preset, so news and default can disagree about
  * which backend reads a Chinese question best without a second web stack.
@@ -106,13 +136,8 @@ export function llmCredentialsPresent(apiKeyEnv: string = DEFAULT_KEY_ENV): bool
 export async function createWebContext(order: readonly string[]): Promise<Context> {
   const mode = process.env[SEARCH_MODE_ENV] === 'fusion' ? 'fusion' : 'fallback'
   const ctx = new Context()
-  await ctx.plugin(WebRuntime, { searchProvider: 'chain', fetchProvider: 'http' })
-  await ctx.plugin(HttpFetchPlugin, {
-    timeoutMs: 30_000,
-    maxBytes: 1_000_000,
-    userAgent: BROWSER_USER_AGENT,
-    authDir: authDirectory(),
-  })
+  await ctx.plugin(WebRuntime, { searchProvider: 'chain', fetchProvider: 'fetch-chain' })
+  await mountFetchStack(ctx)
   await ctx.plugin(ChainPlugin, { order: [...order], providers: {}, mode })
   return ctx
 }
@@ -172,13 +197,8 @@ let manualFetchContext: Promise<Context> | undefined
 export function fetchContext(): Promise<Context> {
   manualFetchContext ??= (async () => {
     const ctx = new Context()
-    await ctx.plugin(WebRuntime, { fetchProvider: 'http' })
-    await ctx.plugin(HttpFetchPlugin, {
-      timeoutMs: 30_000,
-      maxBytes: 1_000_000,
-      userAgent: BROWSER_USER_AGENT,
-      authDir: authDirectory(),
-    })
+    await ctx.plugin(WebRuntime, { fetchProvider: 'fetch-chain' })
+    await mountFetchStack(ctx)
     return ctx
   })().catch((error: unknown) => {
     // Let the next `/fetch` retry instead of caching a failed setup forever.

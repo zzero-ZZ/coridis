@@ -199,6 +199,11 @@ export class WebRuntime extends Service {
     return this.registerProvider(this.fetchProviders, provider)
   }
 
+  /** A registered fetch provider by id, for runtime composition and diagnostics. */
+  getFetchProvider(id: string): WebFetchProvider | undefined {
+    return this.fetchProviders.get(id)
+  }
+
   /**
    * Run one search through the selected provider, capped to `maxResults`.
    * @param request - queries and result bound.
