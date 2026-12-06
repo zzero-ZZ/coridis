@@ -189,7 +189,7 @@ packages/
     attachment-local/      内容寻址附件 store / 图片归一化 / GC
   boot/app-boot/           profile 组合与启动
 src/core/                  vendored 上游核心（不改）
-tests/                     离线测试（node:test）
+tests/                     离线为主的测试（node:test）
 docs/                      状态 / 架构 / 评测 / 多模态 / 面试笔记
 ```
 
@@ -208,7 +208,7 @@ docs/                      状态 / 架构 / 评测 / 多模态 / 面试笔记
 
 ## 状态与已知限制
 
-- **测试**：42 个测试文件、255 项；`pnpm run typecheck` 通过；默认套件离线运行，本机约 11 秒。
+- **测试**：42 个测试文件、255 项；`pnpm run typecheck` 通过；本机约 11.7 秒。默认套件以离线用例为主，其中 `tests/tencent-sports.spec.ts` 会真实访问腾讯新闻，网络不通时这一项会失败。
 - **上游循环**：vendored `src/core/agent{,loop}` 因 `FiberState` const enum 在 tsx 下加载失败，未启用；CLI 使用自己的 `apps/cli/src/agent/loop.ts`，尚未迁回上游。
 - **正文仍有边界**：登录、付费墙、纯 JS 应用和视频页即使回退也可能读不到；回答会明确写“未读到正文”，并只依据搜索摘要。视频内容需要 transcript 或另一层多模态能力。
 - **文档抽取**：扫描版 PDF 没有 OCR；CID 编码且无 `ToUnicode` 映射的 PDF 可能抽不出文本；旧版 `.doc` 明确拒绝并提示另存为 `.docx`。
@@ -220,11 +220,11 @@ docs/                      状态 / 架构 / 评测 / 多模态 / 面试笔记
 
 ```bash
 pnpm run typecheck        # TypeScript 编译检查
-pnpm test                 # tests/*.spec.ts，全部离线
+pnpm test                 # tests/*.spec.ts，离线为主（tencent-sports 需网络）
 pnpm run test:live        # 真实网络 / API key，单独运行
 ```
 
-使用仓库内工具链时，把 `pnpm` 换成 `./.local/bin/pnpm`。默认测试不依赖网络和凭据；live 测试放在 `tests/live/`，需要 `.env` 中的真实配置。
+使用仓库内工具链时，把 `pnpm` 换成 `./.local/bin/pnpm`。除 `tencent-sports.spec.ts` 外，默认测试不依赖网络和凭据；live 测试放在 `tests/live/`，需要 `.env` 中的真实配置。
 
 <div align="center">
   <sub>Built with Cordis · Inspired by deepseek-harness</sub>
