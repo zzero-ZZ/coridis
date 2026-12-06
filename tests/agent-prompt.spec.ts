@@ -33,3 +33,11 @@ test('the prompt keeps the date, model identity, and citation constraint', async
   assert.match(prompt, /test-model/)
   assert.match(prompt, /不要手写 URL/)
 })
+
+test('the prompt requires resolving conflicting numbers instead of punting', async () => {
+  const preset = await loadPreset('news')
+  assert.ok(preset !== undefined)
+  const prompt = systemPrompt('test-model', preset)
+  assert.match(prompt, /不要用“以官方为准”把问题退回给用户/)
+  assert.match(prompt, /列出冲突的具体数值和各自来源/)
+})

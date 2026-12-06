@@ -55,6 +55,7 @@ const RULES: readonly Rule[] = [
     'nature.com', 'science.org', 'cell.com', 'thelancet.com', 'nejm.org',
     'bmj.com', 'pnas.org', 'arxiv.org', 'doi.org', 'pubmed.ncbi.nlm.nih.gov',
     'ncbi.nlm.nih.gov', 'clinicaltrials.gov',
+    'nba.com', 'stats.nba.com', 'fiba.basketball',
     'github.com', 'gitlab.com', 'npmjs.com', 'pypi.org', 'developer.mozilla.org',
     'w3.org', 'ietf.org', 'rfc-editor.org',
     'openai.com', 'anthropic.com', 'deepmind.google', 'blog.google',
@@ -74,7 +75,8 @@ const RULES: readonly Rule[] = [
   // Established outlets with editorial standards, though not the primary source.
   ...['nytimes.com', 'wsj.com', 'ft.com', 'bloomberg.com', 'economist.com',
     'theguardian.com', 'washingtonpost.com', 'cnbc.com', 'abcnews.go.com',
-    'cbsnews.com', 'nbcnews.com', 'aljazeera.com', 'scmp.com', 'huanqiu.com']
+    'cbsnews.com', 'nbcnews.com', 'aljazeera.com', 'scmp.com', 'huanqiu.com',
+    'espn.com', 'basketball-reference.com', 'si.com', 'theathletic.com']
     .map(domain => ({ domain, tier: 'established' as const })),
 
   // Useful background, never the last word.
