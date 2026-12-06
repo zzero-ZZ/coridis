@@ -147,7 +147,7 @@ CLI 默认以 `LocalAttachmentStore` 的默认配置挂载；`ZZ_AGENT_ATTACHMEN
 
 ## 测试
 
-`tests/cli-attachments.spec.ts` 覆盖引用解析、内容寻址存储、清单回放、去重、缺失文件、`read_file` 读取/截断/越界拒绝/二进制提示；`tests/cli-attach-command.spec.ts` 覆盖 `/attach` 暂存、`/attachments` 列表 / 删除 / 清空 / GC（含暂存附件保护与会话引用保护）；`tests/cli-documents.spec.ts` 覆盖 Markdown / 纯文本、DOCX、literal/UTF-16/FlateDecode PDF、`.doc` 拒绝、`read_file` 集成与截断；`tests/cli-vision.spec.ts` 覆盖模型能力判断、图片预算环境变量、旧图淘汰、两种协议的原生图/文本占位；`tests/cli-attachment-gc.spec.ts` 覆盖 canonical 字节统计、keep set、grace window、容量压力、发布前容量守卫、去重与 session 扫描；`tests/llm-anthropic.spec.ts` 与 `tests/llm-tool-calls.spec.ts` 分别验证两种协议的图片投影；`tests/cli-tool-loop.spec.ts` 验证从用户输入到 provider 请求体的完整链路（图片原生块、文件句柄且正文不外泄）。当前全量为 40 个测试文件、244 项。
+`tests/cli-attachments.spec.ts` 覆盖引用解析、内容寻址存储、清单回放、去重、缺失文件、`read_file` 读取/截断/越界拒绝/二进制提示；`tests/cli-attach-command.spec.ts` 覆盖 `/attach` 暂存、`/attachments` 列表 / 删除 / 清空 / GC（含暂存附件保护与会话引用保护）；`tests/cli-documents.spec.ts` 覆盖 Markdown / 纯文本、DOCX、literal/UTF-16/FlateDecode PDF、`.doc` 拒绝、`read_file` 集成与截断；`tests/cli-vision.spec.ts` 覆盖模型能力判断、图片预算环境变量、旧图淘汰、两种协议的原生图/文本占位；`tests/cli-attachment-gc.spec.ts` 覆盖 canonical 字节统计、keep set、grace window、容量压力、发布前容量守卫、去重与 session 扫描；`tests/llm-anthropic.spec.ts` 与 `tests/llm-tool-calls.spec.ts` 分别验证两种协议的图片投影；`tests/cli-tool-loop.spec.ts` 验证从用户输入到 provider 请求体的完整链路（图片原生块、文件句柄且正文不外泄）。当前全量为 42 个测试文件、255 项。
 
 ## 路线图
 
