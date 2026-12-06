@@ -47,6 +47,12 @@ export const ConfigSchema = z.object({
 /** Serper's default; also the cap per query. */
 const DEFAULT_RESULTS = 10
 const MAX_RESULTS = 20
+/**
+ * Per-query deadline. Fusion drops a backend that misses its own 5s deadline,
+ * so one slow query must not hold the other three hostage; the provider-level
+ * `timeoutMs` still applies when it is smaller.
+ */
+const QUERY_TIMEOUT_MS = 4_000
 /** Snippets are short; 300 chars is enough to judge the page. */
 const SUMMARY_MAX = 300
 /** Google's `tbs` time filter, keyed by seam freshness. */
@@ -80,15 +86,32 @@ export class SerperSearchProvider implements WebSearchProvider {
     const perQuery = clampResults(request.maxResults)
     const seen = new Set<string>()
     const sources: WebSearchSource[] = []
-    // Serial per query: Serper bills per request, and a four-query tool call
-    // must not burst through the credit budget by accident.
-    for (const query of request.queries) {
-      const batch = await this.searchOne(query, apiKey, perQuery, signal, request.freshness)
-      for (const source of batch) {
+    // Serper bills per query, not per wall-clock second. Run the batch
+    // concurrently so a four-query tool call fits the fusion deadline instead
+    // of spending its whole timeout on the first query. A single failed query
+    // must not discard the others, so use `allSettled` and fail only when the
+    // whole batch failed.
+    const settled = await Promise.allSettled(
+      request.queries.map(query => this.searchOne(query, apiKey, perQuery, signal, request.freshness)),
+    )
+    let failure: unknown
+    let answered = 0
+    for (const item of settled) {
+      if (item.status === 'rejected') {
+        failure ??= item.reason
+        continue
+      }
+      answered++
+      for (const source of item.value) {
         if (seen.has(source.url)) continue
         seen.add(source.url)
         sources.push(source)
       }
+    }
+    if (answered === 0) {
+      throw failure instanceof Error
+        ? failure
+        : new WebError('serper request failed', 'WEB_SEARCH_HTTP')
     }
 
     if (sources.length === 0) {
@@ -110,7 +133,7 @@ export class SerperSearchProvider implements WebSearchProvider {
     freshness: FreshnessWindow | undefined,
   ): Promise<WebSearchSource[]> {
     const endpoint = `${this.config.baseURL.replace(/\/+$/, '')}/search`
-    const timeout = AbortSignal.timeout(this.config.timeoutMs)
+    const timeout = AbortSignal.timeout(Math.min(this.config.timeoutMs, QUERY_TIMEOUT_MS))
     const signal = outerSignal ? AbortSignal.any([timeout, outerSignal]) : timeout
 
     const body: Record<string, unknown> = {

@@ -41,6 +41,12 @@ export const ConfigSchema = z.object({
 const DEFAULT_RESULTS = 10
 const MAX_RESULTS = 20
 /**
+ * Per-query deadline. Fusion drops a backend that misses its own 5s deadline,
+ * so one slow query must not hold the other three hostage; the provider-level
+ * `timeoutMs` still applies when it is smaller.
+ */
+const QUERY_TIMEOUT_MS = 4_000
+/**
  * Excerpt bound. Wider than the HTML providers because Tavily's content field
  * often opens with boilerplate; 400 chars keep enough of the payload for the
  * model to tell an on-topic page from a generic one.
@@ -80,15 +86,32 @@ export class TavilySearchProvider implements WebSearchProvider {
     const seen = new Set<string>()
     const sources: WebSearchSource[] = []
     const collect = async (window: SearchWindow): Promise<void> => {
-      for (const query of request.queries) {
-        // Tavily takes one query per request; keep them serial so a four-query
-        // tool call cannot burst through the monthly credit budget by accident.
-        const batch = await this.searchOne(query, apiKey, perQuery, signal, window)
-        for (const source of batch) {
+      // Tavily takes one query per request. Run the batch concurrently: the
+      // total credit cost is unchanged, but four serial queries otherwise
+      // exceed the fusion deadline and the whole backend is discarded.
+      // `allSettled` keeps the batch when one query alone fails; only a batch
+      // where every query failed is reported as a backend failure.
+      const settled = await Promise.allSettled(
+        request.queries.map(query => this.searchOne(query, apiKey, perQuery, signal, window)),
+      )
+      let failure: unknown
+      let answered = 0
+      for (const item of settled) {
+        if (item.status === 'rejected') {
+          failure ??= item.reason
+          continue
+        }
+        answered++
+        for (const source of item.value) {
           if (seen.has(source.url)) continue
           seen.add(source.url)
           sources.push(source)
         }
+      }
+      if (answered === 0) {
+        throw failure instanceof Error
+          ? failure
+          : new WebError('tavily request failed', 'WEB_SEARCH_HTTP')
       }
     }
 
@@ -133,7 +156,7 @@ export class TavilySearchProvider implements WebSearchProvider {
     window: SearchWindow,
   ): Promise<WebSearchSource[]> {
     const endpoint = `${this.config.baseURL.replace(/\/+$/, '')}/search`
-    const timeout = AbortSignal.timeout(this.config.timeoutMs)
+    const timeout = AbortSignal.timeout(Math.min(this.config.timeoutMs, QUERY_TIMEOUT_MS))
     const signal = outerSignal ? AbortSignal.any([timeout, outerSignal]) : timeout
 
     let response: Response

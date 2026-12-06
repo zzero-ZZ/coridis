@@ -117,6 +117,52 @@ test('search posts the documented body and maps freshness to tbs', async () => {
   }
 })
 
+test('runs a multi-query batch concurrently so fusion can collect it', async () => {
+  const originalFetch = globalThis.fetch
+  process.env[KEY_ENV] = 'serper-test'
+  let inFlight = 0
+  let maxInFlight = 0
+  globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+    inFlight++
+    maxInFlight = Math.max(maxInFlight, inFlight)
+    await new Promise(resolve => setTimeout(resolve, 20))
+    inFlight--
+    const query = (JSON.parse(String(init?.body)) as { q: string }).q
+    return new Response(JSON.stringify({
+      organic: [{ title: query, link: `https://example.com/${query}` }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+  }) as typeof fetch
+
+  try {
+    const result = await provider().search({ queries: ['a', 'b', 'c', 'd'], maxResults: 5 })
+    assert.equal(maxInFlight, 4, 'all four queries should be in flight together')
+    assert.equal(result.sources.length, 4)
+  } finally {
+    globalThis.fetch = originalFetch
+    delete process.env[KEY_ENV]
+  }
+})
+
+test('keeps the batch when only one query fails', async () => {
+  const originalFetch = globalThis.fetch
+  process.env[KEY_ENV] = 'serper-test'
+  globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+    const query = (JSON.parse(String(init?.body)) as { q: string }).q
+    if (query === 'bad') throw new Error('connection reset')
+    return new Response(JSON.stringify({
+      organic: [{ title: query, link: `https://example.com/${query}` }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+  }) as typeof fetch
+
+  try {
+    const result = await provider().search({ queries: ['good', 'bad'], maxResults: 5 })
+    assert.deepEqual(result.sources.map(source => source.url), ['https://example.com/good'])
+  } finally {
+    globalThis.fetch = originalFetch
+    delete process.env[KEY_ENV]
+  }
+})
+
 test('an empty organic list is an error so the chain can try the next provider', async () => {
   const originalFetch = globalThis.fetch
   process.env[KEY_ENV] = 'serper-test'
