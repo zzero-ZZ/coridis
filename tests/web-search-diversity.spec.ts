@@ -41,6 +41,24 @@ class FixedSearch implements WebSearchProvider {
   }
 }
 
+/** A backend whose first hit is a content farm and whose second is a wire. */
+class AuthoritySearch implements WebSearchProvider {
+  readonly id = 'authority'
+
+  available(): boolean {
+    return true
+  }
+
+  async search(_request: WebSearchRequest): Promise<WebSearchResult> {
+    return {
+      sources: [
+        { title: '热梗 · 百家号', url: 'https://baijiahao.baidu.com/s?id=1' },
+        { title: '热梗 · 新华社', url: 'https://www.news.cn/culture/1' },
+      ],
+    }
+  }
+}
+
 test('web_search moves a second domain ahead of a same-host tail', async () => {
   const ctx = new Context()
   await ctx.plugin(WebRuntime, { searchProvider: 'fixed' })
@@ -58,4 +76,23 @@ test('web_search moves a second domain ahead of a same-host tail', async () => {
   const fourthA = outcome.text.indexOf('https://a.example/3')
   assert.ok(other > 0 && fourthA > 0)
   assert.ok(other < fourthA, 'b.example should appear before the fourth a.example hit')
+})
+
+test('web_search shows a known authoritative hit before a better-ranked content farm', async () => {
+  const ctx = new Context()
+  await ctx.plugin(WebRuntime, { searchProvider: 'authority' })
+  ctx.web.registerSearchProvider(new AuthoritySearch())
+  const tool = createWebSearchTool(ctx, TOOL_CONFIG)
+
+  const outcome = await executeTool(
+    new Map([['web_search', tool]]),
+    { id: ToolCallId('call_authority'), name: 'web_search', arguments: '{"queries":["热梗"]}' },
+    new AbortController().signal,
+  )
+
+  assert.equal(outcome.isError, false)
+  const wire = outcome.text.indexOf('https://www.news.cn/culture/1')
+  const farm = outcome.text.indexOf('https://baijiahao.baidu.com/s?id=1')
+  assert.ok(wire > 0 && farm > 0)
+  assert.ok(wire < farm, 'the official source should be the first result the model reads')
 })

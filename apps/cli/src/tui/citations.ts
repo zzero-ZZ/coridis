@@ -6,6 +6,7 @@
  */
 
 import type { ToolExecutionResult } from '@zz-agent/core/tools'
+import { authorityScore } from '@zz-agent/web/search/authority'
 import { canonicalUrl } from '@zz-agent/web/search/shared'
 import { extractUrls } from '../shared/urls.ts'
 
@@ -50,7 +51,19 @@ export class CitationLedger {
       reported.add(key)
       unverified.push(url)
     }
-    return { sources: [...this.byKey.values()], unverified }
+    return { sources: this.ranked(), unverified }
+  }
+
+  /**
+   * Authority-first display order. A turn can perform several searches; the
+   * first one is not necessarily the best one, and the source list is capped,
+   * so a wire story discovered on the third query must not be pushed out by a
+   * content farm from the first. Ranking is stable: within one authority tier
+   * the tool's original order (and therefore its relevance order) survives.
+   */
+  private ranked(): CitationSource[] {
+    return [...this.byKey.values()]
+      .sort((left, right) => authorityScore(right.url) - authorityScore(left.url))
   }
 
   private recordSearch(value: unknown): void {

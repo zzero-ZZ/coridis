@@ -104,6 +104,21 @@ test('publication dates survive both search results and readable fetches', () =>
   assert.match(formatSources(report.sources), /本周热点 · 2026-11-28/)
 })
 
+test('the source list puts a later authoritative hit before an earlier content farm', () => {
+  const ledger = new CitationLedger()
+  ledger.recordToolResult('web_search', { queries: ['热点'] }, success({
+    results: [
+      { title: '热点 · 百家号', url: 'https://baijiahao.baidu.com/s?id=1' },
+      { title: '热点 · 新华社', url: 'https://www.news.cn/politics/1' },
+    ],
+  }))
+
+  assert.deepEqual(ledger.report('').sources.map(source => source.title), [
+    '热点 · 新华社',
+    '热点 · 百家号',
+  ])
+})
+
 test('failed tool results and unknown tools contribute nothing', () => {
   const ledger = new CitationLedger()
   ledger.recordToolResult('web_search', { queries: ['a'] }, {

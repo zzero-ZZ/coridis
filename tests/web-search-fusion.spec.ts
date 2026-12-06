@@ -83,6 +83,36 @@ test('freshness boosts a recent dated source over an older one', async () => {
   assert.deepEqual(urls(result.sources), ['https://zzz.example/1', 'https://aaa.example/1'])
 })
 
+test('an official source outranks a content farm with a better backend rank', async () => {
+  const fusion = new FusionSearchProvider([
+    fake('tavily', [
+      { title: '今晚中超比分 · 百家号', url: 'https://baijiahao.baidu.com/s?id=1' },
+      { title: '今晚中超比分 · 新华社', url: 'https://www.news.cn/sports/1' },
+    ]),
+  ], { logger: QUIET })
+
+  const result = await fusion.search({ queries: ['今晚中超比分'] })
+  assert.deepEqual(urls(result.sources), [
+    'https://www.news.cn/sports/1',
+    'https://baijiahao.baidu.com/s?id=1',
+  ])
+})
+
+test('authorityBonus can be disabled when a caller wants pure RRF', async () => {
+  const fusion = new FusionSearchProvider([
+    fake('tavily', [
+      { title: '今晚中超比分 · 百家号', url: 'https://baijiahao.baidu.com/s?id=1' },
+      { title: '今晚中超比分 · 新华社', url: 'https://www.news.cn/sports/1' },
+    ]),
+  ], { authorityBonus: 0, logger: QUIET })
+
+  const result = await fusion.search({ queries: ['今晚中超比分'] })
+  assert.deepEqual(urls(result.sources), [
+    'https://baijiahao.baidu.com/s?id=1',
+    'https://www.news.cn/sports/1',
+  ])
+})
+
 test('a freshness window does not penalise undated sources', async () => {
   const recent = new Date(Date.now() - 2 * 86_400_000).toISOString()
   const fusion = new FusionSearchProvider([
@@ -279,6 +309,7 @@ test('config defaults to fallback and fills the fusion tuning', () => {
   assert.equal(fallback.fusion.providerTimeoutMs, 5000)
   assert.equal(fallback.fusion.totalTimeoutMs, 6000)
   assert.equal(fallback.fusion.rrfK, 60)
+  assert.equal(fallback.fusion.authorityBonus, 0.005)
   assert.equal(fallback.fusion.maxResults, 12)
 
   const fusion = ConfigSchema({ mode: 'fusion' }) as unknown as { mode: string }

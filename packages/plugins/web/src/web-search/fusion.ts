@@ -17,6 +17,7 @@ import type {
   WebSearchResult,
   WebSearchSource,
 } from '../index.ts'
+import { authorityScore } from './authority.ts'
 import {
   canonicalUrl,
   clipForLog,
@@ -43,6 +44,8 @@ export interface FusionConfig {
   relevanceBonus?: number
   /** Score added at full recency, only when the request names a freshness window. */
   recencyBonus?: number
+  /** Score added at full authority (0–1 authority prior × this value). */
+  authorityBonus?: number
   /** Result cap used when the request does not set `maxResults`. */
   maxResults?: number
   /** Per-backend multipliers applied to the RRF vote; default 1. */
@@ -63,6 +66,10 @@ const DEFAULTS = {
   consensusBonus: 0.005,
   relevanceBonus: 0.01,
   recencyBonus: 0.006,
+  // RRF gives rank 1 only ~0.0021 more than rank 10, so a 0.005 bonus can lift
+  // a wire story or ministry notice roughly twenty places without letting an
+  // off-topic official page outrank an on-topic community answer.
+  authorityBonus: 0.005,
   maxResults: 12,
 } as const
 
@@ -143,6 +150,7 @@ export class FusionSearchProvider implements WebSearchProvider {
   private readonly consensusBonus: number
   private readonly relevanceBonus: number
   private readonly recencyBonus: number
+  private readonly authorityBonus: number
   private readonly maxResults: number
   private readonly weights: Record<string, number>
   private readonly logger: (message: string) => void
@@ -161,6 +169,7 @@ export class FusionSearchProvider implements WebSearchProvider {
     this.consensusBonus = options.consensusBonus ?? DEFAULTS.consensusBonus
     this.relevanceBonus = options.relevanceBonus ?? DEFAULTS.relevanceBonus
     this.recencyBonus = options.recencyBonus ?? DEFAULTS.recencyBonus
+    this.authorityBonus = options.authorityBonus ?? DEFAULTS.authorityBonus
     this.maxResults = options.maxResults ?? DEFAULTS.maxResults
     this.weights = options.weights ?? {}
     // Late-bound: the CLI redirects `console` while its view owns the terminal.
@@ -246,6 +255,7 @@ export class FusionSearchProvider implements WebSearchProvider {
       candidate.relevance = this.relevanceBonus * candidate.relevance
       candidate.rrf += this.consensusBonus * (candidate.providers.size - 1)
       candidate.rrf += this.recencyBonus * candidate.recency
+      candidate.rrf += this.authorityBonus * authorityScore(candidate.source.url)
     }
     pool.sort((left, right) =>
       (right.rrf + right.relevance) - (left.rrf + left.relevance)

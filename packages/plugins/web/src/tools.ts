@@ -12,6 +12,7 @@ import type { ToolDefinition, ToolRunContext } from '@zz-agent/core/tools'
 import { WebError, htmlToText, selectPassages, truncate } from './index.ts'
 import type { FreshnessWindow, WebFetchResult, WebSearchSource } from './index.ts'
 import { hostAllowed, normalizeSites, stripSiteOperators } from './web-search/shared.ts'
+import { authoritativeFirst } from './web-search/authority.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'tool-web'
@@ -187,7 +188,7 @@ export function createWebSearchTool(ctx: Context, config: Required<Config>): Too
       }, exec.signal)
       // Providers behind the seam are not required to honor `sites`; the tool
       // is the last line of defense and drops anything off-scope itself.
-      const sources = diversifyByHost(filterSources(result.sources, sites))
+      const sources = diversifyByHost(authoritativeFirst(filterSources(result.sources, sites)))
       if (sites.length > 0 && result.sources.length > 0 && sources.length === 0) {
         throw new WebError(
           `no search sources within allowed sites: ${sites.join(', ')}`,

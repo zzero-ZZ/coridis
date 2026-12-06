@@ -78,6 +78,7 @@ export const ConfigSchema = z.object({
     consensusBonus: z.number().default(0.005),
     relevanceBonus: z.number().default(0.01),
     recencyBonus: z.number().default(0.006),
+    authorityBonus: z.number().default(0.005),
     maxResults: z.number().default(12),
     weights: z.dict(z.number()).default({}),
   }).default({}),
